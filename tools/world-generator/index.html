@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>항성계·지형 생성기</title>
+<meta name="claude:search" content="우주정착 시뮬레이션 2.0 기획 규칙으로 항성계와 천체 지형을 만드는 도구. 별 종류, 거주 가능 행성, 궤도 수, seed를 고르면 별과 행성·위성·소행성 배치가 그려지고, 천체를 누르면 육각 타일 지도가 열린다. 타일을 누르면 지형 특성과 효율 계산 과정이 보이고, 고도·기온·자원 효율 히트맵과 지형·시설 강조를 덮어 볼 수 있다. 어두운 화면의 육각 타일 세계 생성기, 헥스 맵 뷰어.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>항성계·지형 생성기</h1>
+  <form id="options">
+    <label>별 종류<select id="star"><option value="any">상관없음</option><option>F</option><option>G</option><option>K</option><option>M</option></select></label>
+    <label>거주 가능 행성<select id="hab"><option value="any">상관없음</option><option value="yes">있음</option><option value="no">없음</option></select></label>
+    <label>궤도 자리<select id="slots"><option value="0">무작위</option><option>5</option><option>6</option><option>7</option><option>8</option></select></label>
+    <label>소행성대<select id="belt"><option value="any">무작위</option><option value="yes">있음</option><option value="no">없음</option></select></label>
+    <label>위성<select id="moons"><option value="normal">보통</option><option value="few">적게</option><option value="many">많이</option></select></label>
+    <label>Seed<input id="seed" inputmode="numeric" maxlength="10" autocomplete="off"></label>
+    <div class="buttons">
+      <button type="button" id="make" class="primary">다시 만들기</button>
+      <button type="button" id="prev">이전</button>
+      <button type="button" id="next">다음</button>
+      <button type="button" id="keiron">케이론</button>
+    </div>
+  </form>
+</header>
+
+<section id="system" aria-label="항성계 천체 배치">
+  <div id="starinfo"></div>
+  <div id="sky"><div id="orrery"></div></div>
+</section>
+
+<main>
+  <div id="bodyhead"></div>
+  <div id="surface">
+    <div id="tools">
+      <label>히트맵<select id="metric"></select></label>
+      <label>강조할 분류<select id="group"></select></label>
+      <label id="cutbox"><span>이 값 이상만 <output id="cutout"></output></span><input type="range" id="cut" min="0" max="100" value="0"></label>
+      <label id="alphabox">히트맵 진하기<input type="range" id="alpha" min="20" max="100" value="85"></label>
+      <label class="check" id="commonbox"><input type="checkbox" id="common">모든 천체 공통 눈금</label>
+      <label class="check"><input type="checkbox" id="dots" checked>특이 지형 점</label>
+      <button type="button" id="clear">덮기 지우기</button>
+    </div>
+    <div id="chips"></div>
+    <div id="work">
+      <div id="mapside">
+        <div id="mapbox">
+          <canvas id="map" tabindex="0" role="application" aria-label="타일 지도. 방향키로 타일을 옮기고 더하기, 빼기로 확대·축소"></canvas>
+          <div id="tip" hidden></div>
+          <div id="zoom"><button type="button" id="zin" aria-label="확대">+</button><button type="button" id="zout" aria-label="축소">−</button><button type="button" id="zfit">전체</button></div>
+        </div>
+        <div id="legend"></div>
+        <p id="hint">끌면 지도가 움직이고 동서로 한 바퀴 이어집니다. 지도를 한 번 누른 뒤에는 휠로 확대합니다.</p>
+        <div id="best"></div>
+      </div>
+      <aside id="tile" aria-live="polite"></aside>
+    </div>
+  </div>
+  <div id="giant" hidden></div>
+</main>
+
+<details id="notes">
+  <summary>생성 규칙과 임시로 정한 값</summary>
+  <div>
+    <p>기획 문서 5장(천체와 지형), 5.14(대기·중력), 7.6(건설 조건)을 그대로 따른 것: 별 종류 비율, 궤도 간격, 설선 소행성대, 타일 배치(2.05 : 1, 동서 연결), 고도×기복 9종, 고도×강수량 피복 9종, 특이 지형 17종의 생성 조건, 우라늄 광맥 분포와 최소 2개 보장, 해협·좁은 만 판별, 조류 효율 식, 대기·중력 보정.</p>
+    <p>문서에 수치나 규칙이 없어 이 도구가 임시로 정한 것:</p>
+    <ul>
+      <li>우라늄 광맥을 뺀 특이 지형의 발생률과 보너스 분포, 별 종류별 궤도 안쪽 자리 수, 네임드 소행성 지도 크기(세로 5~7줄)</li>
+      <li>기초 자원 단계의 숫자: 거의 없음 3%, 낮음 40%, 중간 70%, 기준 100%, 높음 150%, 매우 높음 250%</li>
+      <li>태양광·풍속·기온·방사선·발사 효율·건설비의 고도·기복·위도 계수, 유형별 고도·기복·강수량 비율</li>
+      <li>행성 유형을 정하는 기준(온도, 기압, 물 비율, 중력)과 자기장 등급</li>
+      <li>고위도의 추위는 피복 표에서 고도가 한두 단계 높은 것처럼 처리(표에는 고도와 강수량만 있어 극지에도 우림이 생기기 때문)</li>
+      <li>빙결 위성의 휘발물질은 5.9 유형별 표를 따라 낮음, 탄화수소 대기형만 높음(같은 절의 “가스 행성 위성 = 높음” 문장과 다름)</li>
+    </ul>
+    <p>모든 값은 탐사 전 숨김 없이 실제 값을 보여 줍니다. 탐사 단계별 공개와 발견(5.15)은 넣지 않았습니다.</p>
+  </div>
+</details>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
