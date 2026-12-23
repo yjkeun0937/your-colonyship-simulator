@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>항성계·지형 생성기</title>
-<meta name="claude:search" content="우주정착 시뮬레이션 2.0 기획 규칙으로 항성계와 천체 지형을 만드는 도구. 별 종류, 거주 가능 행성, 궤도 수, seed를 고르면 별과 행성·위성·소행성 배치가 그려지고, 천체를 누르면 육각 타일 지도가 열린다. 타일을 누르면 지형 특성과 효율 계산 과정이 보이고, 고도·기온·자원 효율 히트맵과 지형·시설 강조를 덮어 볼 수 있다. 어두운 화면의 육각 타일 세계 생성기, 헥스 맵 뷰어.">
+<meta name="claude:search" content="우주정착 시뮬레이션 2.0 기획 규칙으로 항성계와 천체 지형을 만드는 도구. 별 종류, 거주 가능 행성, 궤도 수, seed를 고르면 별과 행성·위성·소행성 배치가 그려지고, 천체를 누르면 육각 타일 지도가 열린다. 타일을 누르면 지도 위 박스에 지형 특성과 효율 계산 과정이 보이고, 고도·기온·자원 효율 히트맵과 지형·시설 강조를 덮어 볼 수 있다. 어두운 화면의 육각 타일 세계 생성기, 헥스 맵 뷰어.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -36,15 +36,17 @@
   <div id="bodyhead"></div>
   <div id="surface">
     <div id="tools">
-      <label>히트맵<select id="metric"></select></label>
-      <label>강조할 분류<select id="group"></select></label>
+      <button type="button" class="opener" id="heatbtn" aria-expanded="false" aria-controls="heatmenu"></button>
+      <button type="button" class="opener" id="markbtn" aria-expanded="false" aria-controls="markmenu"></button>
+      <input type="hidden" id="metric" value=""><input type="hidden" id="group" value="">
       <label id="cutbox"><span>이 값 이상만 <output id="cutout"></output></span><input type="range" id="cut" min="0" max="100" value="0"></label>
       <label id="alphabox">히트맵 진하기<input type="range" id="alpha" min="20" max="100" value="85"></label>
       <label class="check" id="commonbox"><input type="checkbox" id="common">모든 천체 공통 눈금</label>
       <label class="check"><input type="checkbox" id="dots" checked>특이 지형 점</label>
       <button type="button" id="clear">덮기 지우기</button>
     </div>
-    <div id="chips"></div>
+    <div class="menu" id="heatmenu" hidden></div>
+    <div class="menu" id="markmenu" hidden><div class="opts" id="groups"></div><div id="chips"></div></div>
     <div id="work">
       <div id="mapside">
         <div id="mapbox">
@@ -52,11 +54,11 @@
           <div id="tip" hidden></div>
           <div id="zoom"><button type="button" id="zin" aria-label="확대">+</button><button type="button" id="zout" aria-label="축소">−</button><button type="button" id="zfit">전체</button></div>
         </div>
+        <aside id="tile" aria-live="polite" aria-label="선택한 타일 정보" hidden></aside>
         <div id="legend"></div>
-        <p id="hint">끌면 지도가 움직이고 동서로 한 바퀴 이어집니다. 지도를 한 번 누른 뒤에는 휠로 확대합니다.</p>
+        <p id="hint">타일을 누르면 정보가 열리고, 박스 바깥을 누르면 닫힙니다. 끌면 지도가 움직이고 동서로 한 바퀴 이어집니다. 지도를 한 번 누른 뒤에는 휠로 확대합니다.</p>
         <div id="best"></div>
       </div>
-      <aside id="tile" aria-live="polite"></aside>
     </div>
   </div>
   <div id="giant" hidden></div>

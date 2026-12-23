@@ -46,7 +46,7 @@ function baseColors(s) {
 }
 
 // ───────────── 상태
-let sys, body, surf, sel = -1, hover = -1;
+let sys, body, surf, sel = -1, hover = -1, boxOpen = false;
 let surfaces = new Map();
 let picks = new Set();
 let back = [], ahead = [];
@@ -164,7 +164,7 @@ function drawSystem() {
 // ───────────── 천체
 function facts(rows) { return `<dl class="facts">${rows.filter((r) => r[1] !== undefined && r[1] !== '').map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`; }
 function openBody(b) {
-  body = b; sel = hover = -1;
+  body = b; sel = hover = -1; closeBox();
   for (const el of $('orrery').querySelectorAll('[data-b]')) el.setAttribute('aria-pressed', el.dataset.b === b.id);
   const parent = sys.bodies.find((x) => x.id === b.parent), T = E.TYPES[b.type];
   const gas = b.type === 'gas';
@@ -185,10 +185,6 @@ function openBody(b) {
     return;
   }
   picks = new Set([...picks].filter((k) => k.startsWith($('group').value + ':')));
-  // 특이 지형이 있는 볼 만한 타일을 처음 선택
-  let best = -1;
-  for (const i of surf.land) if (surf.feature[i] && (best < 0 || surf.bonus[i] > surf.bonus[best])) best = i;
-  sel = best >= 0 ? best : surf.land[0];
   resize(true);
   refresh();
 }
@@ -246,6 +242,25 @@ function computeOverlay() {
 }
 const heatRamp = () => (heat.key === 'temp' ? RAMP_TEMP : heat.key === 'level' ? (heat.lo < 0 ? RAMP_LEVEL : RAMP_LEVEL.slice(2)) : E.METRICS[heat.key].bad ? RAMP_BAD : RAMP);
 
+// 펼침 메뉴: 누르면 아래로 펼쳐져 모든 항목이 한 번에 보임
+function drawMenus() {
+  const m = $('metric').value, g = $('group').value;
+  const item = (attr, k, now, n) => `<button type="button" data-${attr}="${k}" aria-pressed="${k === now}">${n}</button>`;
+  $('heatmenu').innerHTML = `<div class="opts">${item('m', '', m, '없음')}</div>` + ['환경', '발전', '자원'].map((t) => `<h3>${t}</h3><div class="opts">${Object.entries(E.METRICS).filter(([, M]) => M.group === t).map(([k, M]) => item('m', k, m, M.name)).join('')}</div>`).join('');
+  $('groups').innerHTML = item('g', '', g, '없음') + Object.entries(GROUPS).map(([k, G]) => item('g', k, g, G[0])).join('');
+  drawOpeners();
+}
+function drawOpeners() {
+  const m = $('metric').value, g = $('group').value;
+  $('heatbtn').innerHTML = `<span>히트맵</span><b>${m ? E.METRICS[m].name : '없음'}</b>`;
+  $('markbtn').innerHTML = `<span>강조</span><b>${g ? GROUPS[g][0] + (picks.size ? ` ${picks.size}개` : '') : '없음'}</b>`;
+}
+function toggleMenu(id, open) {
+  for (const [btn, menu] of [['heatbtn', 'heatmenu'], ['markbtn', 'markmenu']]) {
+    const on = btn === id && (open ?? $(menu).hidden);
+    $(menu).hidden = !on; $(btn).setAttribute('aria-expanded', on);
+  }
+}
 function drawChips() {
   const g = $('group').value;
   if (!g) { $('chips').innerHTML = ''; return; }
@@ -273,7 +288,7 @@ function drawLegend() {
   idx.sort((a, b) => (bad ? 1 : -1) * (heat.vals[a] - heat.vals[b]));
   $('best').innerHTML = idx.length ? `<h3>${E.METRICS[heat.key].name} ${bad ? '낮은' : '높은'} 타일</h3><ol>${idx.slice(0, 5).map((i) => `<li><button type="button" data-i="${i}"><b>${show(heat.key, heat.vals[i])}</b> ${E.tileName(surf, i)}${surf.feature[i] ? ` · ${E.featureName(surf, i)}` : ''}</button></li>`).join('')}</ol>` : '';
 }
-function refresh() { computeOverlay(); drawChips(); drawLegend(); drawTile(); paint(); }
+function refresh() { computeOverlay(); drawMenus(); drawChips(); drawLegend(); drawTile(); paint(); }
 
 // ───────────── 지도
 const cv = $('map'), ctx = cv.getContext('2d');
@@ -287,6 +302,7 @@ function resize(reset) {
   ch = Math.round(Math.min(Math.max(cw / 2.05, 200), 760));
   const d = window.devicePixelRatio || 1;
   cv.width = cw * d; cv.height = ch * d; cv.style.height = `${ch}px`;
+  $('tile').style.maxHeight = `${Math.max(ch, Math.min(innerHeight * 0.7, 480))}px`;
   const ratio = reset ? 1 : view.k / view.fit;
   view.fit = Math.min(fit, ch / mapH());
   if (reset) { view.x = mapW() / 2; view.y = mapH() / 2; }
@@ -377,11 +393,19 @@ function zoomAt(f, px = cw / 2, py = ch / 2) {
   view.x = wx - (px - cw / 2) / view.k; view.y = wy - (py - ch / 2) / view.k;
   clampView(); paint();
 }
+/** 타일을 고르고 정보 박스를 엶. 박스는 타일의 반대편에 놓음 */
 function select(i, center) {
-  sel = i;
+  sel = i; boxOpen = true;
   if (center) { view.x = ((i % surf.w) + 0.5) * S3; view.y = Math.floor(i / surf.w) * 1.5 + 1; clampView(); }
   drawTile(); paint();
+  $('tile').scrollTop = 0;
 }
+function placeBox() {
+  const W = mapW(), wx = ((sel % surf.w) + (Math.floor(sel / surf.w) % 2 ? 1 : 0.5)) * S3;
+  const dx = ((wx - view.x + W * 1.5) % W + W) % W - W / 2; // 지도 중심에서 본 좌우 거리(동서로 이어짐)
+  $('tile').className = dx < 0 ? 'right' : 'left';
+}
+function closeBox() { boxOpen = false; $('tile').hidden = true; }
 const pts = new Map();
 let moved = 0, pinch = 0;
 const local = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -415,7 +439,12 @@ cv.addEventListener('pointermove', (e) => {
 const lift = (e) => {
   const p = pts.get(e.pointerId);
   pts.delete(e.pointerId); pinch = 0;
-  if (p && e.type === 'pointerup' && moved <= 5) { const i = tileAt(...p); if (i >= 0) select(i); }
+  if (boxOpen && moved > 5) placeBox(); // 지도를 끌어 타일이 반대쪽으로 가면 박스도 옮김
+  if (p && e.type === 'pointerup' && moved <= 5) {
+    if (boxOpen) { closeBox(); return; }
+    const i = tileAt(...p);
+    if (i >= 0) select(i);
+  }
 };
 cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
 cv.addEventListener('pointerleave', () => { hover = -1; $('tip').hidden = true; paint(); });
@@ -427,8 +456,9 @@ cv.addEventListener('keydown', (e) => {
   if (e.key === '+' || e.key === '=') return zoomAt(1.4);
   if (e.key === '-') return zoomAt(1 / 1.4);
   const d = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-  if (!d || sel < 0) return;
+  if (!d) return;
   e.preventDefault();
+  if (sel < 0) return select(Math.floor(surf.h / 2) * surf.w + Math.floor(surf.w / 2));
   const y = Math.max(0, Math.min(surf.h - 1, Math.floor(sel / surf.w) + d[1]));
   select(y * surf.w + (sel % surf.w + d[0] + surf.w) % surf.w, view.k > view.fit * 1.01);
 });
@@ -437,7 +467,9 @@ cv.addEventListener('keydown', (e) => {
 const openRows = new Set();
 function drawTile() {
   const s = surf, i = sel, box = $('tile');
-  if (i < 0) { box.innerHTML = ''; return; }
+  box.hidden = !boxOpen || i < 0;
+  if (box.hidden) return;
+  placeBox();
   const y = Math.floor(i / s.w), x = i % s.w, deg = s.lat[y] * 180 / Math.PI, wet = s.water[i], f = s.feature[i], F = f && E.FEATURES[f];
   const rows = wet ? [['물 지형', E.WATERS[s.waterKind[i]]], ['수심 지수', num(-s.level[i])], ['상태', s.frozen[i] ? '얼어붙음' : '액체']]
     : [['기본 지형', E.TERRAIN[s.elev[i]][s.relief[i]]], ['고도', `${E.ELEV[s.elev[i]]} (${num(s.level[i])})`], ['기복', E.RELIEF[s.relief[i]]], ['강수량', s.rain[i] >= 0 ? E.RAIN[s.rain[i]] : '없음'], ['지표 피복', E.COVER[s.cover[i]].name + (s.dune[i] ? ' (사구)' : '')]];
@@ -451,7 +483,7 @@ function drawTile() {
   }
   const md = E.massDriver(s, i), sites = Object.entries(E.FACILITIES).filter(([, d]) => d[1](s, i)).map(([, d]) => d[0]);
   const effect = F && (F.main ? `${F.main} +${num(s.bonus[i] * (f === 'geyser' && s.body.type === 'frozen' ? 0.35 : 1) * 100)}%. ` : '') + F.note + (F.note.endsWith('.') ? '' : '.') + (s.research[i] ? ` 연구소를 지으면 연구 +${num(s.research[i] * 100)}%.` : '');
-  box.innerHTML = `<h2>${E.tileName(s, i)}</h2><p class="where">가로 ${x + 1}, 세로 ${y + 1} · ${deg >= 0 ? '북위' : '남위'} ${num(Math.abs(deg))}°</p>
+  box.innerHTML = `<button type="button" id="close" aria-label="닫기">×</button><h2>${E.tileName(s, i)}</h2><p class="where">가로 ${x + 1}, 세로 ${y + 1} · ${deg >= 0 ? '북위' : '남위'} ${num(Math.abs(deg))}°</p>
     ${F ? `<div class="feature"><b>${E.featureName(s, i)}</b> ${F.where === '물' ? '물 타일' : F.where} 특이 지형<br>${effect}</div>` : ''}
     <dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
     ${Object.entries(groups).filter(([, h]) => h).map(([g, h]) => `<h3>${{ 자원: '자원 생산 효율', 발전: '발전 효율', 환경: '환경과 건설' }[g]}</h3>${h}`).join('')}
@@ -462,8 +494,6 @@ function drawTile() {
 }
 
 // ───────────── 입력
-$('metric').innerHTML = '<option value="">없음(지형 그대로)</option>' + ['환경', '발전', '자원'].map((g) => `<optgroup label="${g}">${Object.entries(E.METRICS).filter(([, m]) => m.group === g).map(([k, m]) => `<option value="${k}">${m.name}</option>`).join('')}</optgroup>`).join('');
-$('group').innerHTML = '<option value="">없음</option>' + Object.entries(GROUPS).map(([k, g]) => `<option value="${k}">${g[0]}</option>`).join('');
 const readSeed = () => { const v = $('seed').value.replace(/\D/g, ''); return v ? Math.min(+v, 4294967295) : Math.floor(Math.random() * 2 ** 31); };
 $('options').addEventListener('submit', (e) => { e.preventDefault(); go({ ...opts(), seed: readSeed() }); });
 $('seed').addEventListener('change', () => go({ ...opts(), seed: readSeed() }));
@@ -472,8 +502,27 @@ $('make').addEventListener('click', () => go({ ...opts(), seed: Math.floor(Math.
 $('prev').addEventListener('click', () => { ahead.push(sys.options); load(back.pop()); });
 $('next').addEventListener('click', () => { back.push(sys.options); load(ahead.pop()); });
 $('keiron').addEventListener('click', () => { if (!sys.options.preset) go({ ...E.DEFAULTS, preset: 'keiron' }); });
-$('metric').addEventListener('change', () => { $('cut').value = 0; refresh(); });
-$('group').addEventListener('change', () => { picks.clear(); refresh(); });
+$('heatbtn').addEventListener('click', () => toggleMenu('heatbtn'));
+$('markbtn').addEventListener('click', () => toggleMenu('markbtn'));
+$('heatmenu').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-m]');
+  if (!b) return;
+  $('metric').value = b.dataset.m; $('cut').value = 0;
+  toggleMenu('heatbtn', false); refresh(); $('heatbtn').focus({ preventScroll: true });
+});
+$('groups').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-g]');
+  if (!b) return;
+  $('group').value = b.dataset.g; picks.clear();
+  if (!b.dataset.g) toggleMenu('markbtn', false);
+  refresh();
+  ($('markmenu').hidden ? $('markbtn') : $('groups').querySelector(`[data-g="${b.dataset.g}"]`)).focus({ preventScroll: true });
+});
+// 박스 바깥을 누르면 닫힘. 지도 위 누르기는 끌기와 구분하려고 lift에서 처리
+document.addEventListener('click', (e) => {
+  if (boxOpen && e.target !== cv && (e.target.closest('#close') || !e.target.closest('#tile'))) closeBox();
+}, true);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && boxOpen) { closeBox(); cv.focus({ preventScroll: true }); } });
 $('common').addEventListener('change', refresh);
 $('cut').addEventListener('input', () => { computeOverlay(); drawLegend(); paint(); });
 $('alpha').addEventListener('input', paint);
@@ -485,7 +534,7 @@ $('chips').addEventListener('click', (e) => {
   const k = b.dataset.k;
   picks[picks.has(k) ? 'delete' : 'add'](k);
   b.setAttribute('aria-pressed', picks.has(k));
-  computeOverlay(); drawLegend(); paint();
+  computeOverlay(); drawOpeners(); drawLegend(); paint();
 });
 $('best').addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) select(+b.dataset.i, true); });
 $('zin').addEventListener('click', () => zoomAt(1.6));
@@ -493,10 +542,10 @@ $('zout').addEventListener('click', () => zoomAt(1 / 1.6));
 $('zfit').addEventListener('click', () => { resize(true); paint(); });
 addEventListener('hashchange', () => { const o = decode(location.hash.slice(1)); if (o && encode(o) !== encode(sys.options)) go(o); });
 let lastW = 0;
-const watcher = new ResizeObserver(() => { const w = document.documentElement.clientWidth; if (w === lastW) return; lastW = w; if (!sys) return; drawSystem(); for (const el of $('orrery').querySelectorAll('[data-b]')) el.setAttribute('aria-pressed', el.dataset.b === body.id); resize(); paint(); });
+const watcher = new ResizeObserver(() => { const w = document.documentElement.clientWidth; if (w === lastW) return; lastW = w; if (!sys) return; drawSystem(); for (const el of $('orrery').querySelectorAll('[data-b]')) el.setAttribute('aria-pressed', el.dataset.b === body.id); resize(); drawTile(); paint(); });
 
 // 새 판이 올라와 다시 열려도 보던 자리로 돌아감
-const state = () => ({ o: sys.options, b: body.id, sel, m: $('metric').value, g: $('group').value, p: [...picks], c: $('cut').value });
+const state = () => ({ o: sys.options, b: body.id, sel: boxOpen ? sel : -1, m: $('metric').value, g: $('group').value, p: [...picks], c: $('cut').value });
 function start(d) {
   const o = (d && d.o) || decode(location.hash.slice(1)) || { ...E.DEFAULTS, seed: 242, star: 'G', hab: 'yes' };
   if (d && d.o) { $('metric').value = d.m; $('group').value = d.g; $('cut').value = d.c; picks = new Set(d.p); }
