@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { FACILITIES, RULES, entries, facilityDef } from '../src/sim/data';
 import { crewOf } from '../src/sim/labor';
-import { cancelMission, orderBuild, orderDemolish, orderThaw, pauseMission, reserveOf, setInvest } from '../src/sim/missions';
+import { buildMissing, cancelMission, orderBuild, orderDemolish, orderThaw, pauseMission, reserveOf, setInvest } from '../src/sim/missions';
 import { newGame } from '../src/sim/state';
 import { advanceDay } from '../src/sim/tick';
 import { buildCost, colonySurface, placeProblem } from '../src/sim/world';
@@ -40,6 +40,15 @@ test('자원이 모자라면 기다리다가 채워지면 시작한다', () => {
   c.stock.metal = 2000;
   days(s, 1);
   expect(s.missions[0].status).toBe('active');
+});
+test('바로 시작할 수 없는 이유가 실제 등록 결과와 같다', () => {
+  const { s, c } = start(), tile = spot(s, c, 'farm');
+  expect(buildMissing(s, c, tile, 'farm', 1)).toEqual([]);
+  c.stock.metal = 10;
+  const why = buildMissing(s, c, tile, 'farm', 1);
+  orderBuild(s, c, tile, 'farm');
+  expect(why.length).toBe(1);
+  expect(s.missions[0].missing).toEqual(why);
 });
 test('취소하면 진행한 만큼 덜 돌려받는다', () => {
   const { s, c } = start(), metal = c.stock.metal;

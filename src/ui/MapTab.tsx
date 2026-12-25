@@ -1,12 +1,12 @@
 import { signal } from '@preact/signals';
 import { METRICS, calc, featureName, tileName, FEATURES, type Surface, type TraceRow } from '../world/generator.js';
 import { FACILITIES, RULES, entries, facilityDef, resource } from '../sim/data';
-import { buildDays, cancelRefund, canCancel, cancelMission, demolishRefund, missionCrew, missionDays, moveToTop, orderBuild, orderDemolish, pauseMission, setIdle, setInvest, spareLabor, tileProblem, reserveOf } from '../sim/missions';
+import { buildDays, buildMissing, cancelRefund, canCancel, cancelMission, demolishRefund, missionCrew, missionDays, moveToTop, orderBuild, orderDemolish, pauseMission, setIdle, setInvest, spareLabor, tileProblem, reserveOf } from '../sim/missions';
 import { buildCost, buildFactor, colonySurface, environment, extractionEnergy, hydroEnergy, placeProblem, tileValue } from '../sim/world';
 import { laborRoom } from '../sim/labor';
 import type { Amounts, Crew, Facility, FacilityDef, Mission } from '../sim/types';
 import { act, buildMode, clearPick, colony, dialog, heatmap, invest, pickedFacility, pickedTile, report, rev, showAll, state } from '../app/store';
-import { Bar, Costs, Row, Tip, Trace } from './bits';
+import { Bar, Costs, Row, Tip, Trace, hideTip, showTip } from './bits';
 import { CATEGORY, Legend, MapView } from './MapView';
 import { GRADE, amounts, crewText, num, pct, signed, signedInt, times } from './format';
 
@@ -32,9 +32,7 @@ export function choose(type: string) {
   if (pickedFacility.value === type) { clearPick(); return; }
   pickedFacility.value = type;
   placed.value = null;
-  const tile = pickedTile.value;
-  // 빈 타일을 고른 상태가 아니면 바로 건설 모드로 들어간다
-  if (tile === null || tileProblem(state(), colony(), tile, type)) buildMode.value = true;
+  buildMode.value = true;
 }
 function Palette({ surface }: { surface: Surface }) {
   const text = query.value.trim();
@@ -125,7 +123,7 @@ function Plan({ s, tile, type }: { s: Surface; tile: number | null; type: string
   const room = laborRoom(c, g.missions), build = Math.max(0, spareTotal(spareLabor(g, c))), after = report().after;
   const inputs = Object.fromEntries(entries(d.inputs).map(([r, v]) => [r, v * (d.raw.includes(r) ? 1 : env) * (r === 'energy' && d.category === '채취' ? extractionEnergy(s.body) : r === 'energy' && type === 'hydroponics' && tile !== null ? hydroEnergy(s, tile) : 1)]));
   return <section class="plan"><h3>{d.icon} {d.name} 짓기</h3>
-    {tile === null ? <p class="muted">지도에서 밝은 칸을 누르세요.{d.tile ? ' 큰 숫자는 그 칸의 효율, 작은 숫자는 건설비 배율입니다.' : ' 어느 칸이든 산출은 같고 건설비 배율만 다릅니다.'}</p> : problem ? <p class="warn">{problem}</p> : null}
+    {tile === null ? <p class="muted">지도에서 밝은 칸을 누르면 바로 건설합니다.{d.tile ? ' 큰 숫자는 그 칸의 효율, 작은 숫자는 건설비 배율입니다.' : ' 어느 칸이든 산출은 같고 건설비 배율만 다릅니다.'}</p> : problem ? <p class="warn">{problem}</p> : null}
     {tile !== null && !problem && entries(d.outputs).map(([r]) => { const v = outputTrace(d, s, tile, r, []).reduce((a, x) => (x[1] === '×' ? a * x[2] : x[2]), 0); return <Row key={r} name="예상 산출"><Tip body={() => <Trace title="예상 산출" rows={outputTrace(d, s, tile, r, [])} total={num(v)} unit="" />}><b class="pos">{resource[r].name} {num(v)} / 월</b></Tip></Row>; })}
     {d.grade !== 'auto' && <Row name={`가동 관리력 (${GRADE[d.grade]})`}><b class={room[d.grade] < 1 ? 'bad' : ''}>{signedInt(room[d.grade])}</b>/1</Row>}
     {entries(inputs).length > 0 && <><h4>월 소비 <small>현재 월 증가량/이 시설의 소비량</small></h4>
@@ -134,8 +132,23 @@ function Plan({ s, tile, type }: { s: Surface; tile: number | null; type: string
     <Costs cost={cost} stock={c.stock} keep={(r) => reserveOf(c, r)} />
     <Row name="👷 공사 관리력"><b class={build < d.crew * invest.value ? 'bad' : ''}>{build}</b>/{d.crew * invest.value}</Row>
     <InvestButtons type={type} value={invest.value} onPick={(n) => { invest.value = n; }} />
-    {tile !== null && !problem && !buildMode.value && <button class="main" onClick={() => place(tile, type)}>건설</button>}
+    {tile !== null && !problem && <button class="main" onClick={() => place(tile, type)}>건설</button>}
   </section>;
+}
+/** 건설할 시설을 고른 채 타일에 올렸을 때의 설명: 산출, 건설비, 바로 시작할 수 있는지 */
+function BuildTip({ s, tile, type }: { s: Surface; tile: number; type: string }) {
+  rev.value;
+  const g = state(), c = colony(), d = facilityDef(type), problem = tileProblem(g, c, tile, type), title = <b>{d.icon} {d.name} · {tileName(s, tile)}</b>;
+  if (problem) return <div class="trace wide">{title}<p class="bad">{problem}</p></div>;
+  const k = buildFactor(s, tile), cost = buildCost(s, tile, d), missing = buildMissing(g, c, tile, type, invest.value);
+  return <div class="trace wide">{title}
+    {entries(d.outputs).map(([r, base]) => { const metric = d.outputTiles?.[r] ?? d.tile, v = metric ? tileValue(s, tile, metric) : 1; return <Row key={r} name={`${resource[r].icon} ${resource[r].name} 산출`}><b class="pos">{num(base * v)}</b> / 월{metric && <small class="muted"> ({num(base)} × {pct(v)})</small>}</Row>; })}
+    {d.housing || d.comfort ? <Row name="거주 / 편의">{d.housing ?? 0} / {d.comfort ?? 0}</Row> : null}
+    <div class="sum"><span>건설비 (현재량/필요량)</span><span>배율 {pct(k)}</span></div>
+    {entries(cost).map(([r, v]) => <Row key={r} name={`${resource[r].icon} ${resource[r].name}`}><b class={c.stock[r] - reserveOf(c, r) < v ? 'bad' : ''}>{num(c.stock[r])}</b>/{num(v)}<small class="muted"> ({num(d.cost[r]!)} × {pct(k)})</small></Row>)}
+    <Row name="👷 공사 관리력">{spareTotal(spareLabor(g, c))}/{d.crew * invest.value}</Row>
+    {missing.length ? <p class="warn">바로 시작할 수 없음. 모자람: {missing.join(', ')}. 누르면 대기로 등록합니다.</p> : <p class="pos">바로 건설 가능 · {Math.round(buildDays(type, invest.value))}일. 왼쪽 클릭으로 시작합니다.</p>}
+  </div>;
 }
 function place(tile: number, type: string) {
   const before = state().nextId;
@@ -163,10 +176,14 @@ export function MapTab() {
     else if (busy && !buildMode.value) clearPick();
     pickedTile.value = i;
   };
+  const hover = (i: number | null, x: number, y: number) => {
+    if (i === null || !pickedFacility.value) hideTip();
+    else showTip(x, y, () => pickedFacility.value && <BuildTip s={s} tile={i} type={pickedFacility.value} />);
+  };
   return <div class="maptab"><Palette surface={s} />
     <div class="mapwrap">
       <div class="heats">{HEATS.map((k) => <button key={k} class={!type && heatmap.value === k ? 'on' : ''} onClick={() => { heatmap.value = k; clearPick(); }}>{k === 'terrain' ? '지형' : k === 'build' ? '건설비' : METRICS[k].name}</button>)}</div>
-      <MapView surface={s} colony={c} missions={g.missions} report={report()} selected={tile} heat={heatmap.value} facility={type} onPick={pick} focus={c.facilities[0].tile} version={rev.value} />
+      <MapView surface={s} colony={c} missions={g.missions} report={report()} selected={tile} heat={heatmap.value} facility={type} onPick={pick} onHover={hover} focus={c.facilities[0].tile} version={rev.value} />
       <Legend heat={heatmap.value} facility={type} />
       <PlacedBar />
       {buildMode.value && <div class="mode">{type ? `${facilityDef(type).name}: 누르는 칸마다 등록` : '왼쪽에서 시설을 고르세요'} · Esc로 끝내기</div>}

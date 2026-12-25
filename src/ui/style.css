@@ -56,7 +56,7 @@ input[type=range] { width: 100%; padding: 0; accent-color: #4d95d3; }
 .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; } .metrics .tip { display: flex; justify-content: space-between; border-bottom: 1px solid #1d2835; padding: 3px 0; } .metrics .tip span { color: var(--muted); }
 .tip { cursor: help; }
 .tooltip { position: fixed; z-index: 50; max-width: 390px; background: #1b2633; border: 1px solid #40536a; border-radius: 8px; padding: 9px 12px; box-shadow: 0 6px 24px #0009; pointer-events: none; font-size: 13px; }
-.trace { display: grid; gap: 2px; min-width: 210px; } .trace > div { display: flex; justify-content: space-between; gap: 20px; border: 0; padding: 0; } .trace .sum { border-top: 1px solid #40536a; margin-top: 3px; padding-top: 3px; font-weight: 600; } .trace em { color: var(--orange); font-style: normal; font-size: 11px; } .trace p { color: var(--muted); }
+.trace { display: grid; gap: 2px; min-width: 210px; } .trace > div { display: flex; justify-content: space-between; gap: 20px; border: 0; padding: 0; } .trace .sum { border-top: 1px solid #40536a; margin-top: 3px; padding-top: 3px; font-weight: 600; } .trace em { color: var(--orange); font-style: normal; font-size: 11px; } .trace p:not([class]) { color: var(--muted); }
 
 .page { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px; } .page h2 { margin: 4px 0 12px; } .page > section { margin-bottom: 26px; } .page > p { margin-top: 12px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; align-content: start; }

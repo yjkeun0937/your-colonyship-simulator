@@ -32,7 +32,7 @@ export function Legend({ heat, facility }: { heat: string; facility: string | nu
 
 export interface MapProps {
   surface: Surface; colony?: Colony; missions?: Mission[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
-  mark?: number; onPick: (tile: number) => void; onHover?: (tile: number | null) => void; focus: number; version: number;
+  mark?: number; onPick: (tile: number) => void; onHover?: (tile: number | null, x: number, y: number) => void; focus: number; version: number;
 }
 export function MapView(p: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -158,10 +158,11 @@ export function MapView(p: MapProps) {
     const move = (e: MouseEvent) => {
       if (v.drag) {
         const dx = e.clientX - v.drag.x, dy = e.clientY - v.drag.y;
-        if (v.drag.moved || Math.abs(dx) + Math.abs(dy) > 5) { v.drag = { ...v.drag, x: e.clientX, y: e.clientY, moved: true }; v.x -= dx; v.y -= dy; clampView(); request(); }
+        if (v.drag.moved || Math.abs(dx) + Math.abs(dy) > 5) { v.drag = { ...v.drag, x: e.clientX, y: e.clientY, moved: true }; props.current.onHover?.(null, 0, 0); v.x -= dx; v.y -= dy; clampView(); request(); }
       } else if (e.target === el) {
         const t = tileAt(e);
-        if (t !== v.hover) { v.hover = t; props.current.onHover?.(t < 0 ? null : t); request(); }
+        props.current.onHover?.(t < 0 ? null : t, e.clientX, e.clientY);
+        if (t !== v.hover) { v.hover = t; request(); }
       }
     };
     const up = (e: MouseEvent) => {
@@ -186,5 +187,5 @@ export function MapView(p: MapProps) {
   const seen = useRef(p.focus);
   useEffect(() => { if (seen.current !== p.focus) { seen.current = p.focus; center(p.focus); } request(); });
   return <canvas ref={canvas} class="map" onMouseDown={(e) => { if (e.button !== 2) { e.preventDefault(); view.current.drag = { x: e.clientX, y: e.clientY, moved: false, button: e.button }; } }}
-    onMouseLeave={() => { view.current.hover = -1; p.onHover?.(null); request(); }} />;
+    onMouseLeave={() => { view.current.hover = -1; p.onHover?.(null, 0, 0); request(); }} />;
 }

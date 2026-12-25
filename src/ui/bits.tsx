@@ -21,8 +21,11 @@ export function TipLayer() {
     el.style.left = `${Math.max(6, t.x + 16 + w > innerWidth ? t.x - w - 12 : t.x + 16)}px`;
     el.style.top = `${Math.max(6, Math.min(t.y + 14, innerHeight - h - 8))}px`;
   });
-  return t ? <div class="tooltip" ref={ref}>{t.body()}</div> : null;
+  const body = t?.body();
+  return body ? <div class="tooltip" ref={ref}>{body}</div> : null;
 }
+/** 마우스 자리에 설명을 띄운다. 지도처럼 칸이 요소로 나뉘지 않은 곳에서 쓴다. */
+export function showTip(x: number, y: number, body: () => ComponentChildren) { tip.value = { x, y, body }; }
 export function hideTip() { tip.value = null; }
 export function Trace({ title, rows, total, unit = '%' }: { title: string; rows: TraceRow[]; total: string; unit?: string }) {
   return <div class="trace"><b>{title}</b>{rows.map((r, i) => <div key={i}><span>{r[0]}</span><span>{traceValue(r, unit)}</span></div>)}<div class="sum"><span>결과</span><span>{total}</span></div></div>;

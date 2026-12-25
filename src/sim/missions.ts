@@ -91,6 +91,11 @@ export function tileProblem(state: GameState, colony: Colony, tile: number, type
   if (def.unique) return '거점마다 하나만 지을 수 있음';
   return placeProblem(colonySurface(state, colony), tile, def);
 }
+/** 지금 등록하면 바로 시작하지 못하는 이유. 비어 있으면 바로 시작한다. */
+export function buildMissing(state: GameState, colony: Colony, tile: number, type: string, invest: number): string[] {
+  const m: Mission = { kind: 'build', colonyId: colony.id, type, tile, invest, id: 0, status: 'waiting', progress: 0, paid: {}, paidUp: false, crew: noCrew(), missing: [] };
+  return missingFor(state, colony, m, missionCost(state, m), spareLabor(state, colony));
+}
 /** 건설 등록. 자원이나 관리력이 모자라면 대기가 된다. 지을 수 없으면 이유를 돌려준다. */
 export function orderBuild(state: GameState, colony: Colony, tile: number, type: string, invest = 1): string | null {
   const problem = tileProblem(state, colony, tile, type);
