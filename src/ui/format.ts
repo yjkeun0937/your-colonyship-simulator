@@ -15,7 +15,7 @@ export function sinceText(state: GameState) {
   const now = dateOf(state), two = (v: number) => String(v).padStart(2, '0');
   return `+${two(now.year - state.startYear)}년 ${two(now.month - 1)}월 ${two(now.day - 1)}일`;
 }
-export const crewText = (c: Crew) => [['드론', c.drone], ['안드로이드', c.android], ['사람', c.human]].filter(([, n]) => (n as number) > 0.04).map(([k, n]) => `${k} ${num(n as number)}`).join(', ') || '없음';
+export const crewText = (c: Crew) => [['메인 AI', c.ai], ['사람', c.human], ['드론', c.drone], ['안드로이드', c.android]].filter(([, n]) => (n as number) > 0.04).map(([k, n]) => `${k} ${num(n as number)}`).join(', ') || '없음';
 /** 계산 과정의 값: 비율이면 %, 기준값이면 숫자 */
 export const traceValue = ([, op, v]: TraceRow, unit: string) => {
   if (op === '×') return `×${v.toFixed(2)}`;

@@ -3,6 +3,7 @@ import { FACILITIES, RESOURCE_IDS, START, entries, facilityDef, resource } from 
 import { METRICS } from '../src/world/generator.js';
 import { storageCaps } from '../src/sim/economy';
 import { newGame } from '../src/sim/state';
+import { shipCells } from '../src/sim/site';
 
 test('시설이 가리키는 자원과 타일 항목이 모두 있다', () => {
   for (const d of FACILITIES) {
@@ -14,10 +15,14 @@ test('시설이 가리키는 자원과 타일 항목이 모두 있다', () => {
 });
 test('id가 겹치지 않고 시작 시설과 자원이 있다', () => {
   expect(new Set(FACILITIES.map((d) => d.id)).size).toBe(FACILITIES.length);
-  for (const f of START.facilities) expect(facilityDef(f)).toBeDefined();
-  for (const [r] of entries(START.stock)) expect(resource[r]).toBeDefined();
+  for (const [y, v] of Object.entries(START.years)) {
+    for (const c of shipCells(y)) if (c.first) expect(facilityDef(c.first)).toBeDefined();
+    for (const [r] of entries(v.stock)) expect(resource[r]).toBeDefined();
+  }
 });
 test('시작 자원이 저장 상한 안에 있어 첫 달에 버려지지 않는다', () => {
-  const c = newGame({ preset: 'keiron' }).colonies[0], caps = storageCaps(c);
+  for (const y of Object.keys(START.years)) {
+  const s = newGame({ preset: 'keiron' }, y), c = s.colonies[0], caps = storageCaps(s, c);
   for (const r of RESOURCE_IDS) expect(c.stock[r], r).toBeLessThanOrEqual(caps[r]);
+  }
 });

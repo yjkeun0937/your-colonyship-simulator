@@ -23,7 +23,7 @@ export function surfaceOf(options: WorldOptions, bodyId: string): Surface {
   return s;
 }
 export const colonySurface = (state: GameState, colony: Colony) => surfaceOf(state.world, colony.bodyId);
-/** 1단계의 무대: 거주 영역의 사람이 살 수 있는 행성 */
+/** 개척선이 머무는 곳: 거주 영역의 사람이 살 수 있는 행성 */
 export function homeBody(options: WorldOptions): Body {
   const { bodies } = getWorld(options).system;
   const body = bodies.find((b) => b.inHz && b.cols && isHabitable(b)) ?? bodies.find((b) => b.cols && isHabitable(b));
@@ -54,6 +54,7 @@ export function hydroEnergy(s: Surface, tile: number) {
 
 /** 지을 수 없으면 이유, 지을 수 있으면 null (7.6) */
 export function placeProblem(s: Surface, tile: number, def: FacilityDef): string | null {
+  if (def.place === 'ship') return '개척선에만 있는 시설';
   const wet = s.water[tile] === 1, { atm, gravity } = s.body;
   if (def.place === 'water' && !wet) return '물 타일에만 지을 수 있음';
   if (wet && def.place !== 'water' && def.place !== 'any') return '물 타일에는 지을 수 없음';

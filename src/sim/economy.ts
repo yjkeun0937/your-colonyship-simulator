@@ -1,6 +1,6 @@
 import { RESOURCES, RESOURCE_IDS, RULES, clamp, emptyStock, entries, facilityDef, resource } from './data';
-import { assignLabor, crewOf, running, stageOf, type LaborPlan } from './labor';
-import { colonySurface, environment, extractionEnergy, hydroEnergy, lowGravity, tileValue } from './world';
+import { aiLabor, assignLabor, crewOf, running, stageOf, type LaborPlan } from './labor';
+import { isShip, nameIn, shipLeft, siteOf } from './site';
 import type { TraceRow } from '../world/generator.js';
 import type { Amounts, Colony, Facility, FacilityDef, GameState, ResourceId } from './types';
 
@@ -18,10 +18,14 @@ export interface MonthReport {
   lines: { label: string; resource: ResourceId; amount: number; count: number }[];
   /** 자원별 부족률 (필요량 대비) */
   shortage: Partial<Record<ResourceId, number>>;
+  /** 자원별로 받지 못한 양 */
+  missing: Amounts;
   life: { food: number; water: number; goods: number }; blackout: number;
   upkeep: { drone: number; android: number };
   housing: number; comfort: number; housingRatio: number | null; comfortRatio: number | null; idlePeople: number;
   lifeFactor: number; growth: { people: number; drones: number; androids: number }; growthRows: TraceRow[];
+  /** 포드가 받지 못한 에너지 비율 */
+  podShort: number;
   wasteHeat: number; heatIn: number; radiated: number; overheat: number; heatLoss: number;
 }
 interface Consumer { stage: number; level: number; res: ResourceId; need: number; ratio: number }
@@ -30,17 +34,43 @@ interface Unit {
   consumers: Consumer[]; fixed: TraceRow[]; fixedFactor: number; people: boolean; rate: number; limit: string | null; throttle: number;
 }
 
-export function storageCaps(colony: Colony): Record<ResourceId, number> {
-  const caps = emptyStock();
+const doubled = (r: ResourceId) => (RULES.ship.doubled.includes(r) ? 2 : 1);
+/** 자원마다 따로 있는 상한과, 화물 구획처럼 묶음 자원이 함께 쓰는 자리 */
+function storage(state: GameState, colony: Colony) {
+  const caps = emptyStock(), pool = { energy: 0, gas: 0, liquid: 0, solid: 0 };
   for (const f of colony.facilities) {
-    if (f.demolishing) continue;
+    if (f.demolishing || f.broken) continue;
     const d = facilityDef(f.type);
     for (const r of RESOURCES) {
       if (d.baseCap) caps[r.id] += d.baseCap;
       if (d.storage && !f.idle && d.storage.group === r.storage) caps[r.id] += d.storage.amount;
     }
+    if (d.pool && !f.idle) pool[d.pool.group] += d.pool.amount;
   }
-  return caps;
+  if (isShip(colony)) caps.propellant += shipLeft(state, colony, 'tank') * RULES.ship.tank;
+  return { caps, pool };
+}
+/** 자원마다의 저장 상한. 함께 쓰는 자리는 다른 자원이 쓰고 남은 몫만 센다 */
+export function storageCaps(state: GameState, colony: Colony): Record<ResourceId, number> {
+  const { caps, pool } = storage(state, colony), out = { ...caps };
+  for (const r of RESOURCES) {
+    if (!pool[r.storage]) continue;
+    const others = RESOURCES.reduce((a, x) => a + (x.storage === r.storage && x.id !== r.id ? Math.max(0, colony.stock[x.id] - caps[x.id]) * doubled(x.id) : 0), 0);
+    out[r.id] += Math.max(0, pool[r.storage] - others) / doubled(r.id);
+  }
+  return out;
+}
+/** 비축을 상한에 맞춘다. 버린 양을 돌려준다 */
+export function clampStock(state: GameState, colony: Colony, stock: Record<ResourceId, number>): Amounts {
+  const { caps, pool } = storage(state, colony), lost: Amounts = {};
+  for (const r of RESOURCES) {
+    const over = stock[r.id] - caps[r.id];
+    if (over <= 0) continue;
+    const put = Math.min(over, pool[r.storage] / doubled(r.id));
+    pool[r.storage] -= put * doubled(r.id);
+    if (over - put > 1e-6) { lost[r.id] = over - put; stock[r.id] = caps[r.id] + put; }
+  }
+  return lost;
 }
 const ratioBonus = (ratio: number | null) => {
   if (ratio === null) return 1;
@@ -49,7 +79,7 @@ const ratioBonus = (ratio: number | null) => {
 };
 /** 비축과 그달 생산을 배분 순서대로 나눈다. 앞 단계 생산물만 그달에 쓸 수 있다. */
 function allocate(consumers: Consumer[], stock: number, made: number, level: number) {
-  for (let stage = 1; stage <= 6; stage++) {
+  for (let stage = 0; stage <= 6; stage++) {
     let early = 0, late = 0;
     for (const c of consumers) if (c.stage === stage) { if (c.level > level) late += c.need; else early += c.need; }
     if (early + late === 0) continue;
@@ -64,9 +94,9 @@ function allocate(consumers: Consumer[], stock: number, made: number, level: num
 }
 
 export function computeMonth(state: GameState, colony: Colony): MonthReport {
-  const s = colonySurface(state, colony), env = environment(s.body), P = RULES.people;
-  const caps = storageCaps(colony), crew = crewOf(state.missions, colony.id);
-  const overheat = (state.heat[colony.bodyId] ?? 0) / (s.body.heat * RULES.heat.overheatMonths);
+  const site = siteOf(state, colony), env = site.env, P = RULES.people;
+  const caps = storageCaps(state, colony), crew = crewOf(state.missions, colony.id);
+  const overheat = (state.heat[site.heatKey] ?? 0) / (site.cooling * RULES.heat.overheatMonths);
   const heatLoss = RULES.heat.stages.reduce((v, x) => (overheat >= x.at ? x.loss : v), 0);
   const heatPlants = colony.facilities.filter((f) => running(f) && facilityDef(f.type).heatInput).length;
 
@@ -75,18 +105,18 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     const level = outs.length && !def.unique ? Math.max(...outs.map(([r]) => resource[r].level)) : 9;
     const fixed: TraceRow[] = [];
     if (heatLoss) fixed.push(['과열', '×', 1 - heatLoss]);
-    if (def.lowG && lowGravity(s.body) !== 1) fixed.push([`저중력 ${s.body.gravity} G`, '×', lowGravity(s.body)]);
+    if (def.lowG && site.lowG !== 1) fixed.push([isShip(colony) ? '무중력' : `저중력 ${site.body.gravity} G`, '×', site.lowG]);
     const tiles: Partial<Record<ResourceId, number>> = {}, full: Amounts = {};
     for (const [r, v] of outs) {
       const metric = def.outputTiles?.[r] ?? def.tile;
-      tiles[r] = metric ? tileValue(s, f.tile, metric) : 1;
+      tiles[r] = metric ? site.value(f.tile, metric) : 1;
       full[r] = v * tiles[r]!;
     }
     const consumers = entries(def.inputs).map(([res, v]): Consumer => {
       let need = v;
-      if (!def.raw.includes(res)) need *= env;
-      if (res === 'energy' && def.category === '채취') need *= extractionEnergy(s.body);
-      if (res === 'energy' && def.id === 'hydroponics') need *= hydroEnergy(s, f.tile);
+      if (!def.raw.includes(res) && !def.fixed) need *= env;
+      if (res === 'energy' && def.category === '채취') need *= site.extraction;
+      if (res === 'energy' && def.id === 'hydroponics') need *= site.hydro(f.tile);
       return { stage, level, res, need, ratio: 1 };
     });
     return {
@@ -95,10 +125,17 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     };
   });
   const units4 = (count: number, consume: Amounts): Consumer[] => entries(consume).map(([res, v]) => ({ stage: 4, level: 1, res, need: v * count, ratio: 1 }));
-  const droneUse = units4(colony.drones.active, RULES.drones.consume), androidUse = units4(colony.androids.active, RULES.androids.consume);
-  const lifeUse = entries(P.consume).map(([res, v]): Consumer => ({ stage: 1, level: 9, res, need: v * colony.people * (res === 'goods' ? env : 1), ratio: 1 }));
+  // 다른 거점에서 와서 공사하는 사람과 기계도 이 거점의 비축을 쓴다
+  const guests = { people: 0, drones: 0, androids: 0 };
+  for (const m of state.missions) if (m.kind === 'expedition' && m.to === colony.id && !m.fresh && m.landed > 0) {
+    for (const k of ['people', 'drones', 'androids'] as const) guests[k] += m.party[k];
+  }
+  const droneUse = units4(colony.drones.active + guests.drones, RULES.drones.consume), androidUse = units4(colony.androids.active + guests.androids, RULES.androids.consume);
+  const pods = colony.facilities.reduce((a, f) => a + (f.pods?.full ?? 0), 0);
+  const podUse: Consumer[] = pods ? [{ stage: 0, level: 9, res: 'energy', need: pods / 100 * site.podEnergy, ratio: 1 }] : [];
+  const lifeUse = entries(P.consume).map(([res, v]): Consumer => ({ stage: 1, level: 9, res, need: v * (colony.people + guests.people) * (res === 'goods' ? env : 1), ratio: 1 }));
   const byRes = new Map<ResourceId, Consumer[]>();
-  for (const c of [...units.flatMap((u) => u.consumers), ...droneUse, ...androidUse, ...lifeUse]) {
+  for (const c of [...units.flatMap((u) => u.consumers), ...droneUse, ...androidUse, ...lifeUse, ...podUse]) {
     if (!byRes.has(c.res)) byRes.set(c.res, []);
     byRes.get(c.res)!.push(c);
   }
@@ -116,7 +153,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     housing = comfort = 0;
     for (const u of units) {
       const k = u.def.unique ? 1 : u.rate;
-      housing += (u.def.housing ?? 0) * k; comfort += (u.def.comfort ?? 0) * k;
+      housing += (u.def.housing ?? 0) * k; comfort += (u.def.comfort ?? 0) * k * (u.def.housing && !u.def.unique ? site.comfort : 1);
     }
     idlePeople = Math.max(0, labor.spare.human);
     comfort = (comfort + idlePeople * P.idleComfort) * (1 - heatLoss);
@@ -129,6 +166,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   // 가동률 100%에서 시작해 모자란 만큼 내려 가며 앞뒤가 맞을 때까지 되풀이한다 (값은 늘 내려가기만 함)
   for (let round = 0; round < 60; round++) {
     labor = assignLabor(colony, {
+      ai: Math.max(0, aiLabor(colony) - crew.ai),
       drone: Math.max(0, colony.drones.active - crew.drone) * upkeep.drone,
       android: Math.max(0, colony.androids.active - crew.android) * upkeep.android,
       human: Math.max(0, colony.people - crew.human),
@@ -138,7 +176,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     for (const [r, list] of byRes) allocate(list, colony.stock[r], made[r], resource[r].level);
     let change = 0;
     for (const u of units) {
-      let rate = u.def.grade === 'auto' ? 1 : labor.fill.get(u.f.id)!.total, limit = rate < 1 ? '관리력 부족' : null;
+      let rate = u.def.grade === 'auto' ? 1 : labor.fill.get(u.f.id)!.total, limit = rate < 1 ? (colony.drones.active && upkeep.drone < 1 || colony.androids.active && upkeep.android < 1 ? '기계 유지비 부족' : '관리력 부족') : null;
       let up = 1, upName = '';
       for (const c of u.consumers) {
         if (u.def.raw.includes(c.res)) { if (c.ratio < rate) { rate = c.ratio; limit = `${resource[c.res].name} 부족`; } }
@@ -173,7 +211,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     }
     for (const c of droneUse) used[c.res] += c.need * upkeep.drone;
     for (const c of androidUse) used[c.res] += c.need * upkeep.android;
-    for (const c of lifeUse) used[c.res] += c.need * c.ratio;
+    for (const c of [...lifeUse, ...podUse]) used[c.res] += c.need * c.ratio;
     return { made, used };
   };
   let flow = flows();
@@ -205,16 +243,16 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   const growth = { people: 0, drones: 0, androids: 0 }, growthRows: TraceRow[] = [];
   for (const u of units) {
     const rate = u.rate * u.throttle, pf = peopleFactor(u), inputs: Amounts = {}, outputs: Amounts = {}, need: Amounts = {};
-    for (const c of u.consumers) { inputs[c.res] = usedBy(u, c); need[c.res] = c.need; line(u.def.name, c.res, -inputs[c.res]!); }
-    for (const [r, v] of entries(u.full)) { outputs[r] = outOf(u, v); line(u.def.name, r, outputs[r]!); }
+    for (const c of u.consumers) { inputs[c.res] = usedBy(u, c); need[c.res] = c.need; line(nameIn(colony, u.def.id), c.res, -inputs[c.res]!); }
+    for (const [r, v] of entries(u.full)) { outputs[r] = outOf(u, v); line(nameIn(colony, u.def.id), r, outputs[r]!); }
     const c = labor.fill.get(u.f.id), k = u.def.unique ? 1 : u.rate;
     energyUsed += inputs.energy ?? 0; generated += outputs.energy ?? 0;
-    if (u.def.natural) natural += outputs.energy ?? 0;
+    if (u.def.natural && !isShip(colony)) natural += outputs.energy ?? 0;
     const heat = (u.def.heat ?? 0) * rate;
     wasteHeat += heat;
     if (u.def.category === '에너지') plantHeat += heat;
     if (u.def.heatInput) recovered += outputs.energy ?? 0;
-    if (u.def.radiates) radiated += u.def.radiates * rate * (s.body.atm === 'none' ? 1 : RULES.heat.radiatorInAir);
+    if (u.def.radiates) radiated += u.def.radiates * rate * site.radiator;
     const grows = u.def.grows ? RULES.factoryGrowth * rate * u.fixedFactor : 0;
     if (u.def.grows) growth[u.def.grows] += grows;
     const factors: TraceRow[] = [...u.fixed];
@@ -222,12 +260,17 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     factors.push(['가동률', '×', rate]);
     results.set(u.f.id, {
       id: u.f.id, rate, limit: u.throttle < 0.999 ? '저장 상한 대기' : u.limit, labor: c?.total ?? 1, humanShare: c && c.total ? c.human / c.total : 0,
-      inputs, outputs, need, factors, tiles: u.tiles, capped: u.throttle < 0.999, housing: (u.def.housing ?? 0) * k, comfort: (u.def.comfort ?? 0) * k, grows,
+      inputs, outputs, need, factors, tiles: u.tiles, capped: u.throttle < 0.999, housing: (u.def.housing ?? 0) * k, comfort: (u.def.comfort ?? 0) * k * (u.def.housing && !u.def.unique ? site.comfort : 1), grows,
     });
   }
   for (const c of droneUse) line('드론 유지', c.res, -c.need * upkeep.drone);
   for (const c of androidUse) line('안드로이드 유지', c.res, -c.need * upkeep.android);
   for (const c of lifeUse) line('주민 소비', c.res, -c.need * c.ratio);
+  for (const c of podUse) {
+    line('동면 포드 유지', c.res, -c.need * c.ratio);
+    if (!isShip(colony)) energyUsed += c.need * c.ratio; // 우주의 포드는 열을 직접 내보낸다 (9.4)
+  }
+  if (isShip(colony)) radiated += shipLeft(state, colony, 'radiator') * RULES.ship.radiator;
   const D = RULES.drones, A = RULES.androids;
   wasteHeat += colony.drones.active * upkeep.drone * D.heat * D.heatRecoverable + colony.androids.active * upkeep.android * A.heat * A.heatRecoverable;
   energyUsed += colony.drones.active * upkeep.drone * D.consume.energy + colony.androids.active * upkeep.android * A.consume.energy;
@@ -235,16 +278,17 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   const heatIn = Math.max(0, energyUsed * (1 - (generated ? natural / generated : 0)) + plantHeat - recovered);
 
   const shortage: Partial<Record<ResourceId, number>> = {};
+  const missing: Amounts = {};
   for (const [r, list] of byRes) {
     const need = list.reduce((a, c) => a + c.need, 0), got = list.reduce((a, c) => a + c.need * c.ratio, 0);
-    if (need > 0 && got / need < 1 - RULES.economy.shortageNotice) shortage[r] = 1 - got / need;
+    if (need > 0 && got / need < 1 - RULES.economy.shortageNotice) { shortage[r] = 1 - got / need; missing[r] = need - got; }
   }
   for (const r of RESOURCE_IDS) {
     const v = colony.stock[r] + flow.made[r] - flow.used[r];
-    after[r] = clamp(v, 0, caps[r]);
-    discarded[r] = Math.max(0, v - caps[r]);
+    after[r] = Math.max(0, v);
   }
-  const short = (r: ResourceId) => { const v = colony.people ? 1 - lifeRatio(r) : 0; return v < RULES.economy.shortageNotice ? 0 : v; };
+  for (const [r, v] of entries(clampStock(state, colony, after))) discarded[r] = v;
+  const short = (r: ResourceId) => { const v = lifeUse.some((c) => c.need > 0) ? 1 - lifeRatio(r) : 0; return v < RULES.economy.shortageNotice ? 0 : v; };
   const life = { food: short('food'), water: short('water'), goods: short('goods') };
   if (colony.people) {
     const born = colony.people * P.growth * ratioBonus(comfortRatio) * ratioBonus(housingRatio);
@@ -256,8 +300,8 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   }
   const lifeEnergy = byRes.get('energy')?.filter((c) => c.stage === 1) ?? [];
   return {
-    results, labor, produced: flow.made, consumed: flow.used, discarded, after, caps, lines: [...lineMap.values()], shortage, life,
+    results, labor, produced: flow.made, consumed: flow.used, discarded, after, caps, lines: [...lineMap.values()], shortage, missing, life,
     blackout: lifeEnergy.length ? 1 - lowest(lifeEnergy) : 0, upkeep, housing, comfort, housingRatio, comfortRatio, idlePeople, lifeFactor,
-    growth, growthRows, wasteHeat, heatIn, radiated, overheat, heatLoss,
+    growth, growthRows, podShort: podUse.length ? 1 - podUse[0].ratio : 0, wasteHeat, heatIn, radiated, overheat, heatLoss,
   };
 }

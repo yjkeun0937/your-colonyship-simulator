@@ -1,29 +1,31 @@
 import { signal } from '@preact/signals';
 import { FACILITIES, RESOURCES, RULES } from '../sim/data';
 import { crewOf, laborRoom } from '../sim/labor';
-import { missionDays, orderThaw, reserveOf, setIdle, thawCost } from '../sim/missions';
+import { missionDays, orderThaw, reserveOf, setIdle, sleepersOf, thawCost } from '../sim/missions';
 import { monthsLeft } from '../sim/tick';
-import type { ResourceId } from '../sim/types';
-import { act, colony, pickedTile, report, rev, state, tab } from '../app/store';
+import { isShip, nameIn } from '../sim/site';
+import type { Mission, ResourceId } from '../sim/types';
+import { act, buildMode, colony, draft, landColony, openDesign, openTransport, pickedTile, place, report, rev, shipColony, state, tab } from '../app/store';
 import { Bar, Costs, Row, Tip, Trace } from './bits';
 import { CATEGORY } from './MapView';
-import { MissionInfo, facilityTip } from './MapTab';
+import { facilityTip } from './MapTab';
+import { MissionInfo, showMission } from './Mission';
 import { crewText, num, pct, signed, signedInt } from './format';
-import { resourceTip } from './TopBar';
+import { hereTip } from './TopBar';
 
 export function FacilitiesTab() {
   rev.value;
   const c = colony(), r = report(), g = state();
-  const types = FACILITIES.filter((d) => c.facilities.some((f) => f.type === d.id) || g.missions.some((m) => m.kind === 'build' && m.type === d.id));
+  const types = FACILITIES.filter((d) => c.facilities.some((f) => f.type === d.id) || g.missions.some((m) => m.kind === 'build' && m.colonyId === c.id && m.type === d.id));
   return <div class="page"><table><thead><tr><th>시설</th><th>수</th><th>평균 가동률</th><th>쉬는 중</th><th>공사 중 / 대기</th><th>제한 이유</th><th></th></tr></thead><tbody>
     {types.map((d) => {
-      const list = c.facilities.filter((f) => f.type === d.id), on = list.filter((f) => !f.idle && !f.demolishing), works = g.missions.filter((m) => m.kind === 'build' && m.type === d.id);
+      const list = c.facilities.filter((f) => f.type === d.id), on = list.filter((f) => !f.idle && !f.demolishing && !f.broken), works = g.missions.filter((m) => m.kind === 'build' && m.colonyId === c.id && m.type === d.id);
       const rate = on.reduce((a, f) => a + (r.results.get(f.id)?.rate ?? 0), 0) / (on.length || 1), limits = [...new Set(on.map((f) => r.results.get(f.id)?.limit).filter(Boolean))];
-      return <tr key={d.id}><td><Tip body={() => facilityTip(d)}><i class="dot" style={{ background: CATEGORY[d.category] }} />{d.icon} {d.name}</Tip></td><td>{list.length}</td>
+      return <tr key={d.id}><td><Tip body={() => facilityTip(d, c)}><i class="dot" style={{ background: CATEGORY[d.category] }} />{d.icon} {nameIn(c, d.id)}</Tip></td><td>{list.length}</td>
         <td>{on.length ? <><Bar value={rate} /> {pct(rate)}</> : '-'}</td><td>{list.filter((f) => f.idle).length || '-'}</td>
         <td>{works.length ? `${works.filter((m) => m.status === 'active').length} / ${works.filter((m) => m.status !== 'active').length}` : '-'}</td><td class="muted">{limits.join(', ')}</td>
         <td class="actions"><button onClick={() => { pickedTile.value = list[0]?.tile ?? (works[0] as { tile: number }).tile; tab.value = 'map'; }}>지도에서 보기</button>
-          {!d.unique && <><button disabled={!on.length} onClick={() => act((s, x) => list.forEach((f) => setIdle(s, x, f.id, true)))}>모두 쉬기</button><button disabled={!list.some((f) => f.idle)} onClick={() => act((s, x) => list.forEach((f) => setIdle(s, x, f.id, false)))}>모두 가동</button></>}</td></tr>;
+          {!d.unique && !d.podRoom && <><button disabled={!on.length} onClick={() => act((s, x) => list.forEach((f) => setIdle(s, x, f.id, true)))}>모두 쉬기</button><button disabled={!list.some((f) => f.idle)} onClick={() => act((s, x) => list.forEach((f) => setIdle(s, x, f.id, false)))}>모두 가동</button></>}</td></tr>;
     })}</tbody></table></div>;
 }
 const wake = signal(5);
@@ -31,7 +33,7 @@ export const balanceText = (v: number) => (v < 0 ? '모자람' : v > 0 ? '여유
 export function PeopleTab() {
   rev.value;
   const g = state(), c = colony(), r = report(), crew = crewOf(g.missions, c.id), room = laborRoom(c, g.missions);
-  const units = Math.max(1, Math.min(wake.value, Math.ceil(g.sleepers / 100))), people = Math.min(units * 100, g.sleepers), cost = thawCost(people);
+  const asleep = sleepersOf(c), units = Math.max(1, Math.min(wake.value, Math.ceil(asleep / 100))), people = Math.min(units * 100, asleep), other = isShip(c) ? landColony() : shipColony(), cost = thawCost(people);
   const machine = (kind: 'drones' | 'androids', name: string, use: string) => { const m = c[kind], busy = crew[kind === 'drones' ? 'drone' : 'android']; return <section class="card"><h3>{name}</h3>
     <Row name="가동 / 보관">{m.active} / {m.stored}</Row><Row name="일하는 중">{num(r.labor.used[kind === 'drones' ? 'drone' : 'android'])}, 공사 {busy}</Row><Row name="차오름"><Bar value={m.growth} /> {m.growth.toFixed(2)} ({signed(r.growth[kind])}/월)</Row>
     <p class="muted">1단위 유지비: {use}. 할 일이 없으면 자동으로 보관해 유지비를 쓰지 않고, 필요하면 바로 켭니다.</p></section>; };
@@ -42,15 +44,18 @@ export function PeopleTab() {
       <Row name="차오름"><Bar value={Math.abs(c.peopleGrowth)} kind={c.peopleGrowth < 0 ? 'bad' : ''} /> <Tip body={() => <Trace title="다음 달 차오름" rows={r.growthRows.map((x) => x)} total={signed2(r.growth.people)} unit=" " />}>{c.peopleGrowth.toFixed(2)} ({signed2(r.growth.people)}/월)</Tip></Row>
       <Row name="일하는 중">{num(r.labor.used.human)}, 공사 {crew.human}, 쉬는 사람 {num(r.idlePeople)}</Row>
       <Row name="지형 외 요인">×{r.lifeFactor.toFixed(2)}</Row>
-      <p class="muted">차오름이 1이 되면 1단위(100명)가 늘고 −1이 되면 줄어듭니다.</p></section>
+      <p class="muted">차오름이 1이 되면 1단위(100명)가 늘고 −1이 되면 줄어듭니다.</p>
+      <button disabled={!other || !c.people} title={other ? '' : '아직 지표 거점이 없음'} onClick={() => openTransport(c.id, other!.id, { people: Math.min(c.people, 5) })}>{isShip(c) ? '지표로 사람 내려보내기' : '개척선으로 사람 보내기'}</button></section>
     <section class="card"><h3>동면 인원 깨우기</h3>
-      <Row name="개척선의 동면 인원">{num(g.sleepers)}명</Row>
+      <Row name={`${c.name}의 동면 인원`}>{num(asleep)}명</Row>
       <div class="stepper"><button onClick={() => { wake.value = Math.max(1, units - 1); }}>−</button><b>{num(people)}명</b><button onClick={() => { wake.value = units + 1; }}>+</button><button onClick={() => { wake.value = units + 5; }}>+5</button></div>
-      <Row name="기간">{RULES.thaw.months}개월</Row><h4>먼저 드는 자원 <small>현재량/필요량</small></h4><Costs cost={cost} stock={c.stock} keep={(x) => reserveOf(c, x)} /><Row name="해동 사고">약 {pct(RULES.thaw.accident)}</Row>
+      <Row name="기간">{RULES.thaw.months}개월</Row><h4>먼저 드는 자원 <small>현재량/필요량</small></h4><Costs cost={cost} stock={c.stock} keep={(x) => reserveOf(g, c, x)} /><Row name="해동 사고">약 {pct(g.accident)}</Row>
       {c.people + people / 100 > r.housing && <p class="warn">깨우면 거주가 {num(c.people + people / 100 - r.housing)}단위 모자랍니다.</p>}
-      <button class="main" disabled={!people} onClick={() => act((s, x) => orderThaw(s, x, people))}>깨우기</button></section>
+      <button class="main" disabled={!people} onClick={() => act((s, x) => orderThaw(s, x, people))}>깨우기</button>
+      <h4>자동으로 깨우기</h4><div class="stepper"><button aria-label="자동 해동 줄이기" onClick={() => act((_, x) => { x.autoThaw = Math.max(0, x.autoThaw - 1); })}>−</button><b>{c.autoThaw ? `매달 ${num(c.autoThaw * 100)}명까지` : '끔'}</b><button aria-label="자동 해동 늘리기" onClick={() => act((_, x) => { x.autoThaw++; })}>+</button></div>
+      <p class="muted">매달 1일, 거주에 빈자리가 있고 식량과 물이 넉넉할 때만 깨웁니다.</p></section>
     {machine('drones', '드론', '에너지 1, 금속 1, 부품 1')}{machine('androids', '안드로이드', '에너지 1, 중합체 1, 정밀부품 1')}
-    <section class="card"><h3>관리력</h3><Row name="시설이 필요한 양">{r.labor.need}</Row><Row name="시설에 배치됨">{num(r.labor.used.drone + r.labor.used.android + r.labor.used.human)} ({crewText(r.labor.used)})</Row><Row name="공사에 묶임">{crewText(crew)}</Row><Row name="남는 관리력"><b class={room.balance < 0 ? 'bad' : room.balance > 0 ? 'pos' : ''}>{signedInt(room.balance)}</b> ({balanceText(room.balance)})</Row>
+    <section class="card"><h3>관리력</h3><Row name="시설이 필요한 양">{r.labor.need}</Row><Row name="시설에 배치됨">{num(r.labor.used.ai + r.labor.used.drone + r.labor.used.android + r.labor.used.human)} ({crewText(r.labor.used)})</Row><Row name="공사에 묶임">{crewText(crew)}</Row><Row name="남는 관리력"><b class={room.balance < 0 ? 'bad' : room.balance > 0 ? 'pos' : ''}>{signedInt(room.balance)}</b> ({balanceText(room.balance)})</Row>
       <Row name="그중 안드+ 일을 할 수 있는 몫"><span class={room.android < 0 ? 'bad' : ''}>{signedInt(room.android)}</span></Row><Row name="그중 사람 일을 할 수 있는 몫"><span class={room.human < 0 ? 'bad' : ''}>{signedInt(room.human)}</span></Row>
       <p class="muted">사람을 먼저 배치하고, 모자라는 자리를 드론과 안드로이드가 채웁니다. 보관 중인 기계도 바로 켤 수 있으므로 남는 관리력에 들어갑니다.</p></section>
   </div>;
@@ -65,15 +70,19 @@ export function ResourcesTab() {
   const c = colony(), r = report();
   return <div class="page"><table><thead><tr><th>자원</th><th>비축 / 상한</th><th></th><th>생산</th><th>소비</th><th>다음 달 변동</th><th>바닥날 때까지</th><th>최근 5년</th><th>보호량</th></tr></thead><tbody>
     {RESOURCES.map((x) => { const net = r.after[x.id] - c.stock[x.id], left = monthsLeft(c.stock[x.id], net); return <tr key={x.id}>
-      <td><Tip body={() => resourceTip(x.id)}>{x.icon} {x.name}</Tip></td><td class={c.stock[x.id] >= r.caps[x.id] - 0.5 ? 'full' : ''}>{num(c.stock[x.id])} / {num(r.caps[x.id])}</td><td><Bar value={c.stock[x.id] / (r.caps[x.id] || 1)} /></td>
+      <td><Tip body={() => hereTip(x.id)}>{x.icon} {x.name}</Tip></td><td class={c.stock[x.id] >= r.caps[x.id] - 0.5 ? 'full' : ''}>{num(c.stock[x.id])} / {num(r.caps[x.id])}</td><td><Bar value={c.stock[x.id] / (r.caps[x.id] || 1)} /></td>
       <td>{num(r.produced[x.id])}</td><td>{num(r.consumed[x.id])}</td><td class={net < -0.05 ? 'neg' : net > 0.05 ? 'pos' : ''}>{signed(net)}</td>
       <td class={left !== null && left < 12 ? 'warn' : ''}>{left === null ? '-' : left > 1200 ? '100년 넘게' : `${Math.floor(left)}개월`}</td><td><Spark id={x.id} /></td>
-      <td><input class="reserve" type="number" min={0} aria-label={`${x.name} 보호량`} value={Math.round(reserveOf(c, x.id))} onChange={(e) => { const v = Math.max(0, Number(e.currentTarget.value) || 0); act((_, k) => { k.reserve[x.id] = v; }); }} /></td></tr>; })}
+      <td><input class="reserve" type="number" min={0} aria-label={`${x.name} 보호량`} value={Math.round(reserveOf(state(), c, x.id))} onChange={(e) => { const v = Math.max(0, Number(e.currentTarget.value) || 0); act((_, k) => { k.reserve[x.id] = v; }); }} /></td></tr>; })}
   </tbody></table><p class="muted">보호량은 공사와 깨우기가 가져가지 못하는 양입니다. 시설의 매달 소비에는 걸리지 않습니다.</p></div>;
 }
+/** 미션 목록 (13.15): 시작 거점마다 묶고, 진행 중과 대기를 나눈다 */
 export function MissionsTab() {
   rev.value;
-  const g = state(), active = g.missions.filter((m) => m.status !== 'waiting'), waiting = g.missions.filter((m) => m.status === 'waiting');
-  const group = (title: string, list: typeof active) => <section><h2>{title} {list.length}</h2><div class="cards">{list.map((m) => <div class="card" key={m.id}><MissionInfo m={m} />{m.kind !== 'thaw' && <button onClick={() => { pickedTile.value = m.tile; tab.value = 'map'; }}>지도에서 보기</button>}</div>)}</div>{!list.length && <p class="muted">없습니다.</p>}</section>;
-  return <div class="page">{group('진행 중', [...active].sort((a, b) => (1 - a.progress) * missionDays(a) - (1 - b.progress) * missionDays(b)))}{group('대기 (위에서부터 먼저 시작)', waiting)}</div>;
+  const g = state(), ship = shipColony(), land = landColony();
+  const group = (title: string, list: Mission[]) => <><h3>{title} {list.length}</h3>{list.length ? <div class="cards">{list.map((m) => <div class="card" key={m.id}><MissionInfo m={m} />{m.kind !== 'thaw' && m.kind !== 'transport' && <button onClick={() => showMission(m)}>지도에서 보기</button>}</div>)}</div> : <p class="muted">없습니다.</p>}</>;
+  const build = () => { if (draft.value?.items.length) { openDesign('expedition'); return; } place.value = 'surface'; tab.value = 'map'; pickedTile.value = null; if (land) buildMode.value = true; };
+  return <div class="page missions"><div class="buttons"><button class="main" disabled={!land} title={land ? '' : '지표 거점이 세워진 뒤에 보낼 수 있음'} onClick={() => openTransport(ship.id, land!.id)}>새 수송 미션</button><button class="main" disabled={!land && g.missions.some((m) => m.kind === 'expedition')} onClick={build}>{land ? '새 건설 미션' : '새 거점 열기'}</button></div>
+    {g.colonies.map((c) => { const mine = g.missions.filter((m) => m.colonyId === c.id), active = mine.filter((m) => m.status !== 'waiting'), left = (m: Mission) => (1 - m.progress) * missionDays(m); return (!c.abandoned || mine.length > 0) && <section key={c.id}><h2>{c.name}</h2>
+      {group('진행 중', active.sort((a, b) => left(a) - left(b)))}{group('대기 (위에서부터 먼저 시작)', mine.filter((m) => m.status === 'waiting'))}</section>; })}</div>;
 }

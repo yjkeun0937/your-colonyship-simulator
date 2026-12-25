@@ -1,13 +1,15 @@
 import { signal } from '@preact/signals';
 import { RULES } from '../sim/data';
 import { computeMonth, type MonthReport } from '../sim/economy';
+import { lookAhead, type Shortfall } from '../sim/forecast';
 import { advanceDay } from '../sim/tick';
-import { settleLabor } from '../sim/missions';
+import { settleLabor, spareLabor } from '../sim/missions';
 import { newGame } from '../sim/state';
-import type { Colony, GameState, WorldOptions } from '../sim/types';
+import { emptyCargo, fleet, orderExpedition, surfaceColony, type ExpeditionDraft, type TransportDraft } from '../sim/transport';
+import type { Cargo, Colony, GameState, WorldOptions } from '../sim/types';
 import { loadAuto, saveAuto } from './save';
 
-export type Screen = 'title' | 'site' | 'game';
+export type Screen = 'title' | 'setup' | 'game';
 export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions';
 export const screen = signal<Screen>('title');
 export const tab = signal<Tab>('map');
@@ -24,22 +26,33 @@ export const showAll = signal(false);
 export const saveFailed = signal(false);
 export const pauseOnWarning = signal(true);
 export const dialog = signal<{ title: string; lines: string[]; ok: string; action: () => void } | null>(null);
-export const siteOptions = signal<WorldOptions>({ preset: 'keiron' });
 
 let game: GameState | null = null;
 export const state = () => game!;
 export const hasGame = () => game !== null;
-export const colony = (): Colony => game!.colonies[0];
+/** 보고 있는 곳: 개척선 또는 천체의 지표. 지표에는 아직 거점이 없을 수 있다 */
+export const place = signal<'ship' | 'surface'>('ship');
+export const shipColony = () => game!.colonies.find((c) => c.kind === 'ship')!;
+/** 가동 중인 지표 거점 */
+export const landColony = () => { const c = surfaceColony(game!); return c && !c.abandoned ? c : null; };
+/** 탭과 상단 바가 보여 주는 거점. 지표에 거점이 없으면 개척선이다 */
+export const colony = (): Colony => (place.value === 'surface' ? landColony() : null) ?? shipColony();
+export const colonyById = (id: number) => game!.colonies.find((c) => c.id === id);
+export function goTo(where: 'ship' | 'surface') { if (place.value === where) return; place.value = where; clearPick(); pickedTile.value = null; }
+/** 옮겨 지을 시설 */
+export const moving = signal<number | null>(null);
+/** 상단 바 자원: 모든 거점 합계 또는 보고 있는 거점 */
+export const scope = signal<'all' | 'here'>('all');
 export function setGame(next: GameState) {
   game = next;
   for (const c of next.colonies) settleLabor(next, c);
-  playing.value = false; tab.value = 'map'; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
+  playing.value = false; tab.value = 'map'; place.value = 'ship'; draft.value = null; haul.value = null; design.value = null; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
   screen.value = 'game';
   rev.value++;
 }
-export function startGame(options: WorldOptions, site: number) { setGame(newGame(options, site)); void autosave(); }
+export function startGame(options: WorldOptions, departure: string, name: string) { setGame(newGame(options, departure, name)); void autosave(); }
 export const loadGame = loadAuto;
-export function clearPick() { pickedFacility.value = null; buildMode.value = false; }
+export function clearPick() { pickedFacility.value = null; buildMode.value = false; moving.value = null; }
 
 /** 상태를 바꾸는 조작. 이유가 돌아오면 화면 오른쪽 아래에 잠깐 보여 준다. */
 export const notice = signal<{ id: number; text: string } | null>(null);
@@ -51,11 +64,39 @@ export function act(job: (s: GameState, c: Colony) => string | null | void) {
   return !problem;
 }
 
-let cached: { rev: number; report: MonthReport } | null = null;
+let cached = { rev: -1, reports: new Map<number, MonthReport>() };
 /** 지금 상태로 다음 달 1일을 계산한 값. 화면의 월 변동과 가동률은 모두 이 값이다. */
-export function report(): MonthReport {
-  if (!cached || cached.rev !== rev.value) cached = { rev: rev.value, report: computeMonth(game!, colony()) };
-  return cached.report;
+export function reportOf(c: Colony): MonthReport {
+  if (cached.rev !== rev.value) cached = { rev: rev.value, reports: new Map() };
+  let r = cached.reports.get(c.id);
+  if (!r) cached.reports.set(c.id, r = computeMonth(game!, c));
+  return r;
+}
+export const report = () => reportOf(colony());
+
+/** 미션 설계 창 (13.16). 건설 묶음은 창을 닫고 지도에서 시설을 더하는 동안에도 남아 있다 */
+export const design = signal<'expedition' | 'transport' | null>(null);
+export const draft = signal<ExpeditionDraft | null>(null);
+export const haul = signal<TransportDraft | null>(null);
+let resume = false;
+export function openDesign(kind: 'expedition' | 'transport') { if (!design.value) resume = playing.value; playing.value = false; design.value = kind; }
+export function closeDesign() { design.value = null; if (resume && !game!.over) playing.value = true; resume = false; }
+export function newDraft(): ExpeditionDraft {
+  const ship = shipColony(), land = surfaceColony(game!), spare = spareLabor(game!, ship);
+  return { from: ship.id, to: land?.id ?? null, items: land?.abandoned ? [{ type: 'base', tile: land.facilities.find((f) => f.type === 'base')!.tile, repair: true }] : [],
+    party: { people: 0, drones: Math.min(8, spare.drone), androids: Math.min(2, spare.android) }, ration: 1, shuttles: fleet(game!), partyBack: !!land && !land.abandoned, goodsBack: false };
+}
+export function openTransport(from: number, to: number, cargo: Partial<Cargo> = {}) {
+  haul.value = { from, to, cargo: { ...emptyCargo(), ...cargo }, shuttles: Math.max(1, fleet(game!)) };
+  openDesign('transport');
+}
+/** 이 묶음을 시작했을 때 완공 뒤 24개월 안에 바닥날 자원 */
+export function foretell(d: ExpeditionDraft): Shortfall[] {
+  const copy: GameState = structuredClone({ ...game!, log: [], colonies: game!.colonies.map((c) => ({ ...c, history: [] })) });
+  if (orderExpedition(copy, d)) return [];
+  const m = copy.missions.at(-1)!;
+  if (m.status !== 'active') return [];
+  return lookAhead(copy, RULES.forecast.designMonths, (s) => !s.missions.some((x) => x.id === m.id)).shortfalls.filter((x) => copy.colonies.find((c) => c.id === x.colonyId)?.kind !== 'ship');
 }
 
 export async function autosave() { if (game) saveFailed.value = !(await saveAuto(game)); }
@@ -72,7 +113,7 @@ function frame(now: number) {
       debt--; moved = true;
       advanceDay(game);
       const fresh = game.log.filter((l) => l.id > lastLog);
-      if (pauseOnWarning.value && fresh.some((l) => l.kind === 'bad' || l.text.startsWith('다음 달'))) { playing.value = false; debt = 0; break; }
+      if (pauseOnWarning.value && fresh.some((l) => l.stop)) { playing.value = false; debt = 0; break; }
       if (performance.now() > until) { debt = Math.min(debt, 1); break; }
     }
     if (moved) rev.value++;
