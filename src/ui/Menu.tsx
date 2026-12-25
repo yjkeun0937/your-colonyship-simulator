@@ -23,7 +23,7 @@ export function Menu() {
     <label class="check"><input type="checkbox" checked={pauseOnWarning.value} onChange={(e) => { pauseOnWarning.value = e.currentTarget.checked; }} /> 부족이 생기거나 예고되면 자동으로 정지</label>
     <p class="muted">1년마다, 그리고 창을 떠날 때 브라우저에 자동으로 저장합니다.{saveFailed.value ? ' 이 브라우저에서는 저장할 수 없으니 파일로 내보내세요.' : ''}</p>
     <div class="stack">
-      <button onClick={() => void exportFile(state(), `${colony().name} ${dateText(state())}`)}>파일로 내보내기</button>
+      <button onClick={() => exportFile(state(), `${colony().name} ${dateText(state())}`).catch((e: Error) => { notice.value = { id: Date.now(), text: `내보내지 못함: ${e.message}` }; })}>파일로 내보내기</button>
       <button onClick={() => void pickImport()}>파일에서 가져오기</button>
       <button onClick={() => { void autosave(); close(); screen.value = 'title'; }}>처음 화면으로</button>
       <button class="main" onClick={close}>계속하기</button>

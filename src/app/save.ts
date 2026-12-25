@@ -32,7 +32,16 @@ function parse(text: string): GameState {
 }
 export async function exportFile(state: GameState, name: string) {
   const stream = new Blob([JSON.stringify(state)]).stream().pipeThrough(new CompressionStream('gzip'));
-  const url = URL.createObjectURL(await new Response(stream).blob());
+  const data = await new Response(stream).blob();
+  // claude.ai에 올린 시험판에서는 브라우저 내려받기가 막혀 있어 제공되는 저장 기능을 쓴다
+  const host = (window as { claude?: { use(name: string): Promise<{ save(f: { filename: string; data: Blob }): Promise<unknown> } | null> } }).claude;
+  if (host) {
+    const downloads = await host.use('downloads');
+    if (!downloads) throw new Error('여기서는 파일을 내보낼 수 없음');
+    await downloads.save({ filename: `${name}.json.gz`, data });
+    return;
+  }
+  const url = URL.createObjectURL(data);
   const a = document.createElement('a');
   a.href = url; a.download = `${name}.json.gz`; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
