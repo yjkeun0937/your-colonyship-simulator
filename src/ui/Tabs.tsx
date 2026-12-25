@@ -65,7 +65,7 @@ export function ResourcesTab() {
   const c = colony(), r = report();
   return <div class="page"><table><thead><tr><th>자원</th><th>비축 / 상한</th><th></th><th>생산</th><th>소비</th><th>다음 달 변동</th><th>바닥날 때까지</th><th>최근 5년</th><th>보호량</th></tr></thead><tbody>
     {RESOURCES.map((x) => { const net = r.after[x.id] - c.stock[x.id], left = monthsLeft(c.stock[x.id], net); return <tr key={x.id}>
-      <td><Tip body={() => resourceTip(x.id)}>{x.icon} {x.name}</Tip></td><td>{num(c.stock[x.id])} / {num(r.caps[x.id])}</td><td><Bar value={c.stock[x.id] / (r.caps[x.id] || 1)} /></td>
+      <td><Tip body={() => resourceTip(x.id)}>{x.icon} {x.name}</Tip></td><td class={c.stock[x.id] >= r.caps[x.id] - 0.5 ? 'full' : ''}>{num(c.stock[x.id])} / {num(r.caps[x.id])}</td><td><Bar value={c.stock[x.id] / (r.caps[x.id] || 1)} /></td>
       <td>{num(r.produced[x.id])}</td><td>{num(r.consumed[x.id])}</td><td class={net < -0.05 ? 'neg' : net > 0.05 ? 'pos' : ''}>{signed(net)}</td>
       <td class={left !== null && left < 12 ? 'warn' : ''}>{left === null ? '-' : left > 1200 ? '100년 넘게' : `${Math.floor(left)}개월`}</td><td><Spark id={x.id} /></td>
       <td><input class="reserve" type="number" min={0} aria-label={`${x.name} 보호량`} value={Math.round(reserveOf(c, x.id))} onChange={(e) => { const v = Math.max(0, Number(e.currentTarget.value) || 0); act((_, k) => { k.reserve[x.id] = v; }); }} /></td></tr>; })}

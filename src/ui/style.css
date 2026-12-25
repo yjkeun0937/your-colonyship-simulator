@@ -37,7 +37,7 @@ input[type=range] { width: 100%; padding: 0; accent-color: #4d95d3; }
 .people { display: grid; grid-template-rows: repeat(3, 1fr); align-items: center; white-space: nowrap; color: var(--muted); } .people b { color: var(--text); font-weight: 600; } .people b.warn { color: var(--orange); } .people b.bad { color: var(--red); }
 .resources { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 1fr); column-gap: 10px; align-items: center; }
 .resources .tip { display: grid; grid-template-columns: 20px 46px 38px; align-items: center; } .resources i { font-style: normal; } .resources b { text-align: right; font-weight: 600; } .resources small { text-align: right; color: var(--muted); font-size: 11px; } .resources small.neg { color: #e59a92; }
-.resources .warn b { color: var(--orange); } .resources .bad b { color: var(--red); } .resources .dim b { color: var(--muted); }
+.resources .warn b { color: var(--orange); } .resources .bad b { color: var(--red); } .resources .full b, td.full { color: #6cc8ff; }
 .menu { margin-left: auto; display: flex; flex-direction: column; justify-content: center; gap: 5px; border: 0 !important; }
 .tabs { display: flex; align-items: center; gap: 7px; padding: 7px 14px; border-bottom: 1px solid var(--line); } .tabs > b { font-size: 16px; } .tabs > .tip { margin-right: 12px; } .lack { color: var(--red); margin-left: 10px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -74,6 +74,6 @@ table { border-collapse: collapse; width: 100%; } th { text-align: left; color: 
   .resources { column-gap: 6px; } .resources .tip { grid-template-columns: 18px 38px 32px; }
   .palette { width: 280px; } .side { width: 290px; }
 }
-.balance { grid-template-rows: auto 1fr; justify-items: center; } .balance b { font-size: 22px; } .people b.good { color: var(--green); }
+.balance { display: grid; justify-items: center; align-content: center; white-space: nowrap; color: var(--muted); line-height: 1.35; } .balance b { font-size: 21px; color: var(--text); } .balance b.pos { color: var(--green); } .balance b.bad { color: var(--red); } .balance em { font-style: normal; font-weight: 600; color: var(--text); margin-right: 4px; }
 .side h4, .card h4 { margin: 12px 0 2px; font-size: 13px; display: flex; gap: 8px; align-items: baseline; } h4 small { color: var(--muted); font-weight: 400; } h4 .right { margin-left: auto; font-weight: 500; }
 .legend { position: absolute; left: 10px; bottom: 10px; background: #121a24e6; border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; font-size: 12px; display: grid; gap: 2px; pointer-events: none; } .legend span { display: flex; align-items: center; gap: 7px; } .legend i { width: 16px; height: 12px; border-radius: 3px; }
