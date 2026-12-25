@@ -1,0 +1,25 @@
+# 우주정착 시뮬레이션 2.0
+
+개척선을 타고 새 항성계에 도착해 거점을 키우는 웹 게임입니다. 단계별로 만들고 있으며, 지금은 **1단계: 거점 하나의 경제**입니다.
+
+바로 해 보기: https://yjkeun0937.github.io/your-colonyship-simulator/ (메인 브랜치에 합쳐질 때마다 자동으로 갱신됩니다)
+
+## 실행
+
+```
+npm install
+npm run dev      # 개발용 실행
+npm test         # 시험
+npm run build    # dist/에 배포용 파일 만들기
+```
+
+## 구조
+
+- `src/data/` 수치 데이터. 밸런싱은 여기만 고칩니다. `provisional`에 적힌 항목은 기획 문서에 값이 없어 임시로 넣은 가안입니다.
+- `src/sim/` 게임 규칙. 화면과 무관한 순수 계산이며, 상태는 그대로 JSON으로 저장됩니다.
+- `src/world/` 항성계와 지형 생성
+- `src/app/`, `src/ui/` 저장, 진행, 화면
+- `tests/` 시험. `autoplay.ts`는 거점을 자동으로 키워 막히는 곳을 찾습니다.
+- `tools/world-generator/` 지형 생성기 도구(별도 웹 페이지)
+
+규칙과 의도의 기준은 기획 문서, 수치의 기준은 `src/data/`입니다.

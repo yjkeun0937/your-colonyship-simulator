@@ -1,0 +1,191 @@
+import { useEffect, useRef } from 'preact/hooks';
+import { METRICS, layer, type Surface } from '../world/generator.js';
+import { facilityDef } from '../sim/data';
+import { buildFactor, placeProblem } from '../sim/world';
+import type { Colony, Mission } from '../sim/types';
+import type { MonthReport } from '../sim/economy';
+
+const COVER: Record<string, string> = {
+  desert: '#8f7747', grass: '#5d7a3c', jungle: '#265c37', steppe: '#7b6b42', forest: '#38613a', cloud: '#2d594b', barrenHigh: '#6d6357', tundra: '#747a65', ice: '#b9c8cd',
+  regolith: '#6f6b66', rock: '#55514e', icefield: '#94a7b0', icecliff: '#6d8696', icecrack: '#5f7b80', lava: '#a03f25', basalt: '#3d3637', ash: '#5c5351',
+};
+const WATER: Record<string, string> = { lake: '#2f6f8c', near: '#205877', deep: '#143a57' };
+export const CATEGORY: Record<string, string> = { 서비스: '#4d86c9', 에너지: '#c9a13a', 식량: '#5fa052', 채취: '#a8744a', 생산: '#7a68b8', 연구: '#3f9d9d', 특수: '#8a8f99' };
+/** 히트맵 구간: [이 값 미만, 색, 이름]. 이웃한 구간의 색상과 밝기가 뚜렷이 다르다. */
+type Band = [number, string, string];
+const EFFICIENCY: Band[] = [[0.3, '#51366b', '30% 미만'], [0.6, '#93322f', '30~60%'], [0.8, '#cf6a26', '60~80%'], [1, '#e8b93a', '80~100%'], [1.2, '#a5cc3f', '100~120%'], [1.5, '#27a055', '120~150%'], [Infinity, '#3fdbe0', '150% 이상']];
+const BUILD: Band[] = [[1.15, '#3fdbe0', '×1.15 미만'], [1.3, '#27a055', '×1.15~1.3'], [1.5, '#a5cc3f', '×1.3~1.5'], [1.75, '#e8b93a', '×1.5~1.75'], [2.1, '#cf6a26', '×1.75~2.1'], [Infinity, '#93322f', '×2.1 이상']];
+const TEMP: Band[] = [[-20, '#4a5fd0', '−20℃ 미만'], [0, '#5fb0e8', '−20~0℃'], [15, '#4fae86', '0~15℃'], [30, '#a5cc3f', '15~30℃'], [45, '#e8b93a', '30~45℃'], [Infinity, '#c8402f', '45℃ 이상']];
+const LIGHT = new Set(['#e8b93a', '#a5cc3f', '#3fdbe0', '#5fb0e8']);
+const bandsOf = (metric: string) => (metric === 'build' ? BUILD : metric === 'temp' ? TEMP : EFFICIENCY);
+const colorOf = (bands: Band[], v: number) => bands.find((b) => Math.round(v * 100) / 100 < b[0])![1];
+/** 지도에 칠할 항목. 어느 칸이든 산출이 거의 같은 시설은 건설비로 칠한다. */
+function shownMetric(heat: string, facility: string | null) {
+  if (!facility) return heat === 'terrain' ? null : heat;
+  const tile = facilityDef(facility).tile;
+  return !tile || tile === 'hydro' ? 'build' : tile;
+}
+export function Legend({ heat, facility }: { heat: string; facility: string | null }) {
+  const metric = shownMetric(heat, facility);
+  return metric && <div class="legend"><b>{metric === 'build' ? '건설비 배율' : METRICS[metric].name}</b>{bandsOf(metric).map(([, color, name]) => <span key={name}><i style={{ background: color }} />{name}</span>)}</div>;
+}
+
+export interface MapProps {
+  surface: Surface; colony?: Colony; missions?: Mission[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
+  mark?: number; onPick: (tile: number) => void; onHover?: (tile: number | null, x: number, y: number) => void; focus: number; version: number;
+}
+export function MapView(p: MapProps) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const view = useRef({ x: 0, y: 0, size: 0, hover: -1, drag: null as null | { x: number; y: number; moved: boolean; button: number }, w: 0, h: 0 });
+  const props = useRef(p);
+  props.current = p;
+  const cache = useRef({ key: '', ok: null as Uint8Array | null, build: null as Float32Array | null });
+  const queued = useRef(false);
+
+  const draw = () => {
+    queued.current = false;
+    const el = canvas.current, v = view.current, q = props.current, s = q.surface;
+    const ctx = el?.getContext('2d');
+    if (!el || !ctx || !v.w) return;
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#0b1119'; ctx.fillRect(0, 0, v.w, v.h);
+    const W = v.size, H = W * 0.866, R = W / Math.sqrt(3);
+    const def = q.facility ? facilityDef(q.facility) : null, metric = shownMetric(q.heat, q.facility);
+    if (cache.current.key !== `${s.body.id}|${s.body.seed}|${q.facility}`) {
+      cache.current = { key: `${s.body.id}|${s.body.seed}|${q.facility}`, ok: def ? Uint8Array.from({ length: s.N }, (_, i) => (placeProblem(s, i, def) ? 0 : 1)) : null, build: Float32Array.from({ length: s.N }, (_, i) => buildFactor(s, i)) };
+    }
+    const ok = cache.current.ok, factor = cache.current.build!;
+    const values = metric === 'build' && def ? factor : metric ? layer(s, metric) : null, bands = metric ? bandsOf(metric) : [];
+    const facilities = new Map(q.colony?.facilities.map((f) => [f.tile, f]));
+    const works = new Map(q.missions?.filter((m) => m.kind !== 'thaw').map((m) => [(m as { tile: number }).tile, m]));
+    const path = (cx: number, cy: number, k: number) => {
+      const r = R * k; ctx.beginPath();
+      for (let a = 0; a < 6; a++) { const t = Math.PI / 3 * a - Math.PI / 2; ctx.lineTo(cx + r * Math.cos(t), cy + r * Math.sin(t)); }
+      ctx.closePath();
+    };
+    const y0 = Math.max(0, Math.floor((v.y - v.h / 2) / H - 1)), y1 = Math.min(s.h - 1, Math.ceil((v.y + v.h / 2) / H + 1));
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const top: (() => void)[] = [];
+    for (let y = y0; y <= y1; y++) {
+      const shift = y % 2 ? 0.5 : 0;
+      const x0 = Math.floor((v.x - v.w / 2) / W - shift - 1), x1 = Math.ceil((v.x + v.w / 2) / W - shift + 1);
+      for (let x = x0; x <= x1; x++) {
+        const i = y * s.w + ((x % s.w) + s.w) % s.w;
+        const cx = (x + shift) * W - v.x + v.w / 2, cy = y * H - v.y + v.h / 2;
+        const f = facilities.get(i), m = works.get(i), val = values ? values[i] : NaN;
+        const blocked = ok !== null && !ok[i];
+        let color = s.water[i] ? (s.frozen[i] ? '#8fa8b3' : WATER[s.waterKind[i] ?? 'near']) : COVER[s.cover[i] ?? 'rock'] ?? '#555';
+        if (blocked) color = s.water[i] ? '#101b27' : '#19212b';
+        else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (s.water[i] ? '#101b27' : '#19212b') : colorOf(bands, val);
+        path(cx, cy, 0.95);
+        ctx.fillStyle = color; ctx.fill();
+        if (!values && !blocked && !s.water[i] && s.relief[i] > 0) { ctx.fillStyle = s.relief[i] === 2 ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.12)'; ctx.fill(); }
+        if (f) {
+          const d = facilityDef(f.type), r = q.report?.results.get(f.id), dim = f.idle || f.demolishing;
+          path(cx, cy, 0.95); ctx.fillStyle = '#16202c'; ctx.fill();
+          ctx.globalAlpha = dim ? 0.35 : 1;
+          path(cx, cy, 0.88); ctx.fillStyle = CATEGORY[d.category]; ctx.globalAlpha *= 0.55; ctx.fill();
+          ctx.globalAlpha = dim ? 0.4 : 1;
+          if (W > 15) { ctx.font = `${Math.round(W * 0.46)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(d.icon, cx, cy - (W > 58 ? W * 0.05 : 0)); }
+          ctx.globalAlpha = 1;
+          if (W > 40) {
+            ctx.font = `600 ${Math.round(W * 0.15)}px system-ui,sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText('I', cx + W * 0.36, cy + W * 0.24);
+            const label = f.demolishing ? '' : f.idle ? '쉬는 중' : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '';
+            if (label) { ctx.fillStyle = r?.capped ? '#a9b4c0' : f.idle ? '#a9b4c0' : '#ffb35c'; ctx.font = `600 ${Math.round(W * 0.17)}px system-ui,sans-serif`; ctx.fillText(label, cx, cy + W * 0.33); }
+          } else if (r && r.rate < 0.5 && !r.capped && !dim) { ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(cx + W * 0.27, cy - W * 0.27, W * 0.1, 0, 7); ctx.fill(); }
+        }
+        if (m) {
+          const wait = m.status !== 'active';
+          if (m.kind === 'build') {
+            path(cx, cy, 0.95); ctx.fillStyle = '#16202c'; ctx.fill();
+            if (W > 15) { ctx.globalAlpha = 0.4; ctx.font = `${Math.round(W * 0.42)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(facilityDef(m.type).icon, cx, cy - W * 0.08); ctx.globalAlpha = 1; }
+          }
+          if (W > 34) { ctx.font = `600 ${Math.round(W * 0.19)}px system-ui,sans-serif`; ctx.fillStyle = wait ? '#ffb35c' : '#7ee0a8'; ctx.fillText(m.status === 'paused' ? '중지' : wait ? '대기' : m.kind === 'demolish' ? `철거 ${Math.floor(m.progress * 100)}%` : `${Math.floor(m.progress * 100)}%`, cx, cy + W * 0.3); }
+          top.push(() => { path(cx, cy, 0.9); ctx.setLineDash(wait ? [W * 0.12, W * 0.08] : []); ctx.lineWidth = Math.max(1.2, W * 0.04); ctx.strokeStyle = wait ? '#ffb35c' : '#7ee0a8'; ctx.stroke(); ctx.setLineDash([]); });
+        }
+        if (!f && !m) {
+          if (values && W > 34 && !blocked && !Number.isNaN(val) && (val !== 0 || metric === 'temp')) {
+            const both = def !== null && metric !== 'build' && W > 44;
+            ctx.fillStyle = LIGHT.has(color) ? '#10161d' : '#fff';
+            ctx.font = `700 ${Math.round(W * 0.24)}px system-ui,sans-serif`;
+            ctx.fillText(metric === 'temp' ? `${Math.round(val)}°` : metric === 'build' ? `×${val.toFixed(2)}` : `${Math.round(val * 100)}%`, cx, cy - (both ? W * 0.09 : 0));
+            if (both) { ctx.font = `500 ${Math.round(W * 0.18)}px system-ui,sans-serif`; ctx.fillText(`건설 ×${factor[i].toFixed(2)}`, cx, cy + W * 0.17); }
+          }
+          if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.6, W * 0.1), 0, 7); ctx.fillStyle = '#ffe9a8'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke(); }
+        }
+        if (i === q.mark) top.push(() => { path(cx, cy, 0.95); ctx.fillStyle = '#4d86c9'; ctx.fill(); ctx.font = `${Math.round(W * 0.5)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText('🏛️', cx, cy); });
+        if (i === v.hover || i === q.selected) top.push(() => { path(cx, cy, 0.98); ctx.lineWidth = i === q.selected ? 3 : 1.5; ctx.strokeStyle = i === q.selected ? '#fff' : 'rgba(255,255,255,.6)'; ctx.stroke(); });
+      }
+    }
+    for (const job of top) job();
+  };
+  const request = () => { if (!queued.current) { queued.current = true; requestAnimationFrame(draw); } };
+  const clampView = () => {
+    const v = view.current, s = props.current.surface, H = v.size * 0.866, full = s.h * H;
+    v.size = Math.max(v.h / (s.h * 0.866 + 1), Math.max(8, Math.min(120, v.size)));
+    v.y = full <= v.h ? full / 2 - H / 2 : Math.max(v.h / 2 - H, Math.min(full - v.h / 2, v.y));
+    const total = s.w * v.size;
+    v.x = ((v.x % total) + total) % total;
+  };
+  const center = (tile: number) => {
+    const v = view.current, s = props.current.surface, y = Math.floor(tile / s.w);
+    v.x = (tile % s.w + (y % 2 ? 0.5 : 0)) * v.size; v.y = y * v.size * 0.866; clampView();
+  };
+  const tileAt = (e: MouseEvent) => {
+    const v = view.current, s = props.current.surface, box = canvas.current!.getBoundingClientRect(), H = v.size * 0.866;
+    const px = e.clientX - box.left - v.w / 2 + v.x, py = e.clientY - box.top - v.h / 2 + v.y;
+    let best = -1, near = Infinity;
+    for (let y = Math.floor(py / H); y <= Math.floor(py / H) + 1; y++) {
+      if (y < 0 || y >= s.h) continue;
+      const shift = y % 2 ? 0.5 : 0, x = Math.round(px / v.size - shift);
+      const d = (px - (x + shift) * v.size) ** 2 + (py - y * H) ** 2;
+      if (d < near) { near = d; best = y * s.w + ((x % s.w) + s.w) % s.w; }
+    }
+    return near < v.size ** 2 * 0.4 ? best : -1;
+  };
+  useEffect(() => {
+    const el = canvas.current!, v = view.current;
+    const fit = () => {
+      const w = el.clientWidth, h = el.clientHeight, first = !v.w;
+      v.w = w; v.h = h;
+      el.width = w * devicePixelRatio; el.height = h * devicePixelRatio;
+      if (first) { v.size = 58; center(props.current.focus); }
+      clampView(); draw();
+    };
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    const move = (e: MouseEvent) => {
+      if (v.drag) {
+        const dx = e.clientX - v.drag.x, dy = e.clientY - v.drag.y;
+        if (v.drag.moved || Math.abs(dx) + Math.abs(dy) > 5) { v.drag = { ...v.drag, x: e.clientX, y: e.clientY, moved: true }; props.current.onHover?.(null, 0, 0); v.x -= dx; v.y -= dy; clampView(); request(); }
+      } else if (e.target === el) {
+        const t = tileAt(e);
+        props.current.onHover?.(t < 0 ? null : t, e.clientX, e.clientY);
+        if (t !== v.hover) { v.hover = t; request(); }
+      }
+    };
+    const up = (e: MouseEvent) => {
+      const d = v.drag;
+      v.drag = null;
+      if (d && !d.moved && d.button === 0) { const t = tileAt(e); if (t >= 0) props.current.onPick(t); }
+    };
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const box = el.getBoundingClientRect(), ox = e.clientX - box.left - v.w / 2, oy = e.clientY - box.top - v.h / 2, old = v.size;
+      v.size *= Math.exp(-e.deltaY * 0.0012);
+      const s = props.current.surface;
+      v.size = Math.max(v.h / (s.h * 0.866 + 1), Math.max(8, Math.min(120, v.size)));
+      const k = v.size / old;
+      v.x = (v.x + ox) * k - ox; v.y = (v.y + oy) * k - oy;
+      clampView(); request();
+    };
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => { watch.disconnect(); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); el.removeEventListener('wheel', wheel); };
+  }, []);
+  const seen = useRef(p.focus);
+  useEffect(() => { if (seen.current !== p.focus) { seen.current = p.focus; center(p.focus); } request(); });
+  return <canvas ref={canvas} class="map" onMouseDown={(e) => { if (e.button !== 2) { e.preventDefault(); view.current.drag = { x: e.clientX, y: e.clientY, moved: false, button: e.button }; } }}
+    onMouseLeave={() => { view.current.hover = -1; p.onHover?.(null, 0, 0); request(); }} />;
+}

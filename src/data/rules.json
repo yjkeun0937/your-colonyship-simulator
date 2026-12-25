@@ -1,0 +1,107 @@
+{
+ "time": {
+  "daysPerMonth": 30,
+  "monthsPerYear": 12,
+  "secondsPerDay": 3,
+  "speeds": [
+   1,
+   3,
+   9,
+   30,
+   90
+  ]
+ },
+ "people": {
+  "consume": {
+   "food": 1,
+   "goods": 1,
+   "water": 0.5
+  },
+  "growth": 0.0025,
+  "foodLoss": 0.03,
+  "waterLoss": 0.045,
+  "idleComfort": 2,
+  "ratioCap": 2,
+  "ratioLow": 0.5,
+  "ratioHigh": 0.2
+ },
+ "drones": {
+  "consume": {
+   "energy": 1,
+   "metal": 1,
+   "parts": 1
+  },
+  "heat": 1,
+  "heatRecoverable": 0.4
+ },
+ "androids": {
+  "consume": {
+   "energy": 1,
+   "polymer": 1,
+   "precision": 1
+  },
+  "heat": 1,
+  "heatRecoverable": 0.5
+ },
+ "factoryGrowth": 0.1,
+ "labor": {
+  "order": [
+   "human",
+   "drone",
+   "android"
+  ],
+  "moraleFactor": 0.004,
+  "lifeComfort": 0.2,
+  "lifeGoods": 0.2,
+  "stageOneMorale": 50
+ },
+ "economy": {
+  "minimumRun": 0.2,
+  "shortageNotice": 0.02,
+  "reminderMonths": 6,
+  "warningMonths": 12,
+  "reserveMonths": {
+   "food": 3,
+   "water": 3,
+   "goods": 3
+  }
+ },
+ "construction": {
+  "investPower": 0.63,
+  "investMax": 3,
+  "cancelLoss": 0.5,
+  "demolishRefund": 0.5,
+  "demolishTime": 0.25
+ },
+ "thaw": {
+  "months": 3,
+  "perUnitMonth": {
+   "food": 0.5,
+   "water": 0.5,
+   "energy": 1
+  },
+  "accident": 0.01
+ },
+ "environment": {
+  "gravityExtractionMax": 0.2,
+  "lowGravityBonus": 0.2
+ },
+ "heat": {
+  "radiatorInAir": 0.5,
+  "overheatMonths": 12,
+  "stages": [
+   {
+    "at": 1,
+    "loss": 0.1
+   },
+   {
+    "at": 2,
+    "loss": 0.25
+   },
+   {
+    "at": 4,
+    "loss": 0.5
+   }
+  ]
+ }
+}

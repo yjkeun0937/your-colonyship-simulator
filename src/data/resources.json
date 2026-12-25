@@ -1,0 +1,146 @@
+[
+ {
+  "id": "energy",
+  "name": "에너지",
+  "icon": "⚡",
+  "group": "연료",
+  "level": 0,
+  "storage": "energy"
+ },
+ {
+  "id": "food",
+  "name": "식량",
+  "icon": "🌾",
+  "group": "기초",
+  "level": 1,
+  "storage": "solid"
+ },
+ {
+  "id": "water",
+  "name": "물",
+  "icon": "💧",
+  "group": "기초",
+  "level": 1,
+  "storage": "liquid"
+ },
+ {
+  "id": "ore",
+  "name": "일반 광석",
+  "icon": "🪨",
+  "group": "기초",
+  "level": 1,
+  "storage": "solid"
+ },
+ {
+  "id": "rareOre",
+  "name": "희소 광석",
+  "icon": "💎",
+  "group": "기초",
+  "level": 1,
+  "storage": "solid"
+ },
+ {
+  "id": "volatiles",
+  "name": "휘발물질",
+  "icon": "🛢️",
+  "group": "기초",
+  "level": 1,
+  "storage": "liquid"
+ },
+ {
+  "id": "carbon",
+  "name": "결정질 탄소",
+  "icon": "🔷",
+  "group": "기초",
+  "level": 1,
+  "storage": "solid"
+ },
+ {
+  "id": "metal",
+  "name": "금속",
+  "icon": "🔩",
+  "group": "가공 2단계",
+  "level": 2,
+  "storage": "solid"
+ },
+ {
+  "id": "polymer",
+  "name": "중합체",
+  "icon": "🧪",
+  "group": "가공 2단계",
+  "level": 2,
+  "storage": "solid"
+ },
+ {
+  "id": "goods",
+  "name": "소비재",
+  "icon": "🛍️",
+  "group": "가공 2단계",
+  "level": 2,
+  "storage": "solid"
+ },
+ {
+  "id": "parts",
+  "name": "부품",
+  "icon": "⚙️",
+  "group": "가공 2단계",
+  "level": 2,
+  "storage": "solid"
+ },
+ {
+  "id": "precision",
+  "name": "정밀부품",
+  "icon": "💾",
+  "group": "가공 2단계",
+  "level": 2,
+  "storage": "solid"
+ },
+ {
+  "id": "propellant",
+  "name": "추진제",
+  "icon": "⛽",
+  "group": "연료",
+  "level": 2,
+  "storage": "gas"
+ },
+ {
+  "id": "fissionFuel",
+  "name": "분열 연료",
+  "icon": "☢️",
+  "group": "연료",
+  "level": 2,
+  "storage": "solid"
+ },
+ {
+  "id": "fusionFuel",
+  "name": "융합 연료",
+  "icon": "🟣",
+  "group": "연료",
+  "level": 2,
+  "storage": "gas"
+ },
+ {
+  "id": "alloy",
+  "name": "합금",
+  "icon": "🔗",
+  "group": "가공 3단계",
+  "level": 3,
+  "storage": "solid"
+ },
+ {
+  "id": "composite",
+  "name": "복합소재",
+  "icon": "🧵",
+  "group": "가공 3단계",
+  "level": 3,
+  "storage": "solid"
+ },
+ {
+  "id": "frame",
+  "name": "첨단 골조",
+  "icon": "🏗️",
+  "group": "가공 3단계",
+  "level": 3,
+  "storage": "solid"
+ }
+]

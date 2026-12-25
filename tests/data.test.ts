@@ -1,0 +1,23 @@
+import { expect, test } from 'vitest';
+import { FACILITIES, RESOURCE_IDS, START, entries, facilityDef, resource } from '../src/sim/data';
+import { METRICS } from '../src/world/generator.js';
+import { storageCaps } from '../src/sim/economy';
+import { newGame } from '../src/sim/state';
+
+test('시설이 가리키는 자원과 타일 항목이 모두 있다', () => {
+  for (const d of FACILITIES) {
+    for (const r of [...entries(d.cost), ...entries(d.inputs), ...entries(d.outputs)].map(([k]) => k).concat(d.raw)) expect(RESOURCE_IDS, `${d.name}: ${r}`).toContain(r);
+    for (const m of [d.tile, ...Object.values(d.outputTiles ?? {})]) if (m && m !== 'hydro') expect(METRICS, `${d.name}: ${m}`).toHaveProperty(m);
+    for (const r of d.raw) expect(d.inputs[r], `${d.name} 원료 ${r}`).toBeGreaterThan(0);
+    expect(d.days).toBeGreaterThan(0);
+  }
+});
+test('id가 겹치지 않고 시작 시설과 자원이 있다', () => {
+  expect(new Set(FACILITIES.map((d) => d.id)).size).toBe(FACILITIES.length);
+  for (const f of START.facilities) expect(facilityDef(f)).toBeDefined();
+  for (const [r] of entries(START.stock)) expect(resource[r]).toBeDefined();
+});
+test('시작 자원이 저장 상한 안에 있어 첫 달에 버려지지 않는다', () => {
+  const c = newGame({ preset: 'keiron' }).colonies[0], caps = storageCaps(c);
+  for (const r of RESOURCE_IDS) expect(c.stock[r], r).toBeLessThanOrEqual(caps[r]);
+});
