@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { METRICS, layer, type Surface } from '../world/generator.js';
 import { facilityDef } from '../sim/data';
 import { buildFactor, placeProblem } from '../sim/world';
-import type { Colony, Mission } from '../sim/types';
+import type { Colony } from '../sim/types';
 import type { MonthReport } from '../sim/economy';
 
 const COVER: Record<string, string> = {
@@ -30,9 +30,11 @@ export function Legend({ heat, facility }: { heat: string; facility: string | nu
   return metric && <div class="legend"><b>{metric === 'build' ? '건설비 배율' : METRICS[metric].name}</b>{bandsOf(metric).map(([, color, name]) => <span key={name}><i style={{ background: color }} />{name}</span>)}</div>;
 }
 
+/** 지도에 그릴 공사. ghost면 빈 타일에 지을 시설을 흐리게 그린다 */
+export interface Work { tile: number; type: string; label: string; wait: boolean; ghost: boolean }
 export interface MapProps {
-  surface: Surface; colony?: Colony; missions?: Mission[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
-  mark?: number; onPick: (tile: number) => void; onHover?: (tile: number | null, x: number, y: number) => void; focus: number; version: number;
+  surface: Surface; colony?: Colony | null; works?: Work[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
+  onPick: (tile: number) => void; onHover?: (tile: number | null, x: number, y: number) => void; focus: number; version: number;
 }
 export function MapView(p: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -58,7 +60,7 @@ export function MapView(p: MapProps) {
     const ok = cache.current.ok, factor = cache.current.build!;
     const values = metric === 'build' && def ? factor : metric ? layer(s, metric) : null, bands = metric ? bandsOf(metric) : [];
     const facilities = new Map(q.colony?.facilities.map((f) => [f.tile, f]));
-    const works = new Map(q.missions?.filter((m) => m.kind !== 'thaw').map((m) => [(m as { tile: number }).tile, m]));
+    const works = new Map(q.works?.map((m) => [m.tile, m]));
     const path = (cx: number, cy: number, k: number) => {
       const r = R * k; ctx.beginPath();
       for (let a = 0; a < 6; a++) { const t = Math.PI / 3 * a - Math.PI / 2; ctx.lineTo(cx + r * Math.cos(t), cy + r * Math.sin(t)); }
@@ -82,7 +84,7 @@ export function MapView(p: MapProps) {
         ctx.fillStyle = color; ctx.fill();
         if (!values && !blocked && !s.water[i] && s.relief[i] > 0) { ctx.fillStyle = s.relief[i] === 2 ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.12)'; ctx.fill(); }
         if (f) {
-          const d = facilityDef(f.type), r = q.report?.results.get(f.id), dim = f.idle || f.demolishing;
+          const d = facilityDef(f.type), r = q.report?.results.get(f.id), dim = f.idle || f.demolishing || f.broken || !!q.colony?.abandoned;
           path(cx, cy, 0.95); ctx.fillStyle = '#16202c'; ctx.fill();
           ctx.globalAlpha = dim ? 0.35 : 1;
           path(cx, cy, 0.88); ctx.fillStyle = CATEGORY[d.category]; ctx.globalAlpha *= 0.55; ctx.fill();
@@ -91,17 +93,17 @@ export function MapView(p: MapProps) {
           ctx.globalAlpha = 1;
           if (W > 40) {
             ctx.font = `600 ${Math.round(W * 0.15)}px system-ui,sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText('I', cx + W * 0.36, cy + W * 0.24);
-            const label = f.demolishing ? '' : f.idle ? '쉬는 중' : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '';
+            const label = f.demolishing ? '' : f.broken ? '파손' : f.idle ? '쉬는 중' : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '';
             if (label) { ctx.fillStyle = r?.capped ? '#a9b4c0' : f.idle ? '#a9b4c0' : '#ffb35c'; ctx.font = `600 ${Math.round(W * 0.17)}px system-ui,sans-serif`; ctx.fillText(label, cx, cy + W * 0.33); }
           } else if (r && r.rate < 0.5 && !r.capped && !dim) { ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(cx + W * 0.27, cy - W * 0.27, W * 0.1, 0, 7); ctx.fill(); }
         }
         if (m) {
-          const wait = m.status !== 'active';
-          if (m.kind === 'build') {
+          const wait = m.wait;
+          if (m.ghost) {
             path(cx, cy, 0.95); ctx.fillStyle = '#16202c'; ctx.fill();
             if (W > 15) { ctx.globalAlpha = 0.4; ctx.font = `${Math.round(W * 0.42)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(facilityDef(m.type).icon, cx, cy - W * 0.08); ctx.globalAlpha = 1; }
           }
-          if (W > 34) { ctx.font = `600 ${Math.round(W * 0.19)}px system-ui,sans-serif`; ctx.fillStyle = wait ? '#ffb35c' : '#7ee0a8'; ctx.fillText(m.status === 'paused' ? '중지' : wait ? '대기' : m.kind === 'demolish' ? `철거 ${Math.floor(m.progress * 100)}%` : `${Math.floor(m.progress * 100)}%`, cx, cy + W * 0.3); }
+          if (W > 34) { ctx.font = `600 ${Math.round(W * 0.19)}px system-ui,sans-serif`; ctx.fillStyle = wait ? '#ffb35c' : '#7ee0a8'; ctx.fillText(m.label, cx, cy + W * 0.3); }
           top.push(() => { path(cx, cy, 0.9); ctx.setLineDash(wait ? [W * 0.12, W * 0.08] : []); ctx.lineWidth = Math.max(1.2, W * 0.04); ctx.strokeStyle = wait ? '#ffb35c' : '#7ee0a8'; ctx.stroke(); ctx.setLineDash([]); });
         }
         if (!f && !m) {
@@ -114,7 +116,6 @@ export function MapView(p: MapProps) {
           }
           if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.6, W * 0.1), 0, 7); ctx.fillStyle = '#ffe9a8'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke(); }
         }
-        if (i === q.mark) top.push(() => { path(cx, cy, 0.95); ctx.fillStyle = '#4d86c9'; ctx.fill(); ctx.font = `${Math.round(W * 0.5)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText('🏛️', cx, cy); });
         if (i === v.hover || i === q.selected) top.push(() => { path(cx, cy, 0.98); ctx.lineWidth = i === q.selected ? 3 : 1.5; ctx.strokeStyle = i === q.selected ? '#fff' : 'rgba(255,255,255,.6)'; ctx.stroke(); });
       }
     }

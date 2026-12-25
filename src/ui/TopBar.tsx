@@ -2,8 +2,9 @@ import { signal } from '@preact/signals';
 import { RULES, resource } from '../sim/data';
 import { crewOf, laborRoom } from '../sim/labor';
 import { monthsLeft } from '../sim/tick';
-import { colony, playing, rev, report, speed, state, tab } from '../app/store';
-import type { ResourceId } from '../sim/types';
+import { sleepersOf } from '../sim/missions';
+import { colony, playing, rev, report, reportOf, scope, speed, state, tab } from '../app/store';
+import type { Colony, GameState, ResourceId } from '../sim/types';
 import { Row, Tip } from './bits';
 import { dateText, num, sinceText, pct, signed, signedInt } from './format';
 import { openMenu } from './Menu';
@@ -14,6 +15,13 @@ const GROUPS: ResourceId[][] = [
 ];
 export const logOpen = signal(false);
 export function resourceTip(id: ResourceId) {
+  const all = scope.value === 'all' ? living() : [];
+  if (all.length > 1) return <div class="trace"><b>{resource[id].icon} {resource[id].name} · 모든 거점</b>
+    {all.map((c) => { const r = reportOf(c); return <div key={c.id}><span>{c.name}</span><span class={resourceClass(id, c)}>{num(c.stock[id])} / {num(r.caps[id])} ({signed(r.after[id] - c.stock[id])})</span></div>; })}
+    <div class="sum"><span>합계</span><span>{num(all.reduce((a, c) => a + c.stock[id], 0))} ({signed(all.reduce((a, c) => a + reportOf(c).after[id] - c.stock[id], 0))})</span></div></div>;
+  return hereTip(id);
+}
+export function hereTip(id: ResourceId) {
   const r = report(), c = colony(), net = r.after[id] - c.stock[id];
   const lines = r.lines.filter((l) => l.resource === id).sort((a, b) => b.amount - a.amount);
   return <div class="trace"><b>{resource[id].icon} {resource[id].name}</b>
@@ -22,8 +30,16 @@ export function resourceTip(id: ResourceId) {
     {r.discarded[id] > 0.05 && <div><span>상한 초과로 버림</span><span>−{num(r.discarded[id])}</span></div>}
     <div class="sum"><span>다음 달 변동</span><span>{signed(net)}</span></div></div>;
 }
-function resourceClass(id: ResourceId) {
-  const r = report(), c = colony(), net = r.after[id] - c.stock[id];
+/** 셔틀에 타고 있거나 다른 곳에서 공사하는 사람과 기계 */
+function inTransit(g: GameState) {
+  const out = { people: 0, drones: 0, androids: 0, full: 0 };
+  const add = (x: Partial<typeof out>) => { for (const k of ['people', 'drones', 'androids', 'full'] as const) out[k] += x[k] ?? 0; };
+  for (const m of g.missions) if (m.status === 'active') { if (m.kind === 'expedition') add(m.party); if (m.kind === 'transport') { add(m.left); for (const f of m.flights) if (f.cargo) add(f.cargo); } }
+  return out;
+}
+const living = () => state().colonies.filter((c) => !c.abandoned);
+function resourceClass(id: ResourceId, c: Colony) {
+  const r = reportOf(c), net = r.after[id] - c.stock[id];
   if (id === 'food' || id === 'water') { if (r.life[id] > 0) return 'bad'; }
   if (id === 'energy' && (r.shortage.energy ?? 0) > 0) return 'bad';
   const left = monthsLeft(c.stock[id], net);
@@ -34,6 +50,8 @@ export function setPlaying(v: boolean) { if (!state().over) playing.value = v; }
 export function TopBar() {
   rev.value;
   const s = state(), c = colony(), r = report(), crew = crewOf(s.missions, c.id), room = laborRoom(c, s.missions).balance;
+  const list = scope.value === 'all' ? living() : [c], away = scope.value === 'all' ? inTransit(s) : { people: 0, drones: 0, androids: 0, full: 0 }, total = (f: (x: Colony) => number) => list.reduce((a, x) => a + f(x), 0);
+  const mark = (id: ResourceId) => { const k = list.map((x) => resourceClass(id, x)); return (['bad', 'warn'] as const).find((x) => k.includes(x)) ?? (k.every((x) => x === 'full') ? 'full' : ''); };
   const machines = (m: { active: number; stored: number }) => m.active + m.stored;
   const labor = (k: 'human' | 'drone' | 'android', total: number) => `${num(r.labor.used[k] + crew[k])}/${num(total)}`;
   const warnings = s.log.filter((l) => l.kind === 'bad' || l.kind === 'warn').length;
@@ -45,14 +63,15 @@ export function TopBar() {
         {RULES.time.speeds.map((x, i) => <button key={x} class={speed.value === i ? 'on' : ''} title={`${x}배 (${i + 1})`} onClick={() => { speed.value = i; setPlaying(true); }}>{x}</button>)}
       </div>
     </div>
+    <div class="scope"><button class={scope.value === 'all' ? 'on' : ''} title="인구와 자원을 모든 거점 합계로 봅니다" onClick={() => { scope.value = 'all'; }}>전체</button><button class={scope.value === 'here' ? 'on' : ''} title="보고 있는 거점만 봅니다" onClick={() => { scope.value = 'here'; }}>이 거점</button></div>
     <div class="cell people" onClick={() => { tab.value = 'people'; }}>
-      <span>깨어 있음 <b>{num(c.people * 100)}</b></span><span>동면 <b>{num(s.sleepers)}</b></span><span>드론 <b>{machines(c.drones)}</b> · 안드 <b>{machines(c.androids)}</b></span>
+      <span>깨어 있음 <b>{num((total((x) => x.people) + away.people) * 100)}</b></span><span>동면 <b>{num(total(sleepersOf) + away.full)}</b></span><span>드론 <b>{total((x) => machines(x.drones)) + away.drones}</b> · 안드 <b>{total((x) => machines(x.androids)) + away.androids}</b></span>
     </div>
     {GROUPS.map((g, i) => <div key={i} class="cell resources" onClick={() => { tab.value = 'resources'; }}>
-      {g.map((id) => { const net = r.after[id] - c.stock[id]; return <Tip key={id} class={resourceClass(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(c.stock[id])}</b><small class={net < -0.05 ? 'neg' : ''}>{signed(net)}</small></Tip>; })}
+      {g.map((id) => { const net = total((x) => reportOf(x).after[id] - x.stock[id]); return <Tip key={id} class={mark(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(total((x) => x.stock[id]))}</b><small class={net < -0.05 ? 'neg' : ''}>{signed(net)}</small></Tip>; })}
     </div>)}
     <div class="cell balance" onClick={() => { tab.value = 'people'; }}>
-      <span>남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b>
+      <span>{c.name} 남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b>
       <span>사람 <em>{labor('human', c.people)}</em> 드론 <em>{labor('drone', machines(c.drones))}</em> 안드 <em>{labor('android', machines(c.androids))}</em></span>
     </div>
     <div class="cell people">

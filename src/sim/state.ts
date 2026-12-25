@@ -1,12 +1,13 @@
-import { START, emptyStock, entries, facilityDef } from './data';
-import { settleLabor } from './missions';
-import { homeBody, placeProblem, surfaceOf, tileValue } from './world';
-import { layer } from '../world/generator.js';
-import type { Colony, GameState, LogKind, WorldOptions } from './types';
+import { RULES, START, clamp, emptyStock, entries, facilityDef } from './data';
+import { abandonProblem, settleLabor } from './missions';
+import { inRange, shipCells, siteOf } from './site';
+import { homeBody, surfaceOf } from './world';
+import { hash32, layer } from '../world/generator.js';
+import type { Amounts, Colony, Facility, GameState, LogKind, WorldOptions } from './types';
 
-export const SAVE_VERSION = 1;
-export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number) {
-  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile });
+export const SAVE_VERSION = 2;
+export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false) {
+  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
 }
 export function random(state: GameState): number {
@@ -36,33 +37,79 @@ export function recommendSite(options: WorldOptions): number {
   }
   return best >= 0 ? best : s.land[0];
 }
-export function newGame(options: WorldOptions, site = recommendSite(options)): GameState {
-  const body = homeBody(options), s = surfaceOf(options, body.id);
+/** 확률 p인 일을 n번 굴린 결과. 수가 크면 정규 근사를 쓴다 */
+export function binomial(state: GameState, n: number, p: number): number {
+  if (n <= 0 || p <= 0) return 0;
+  const mean = n * p;
+  if (n < 50) { let k = 0; for (let i = 0; i < n; i++) if (random(state) < p) k++; return k; }
+  if (mean < 30) { let k = 0, q = Math.exp(-mean), u = random(state); while (u > q && k < n) { u -= q; k++; q *= mean / k; } return k; }
+  const z = Math.sqrt(-2 * Math.log(1 - random(state))) * Math.cos(2 * Math.PI * random(state));
+  return clamp(Math.round(mean + z * Math.sqrt(mean * (1 - p))), 0, n);
+}
+export const makeFacility = (state: GameState, type: string, tile: number, paid: Amounts): Facility => ({ id: state.nextId++, type, tile, idle: false, demolishing: false, paid: { ...paid }, ...(facilityDef(type).podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
+const emptyColony = (state: GameState, kind: Colony['kind'], name: string): Colony => ({
+  id: state.nextId++, kind, name, bodyId: state.bodyId, facilities: [], stock: emptyStock(), people: 0, peopleGrowth: 0,
+  drones: { active: 0, stored: 0, growth: 0 }, androids: { active: 0, stored: 0, growth: 0 },
+  reserve: {}, wasteHeat: 0, upkeep: { drone: 1, android: 1 }, shortages: {}, forecast: [], alerts: {}, autoThaw: 0, history: [],
+});
+/** 항성계까지의 거리(광년) */
+export function distanceOf(options: WorldOptions): number {
+  const { keiron, min, max } = START.distance;
+  return options.preset ? keiron : Math.round((min + (max - min) * ((hash32(options.seed ?? 0, 'distance') >>> 0) / 4294967296)) * 10) / 10;
+}
+export const arrivalYear = (options: WorldOptions, departure: string) => Number(departure) + Math.floor(distanceOf(options) / START.years[departure].speed);
+/** 개척선이 궤도에 도착한 직후 (3.2, 8.6). 짐은 연도별 추천 적재로 정해져 있다 */
+export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선'): GameState {
+  const body = homeBody(options), year = START.years[departure];
   const state: GameState = {
-    version: SAVE_VERSION, world: options, startYear: START.startYear, day: 0, colonies: [], missions: [], heat: {}, sleepers: START.sleepers,
-    deaths: 0, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
+    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], heat: {},
+    deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
   };
-  const colony: Colony = {
-    id: state.nextId++, name: `${body.name} 첫 거점`, bodyId: body.id, facilities: [], stock: emptyStock(), people: START.people, peopleGrowth: 0,
-    drones: { active: START.drones, stored: 0, growth: 0 }, androids: { active: START.androids, stored: 0, growth: 0 },
-    reserve: {}, wasteHeat: 0, upkeep: { drone: 1, android: 1 }, shortages: {}, forecast: [], history: [],
-  };
-  const put = (type: string, tile: number) => colony.facilities.push({ id: state.nextId++, type, tile, idle: false, demolishing: false, paid: { ...facilityDef(type).cost } });
-  put('base', site);
-  for (const [r, v] of entries(START.stock)) colony.stock[r] = v;
-  // 시작 시설은 가까운 빈 땅 가운데 효율이 높은 곳에 놓는다
-  for (const type of START.facilities) {
-    const def = facilityDef(type), seen = new Set([site]);
-    let edge = [site], place = -1;
-    while (place < 0 && edge.length) {
-      edge = edge.flatMap((x) => [0, 1, 2, 3, 4, 5].map((k) => s.ring[x * 6 + k])).filter((j) => j >= 0 && !seen.has(j) && !!seen.add(j));
-      const free = edge.filter((j) => !colony.facilities.some((f) => f.tile === j) && !placeProblem(s, j, def));
-      if (free.length) place = free.reduce((a, b) => (def.tile && tileValue(s, b, def.tile) > tileValue(s, a, def.tile) ? b : a));
-    }
-    if (place >= 0) put(type, place);
-  }
-  state.colonies.push(colony);
-  settleLabor(state, colony);
-  addLog(state, 'info', `${body.name}에 거점 기지를 세움`, colony.id, site);
+  const ship = emptyColony(state, 'ship', shipName);
+  ship.hull = { steps: 0, removed: [] };
+  shipCells(departure).forEach((cell, tile) => {
+    if (!cell.first) return;
+    const f = makeFacility(state, cell.first, tile, facilityDef(cell.first).cost), def = facilityDef(cell.first);
+    if (f.pods) f.pods.full = def.podRoom!;
+    f.idle = !def.unique && !def.fixed && !def.pool && !f.pods; // 설치해 온 시설은 쉬는 상태로 도착한다
+    ship.facilities.push(f);
+  });
+  for (const [r, v] of entries(year.stock)) ship.stock[r] = v;
+  ship.drones.stored = year.drones; ship.androids.stored = year.androids;
+  state.colonies.push(ship);
+  settleLabor(state, ship);
+  addLog(state, 'info', `${shipName}이 ${body.name} 궤도에 도착함`, ship.id);
   return state;
+}
+/** 거점 기지가 완공되어 새 거점이 생긴다 */
+export function foundColony(state: GameState, tile: number, paid: Amounts): Colony {
+  const c = emptyColony(state, 'surface', `${homeBody(state.world).name} 거점`);
+  c.facilities.push(makeFacility(state, 'base', tile, paid));
+  state.colonies.push(c);
+  return c;
+}
+/** 거점 버리기 (4.6). 해마다 오르는 파손 확률은 버리는 순간 정한다 */
+export function abandonColony(state: GameState, colony: Colony): string | null {
+  const why = abandonProblem(state, colony);
+  if (why) return why;
+  const { body } = siteOf(state, colony), A = RULES.abandon, air = body.atm !== 'none' && body.atm !== 'suit';
+  const far = air ? [0, 1] : A.distance.find((x) => body.flux >= x.flux)!.rate;
+  const rate = inRange(A.day, random(state)) + inRange(far, random(state)) + inRange(A.atmosphere[body.atm], random(state));
+  state.missions = state.missions.filter((m) => m.colonyId !== colony.id);
+  for (const f of colony.facilities) f.demolishing = false;
+  for (const m of [colony.drones, colony.androids]) { m.stored += m.active; m.active = 0; }
+  colony.abandoned = { day: state.day, rate: rate / 100 };
+  colony.alerts = {}; colony.shortages = {}; colony.forecast = []; colony.wasteHeat = 0; colony.autoThaw = 0;
+  addLog(state, 'warn', `${colony.name}을 버림`, colony.id);
+  return null;
+}
+/** 재건 미션이 도착한 날, 버려진 동안의 손실을 한꺼번에 굴린다 */
+export function reopenColony(state: GameState, c: Colony) {
+  if (!c.abandoned) return;
+  const years = (state.day - c.abandoned.day) / 360, A = RULES.abandon, chance = Math.min(1, c.abandoned.rate * years);
+  let broken = 0;
+  for (const f of c.facilities) { f.idle = !facilityDef(f.type).unique && !f.pods; if (!f.broken && random(state) < chance) { f.broken = true; broken++; } }
+  for (const [r, v] of entries(c.stock)) c.stock[r] = v * (1 - (r === 'food' || r === 'goods' ? A.foodLoss : A.stockLoss)) ** years;
+  for (const m of [c.drones, c.androids]) m.stored = Math.round(m.stored * (1 - A.machineLoss) ** years);
+  addLog(state, broken ? 'warn' : 'info', `${c.name}에 재건 인원이 도착함. 시설 ${c.facilities.length}개 가운데 ${broken}개가 파손됨`, c.id);
 }

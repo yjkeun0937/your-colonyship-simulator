@@ -3,7 +3,7 @@ import { RESOURCE_IDS, emptyStock } from '../src/sim/data';
 import { computeMonth } from '../src/sim/economy';
 import { assignLabor, laborRoom } from '../src/sim/labor';
 import { settleLabor } from '../src/sim/missions';
-import { newGame } from '../src/sim/state';
+import { ground } from './ground';
 import { advanceDay } from '../src/sim/tick';
 import { colonySurface, placeProblem, tileValue } from '../src/sim/world';
 import { facilityDef } from '../src/sim/data';
@@ -23,7 +23,7 @@ function put(s: GameState, c: Colony, type: string) {
   c.facilities.push(f);
   return f;
 }
-const start = () => { const s = newGame(keiron); return { s, c: s.colonies[0] }; };
+const start = () => { const s = ground(keiron); return { s, c: s.colonies[0] }; };
 
 test('계산은 상태를 바꾸지 않고 비축 = 전 비축 + 생산 − 소비 − 버림이다', () => {
   const { s, c } = start();
@@ -65,16 +65,16 @@ test('사람부터 배치하고 모자라면 같은 단계가 고르게 나눈�
   const { s, c } = start();
   const mines = [put(s, c, 'mine'), put(s, c, 'mine'), put(s, c, 'mine'), put(s, c, 'mine')];
   c.facilities = c.facilities.filter((f) => mines.includes(f));
-  const plan = assignLabor(c, { drone: 1, android: 1, human: 0 });
+  const plan = assignLabor(c, { ai: 0, drone: 1, android: 1, human: 0 });
   for (const m of mines) expect(plan.fill.get(m.id)!.total).toBeCloseTo(0.5);
-  expect(plan.used).toEqual({ drone: 1, android: 1, human: 0 });
-  expect(assignLabor(c, { drone: 10, android: 4, human: 3 }).used).toEqual({ drone: 1, android: 0, human: 3 });
+  expect(plan.used).toEqual({ ai: 0, drone: 1, android: 1, human: 0 });
+  expect(assignLabor(c, { ai: 0, drone: 10, android: 4, human: 3 }).used).toEqual({ ai: 0, drone: 1, android: 0, human: 3 });
 });
 test('사람은 드론이 못 하는 일을 먼저 맡는다', () => {
   const { s, c } = start();
   const list = [put(s, c, 'mine'), put(s, c, 'amenity')];
   c.facilities = c.facilities.filter((f) => list.includes(f));
-  const plan = assignLabor(c, { drone: 5, android: 0, human: 1 });
+  const plan = assignLabor(c, { ai: 0, drone: 5, android: 0, human: 1 });
   expect(plan.fill.get(list[1].id)).toMatchObject({ human: 1, total: 1 });
   expect(plan.fill.get(list[0].id)).toMatchObject({ drone: 1, total: 1 });
 });

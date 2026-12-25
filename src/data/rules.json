@@ -46,6 +46,7 @@
  "factoryGrowth": 0.1,
  "labor": {
   "order": [
+   "ai",
    "human",
    "drone",
    "android"
@@ -71,7 +72,11 @@
   "investMax": 3,
   "cancelLoss": 0.5,
   "demolishRefund": 0.5,
-  "demolishTime": 0.25
+  "demolishTime": 0.25,
+  "relocateCost": 0.25,
+  "repairCost": 0.3,
+  "repairTime": 0.3,
+  "brokenRefund": 0.25
  },
  "thaw": {
   "months": 3,
@@ -79,8 +84,7 @@
    "food": 0.5,
    "water": 0.5,
    "energy": 1
-  },
-  "accident": 0.01
+  }
  },
  "environment": {
   "gravityExtractionMax": 0.2,
@@ -103,5 +107,132 @@
     "loss": 0.5
    }
   ]
+ },
+ "pods": {
+  "perUnit": 1,
+  "aging": 0.0005,
+  "powerLoss": 0.02,
+  "scrap": {
+   "metal": 5,
+   "parts": 3
+  }
+ },
+ "shuttle": {
+  "capacity": 200,
+  "days": 5,
+  "hull": 0.2,
+  "exhaust": 4.4,
+  "scale": 0.4,
+  "aerobrake": 0.05
+ },
+ "cargo": {
+  "people": 10,
+  "drones": 2,
+  "androids": 5,
+  "podsPerSlot": 100
+ },
+ "ship": {
+  "radiator": 3,
+  "tank": 1000,
+  "heatPerCell": 0.1,
+  "solar": 1.1,
+  "comfort": 0.7,
+  "doubled": [
+   "precision",
+   "alloy",
+   "composite",
+   "fusionFuel"
+  ],
+  "dismantleCrew": 5,
+  "dismantleDays": 30,
+  "recover": {
+   "engine": {
+    "alloy": 30,
+    "parts": 20
+   },
+   "shield": {
+    "metal": 40,
+    "composite": 10
+   },
+   "tank": {
+    "metal": 30,
+    "alloy": 10
+   },
+   "radiator": {
+    "metal": 20,
+    "parts": 10
+   },
+   "strut": {
+    "metal": 10,
+    "alloy": 5
+   }
+  }
+ },
+ "forecast": {
+  "months": 12,
+  "margin": 3,
+  "designMonths": 24,
+  "remindDays": 30
+ },
+ "abandon": {
+  "day": [
+   3,
+   4
+  ],
+  "distance": [
+   {
+    "flux": 1,
+    "rate": [
+     3,
+     4
+    ]
+   },
+   {
+    "flux": 0.3,
+    "rate": [
+     2,
+     3
+    ]
+   },
+   {
+    "flux": 0.04,
+    "rate": [
+     1,
+     2
+    ]
+   },
+   {
+    "flux": 0,
+    "rate": [
+     0,
+     1
+    ]
+   }
+  ],
+  "atmosphere": {
+   "hostile": [
+    5,
+    6
+   ],
+   "breathable": [
+    2,
+    3
+   ],
+   "mask": [
+    1,
+    2
+   ],
+   "suit": [
+    0,
+    1
+   ],
+   "none": [
+    0,
+    0.5
+   ]
+  },
+  "foodLoss": 0.25,
+  "stockLoss": 0.05,
+  "machineLoss": 0.1
  }
 }

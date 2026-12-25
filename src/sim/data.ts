@@ -15,7 +15,8 @@ export function facilityDef(id: string): FacilityDef {
   return def;
 }
 export const RULES = rulesJson;
-export const START = startJson as { startYear: number; facilities: string[]; people: number; drones: number; androids: number; sleepers: number; stock: Amounts };
+export interface Departure { speed: number; accident: number; reactor: string; drones: number; androids: number; stock: Amounts }
+export const START = startJson as unknown as { years: Record<string, Departure>; distance: { keiron: number; min: number; max: number } };
 
 export const entries = (a: Amounts) => Object.entries(a) as [ResourceId, number][];
 export const scale = (a: Amounts, k: number): Amounts => Object.fromEntries(entries(a).map(([r, v]) => [r, v * k]));

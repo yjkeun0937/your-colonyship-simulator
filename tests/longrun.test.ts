@@ -13,7 +13,7 @@ test('같은 시작은 같은 결과가 되고 저장했다 이어도 같다', (
   expect(JSON.stringify(c)).toBe(JSON.stringify(a));
 });
 test('케이론에서 60년을 자동으로 진행하면 거점이 자란다', { timeout: 60000 }, () => {
-  const s = autoplay({ preset: 'keiron' }, 60), c = s.colonies[0];
+  const s = autoplay({ preset: 'keiron' }, 60), c = s.colonies.find((x) => x.kind === 'surface')!;
   expect(s.over).toBe(false);
   expect(c.facilities.length).toBeGreaterThanOrEqual(15);
   expect(c.people).toBeGreaterThan(5);
