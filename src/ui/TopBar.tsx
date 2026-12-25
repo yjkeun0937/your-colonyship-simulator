@@ -1,11 +1,11 @@
 import { signal } from '@preact/signals';
 import { RULES, resource } from '../sim/data';
-import { crewOf } from '../sim/labor';
+import { crewOf, laborRoom } from '../sim/labor';
 import { monthsLeft } from '../sim/tick';
 import { colony, playing, rev, report, speed, state, tab } from '../app/store';
 import type { ResourceId } from '../sim/types';
 import { Row, Tip } from './bits';
-import { dateText, num, pct, signed } from './format';
+import { dateText, num, pct, signed, signedInt } from './format';
 import { openMenu } from './Menu';
 
 const GROUPS: ResourceId[][] = [
@@ -33,8 +33,8 @@ function resourceClass(id: ResourceId) {
 export function setPlaying(v: boolean) { if (!state().over) playing.value = v; }
 export function TopBar() {
   rev.value;
-  const s = state(), c = colony(), r = report(), crew = crewOf(s.missions, c.id);
-  const machines = (m: { active: number; stored: number }) => `${m.active}${m.stored ? `+${m.stored}` : ''}`;
+  const s = state(), c = colony(), r = report(), crew = crewOf(s.missions, c.id), room = laborRoom(c, s.missions).balance;
+  const machines = (m: { active: number; stored: number }) => m.active + m.stored;
   const labor = (k: 'human' | 'drone' | 'android', total: number) => `${num(r.labor.used[k] + crew[k])}/${num(total)}`;
   const warnings = s.log.filter((l) => l.kind === 'bad' || l.kind === 'warn').length;
   return <header class="topbar">
@@ -51,8 +51,11 @@ export function TopBar() {
     {GROUPS.map((g, i) => <div key={i} class="cell resources" onClick={() => { tab.value = 'resources'; }}>
       {g.map((id) => { const net = r.after[id] - c.stock[id]; return <Tip key={id} class={resourceClass(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(c.stock[id])}</b><small class={net < -0.05 ? 'neg' : ''}>{signed(net)}</small></Tip>; })}
     </div>)}
+    <div class="cell people balance" onClick={() => { tab.value = 'people'; }}>
+      <span>남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'good' : ''}>{signedInt(room)}</b>
+    </div>
     <div class="cell people" onClick={() => { tab.value = 'people'; }}>
-      <span>사람 <b>{labor('human', c.people)}</b></span><span>드론 <b>{labor('drone', c.drones.active)}</b></span><span>안드 <b>{labor('android', c.androids.active)}</b></span>
+      <span>사람 <b>{labor('human', c.people)}</b></span><span>드론 <b>{labor('drone', machines(c.drones))}</b></span><span>안드 <b>{labor('android', machines(c.androids))}</b></span>
     </div>
     <div class="cell people">
       <Tip body={() => <div class="trace"><b>편의 비율</b><Row name="총 편의">{num(r.comfort)}</Row><Row name="주민">{c.people}단위</Row><Row name="1.00 이상이면 충분">{r.comfortRatio?.toFixed(2) ?? '-'}</Row></div>}>편의 <b class={(r.comfortRatio ?? 1) < 1 ? 'warn' : ''}>{r.comfortRatio?.toFixed(2) ?? '-'}</b></Tip>

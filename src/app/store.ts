@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { RULES } from '../sim/data';
 import { computeMonth, type MonthReport } from '../sim/economy';
 import { advanceDay } from '../sim/tick';
+import { settleLabor } from '../sim/missions';
 import { newGame } from '../sim/state';
 import type { Colony, GameState, WorldOptions } from '../sim/types';
 import { loadAuto, saveAuto } from './save';
@@ -31,6 +32,7 @@ export const hasGame = () => game !== null;
 export const colony = (): Colony => game!.colonies[0];
 export function setGame(next: GameState) {
   game = next;
+  for (const c of next.colonies) settleLabor(next, c);
   playing.value = false; tab.value = 'map'; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
   screen.value = 'game';
   rev.value++;

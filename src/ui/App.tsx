@@ -8,7 +8,7 @@ import { buildMode, clearPick, colony, dialog, heatmap, loadGame, notice, picked
 import type { GameState } from '../sim/types';
 import { Tip, TipLayer, hideTip } from './bits';
 import { MapTab } from './MapTab';
-import { MapView } from './MapView';
+import { Legend, MapView } from './MapView';
 import { Dialog, Menu, menuOpen, pickImport } from './Menu';
 import { FacilitiesTab, MissionsTab, PeopleTab, ResourcesTab } from './Tabs';
 import { LogPanel, Toasts } from './Toasts';
@@ -20,7 +20,7 @@ const saved = signal<GameState | null>(null), saveNote = signal('');
 const lookSaved = () => loadGame().then((s) => { saved.value = s; }).catch((e: Error) => { saveNote.value = e.message; });
 function Title() {
   useEffect(() => { void lookSaved(); }, []);
-  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>1단계 시험판: 거점 하나의 경제</p>
+  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 1단계 시험판: 거점 하나의 경제</p>
     <div class="stack">
       {saved.value && <button class="main" onClick={() => setGame(saved.value!)}>이어서 하기 <small>{colonyLine(saved.value)}</small></button>}
       <button class={saved.value ? '' : 'main'} onClick={() => { openSite({ preset: 'keiron' }); }}>새로 하기</button>
@@ -38,7 +38,7 @@ function SiteScreen() {
   const heats: [string, string][] = [['terrain', '지형'], ['solar', '태양광'], ['farm', '농업'], ['water', '물'], ['ore', '일반 광석'], ['volatile', '휘발물질'], ['build', '건설비']];
   return <main class="site"><header><button onClick={() => { screen.value = 'title'; }}>← 뒤로</button><h2>첫 거점 자리 고르기</h2>
     <div class="heats">{heats.map(([k, n]) => <button key={k} class={heatmap.value === k ? 'on' : ''} onClick={() => { heatmap.value = k; }}>{n}</button>)}</div></header>
-    <div class="maptab"><div class="mapwrap"><MapView key={JSON.stringify(o)} surface={s} selected={site.value} mark={site.value} heat={heatmap.value} facility={null} onPick={(i) => { site.value = i; }} focus={recommendSite(o)} version={0} /></div>
+    <div class="maptab"><div class="mapwrap"><MapView key={JSON.stringify(o)} surface={s} selected={site.value} mark={site.value} heat={heatmap.value} facility={null} onPick={(i) => { site.value = i; }} focus={recommendSite(o)} version={0} /><Legend heat={heatmap.value} facility={null} /></div>
       <aside class="side"><section><h3>{body.name}</h3>
         <div class="row"><span>항성계</span><span>{getWorld(o).system.star.name} ({getWorld(o).system.star.type})</span></div>
         <div class="row"><span>유형</span><span>{TYPES[body.type].name}</span></div><div class="row"><span>중력</span><span>{body.gravity} G</span></div>

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { layer, type Surface } from '../world/generator.js';
+import { METRICS, layer, type Surface } from '../world/generator.js';
 import { facilityDef } from '../sim/data';
-import { placeProblem } from '../sim/world';
+import { buildFactor, placeProblem } from '../sim/world';
 import type { Colony, Mission } from '../sim/types';
 import type { MonthReport } from '../sim/economy';
 
@@ -11,14 +11,24 @@ const COVER: Record<string, string> = {
 };
 const WATER: Record<string, string> = { lake: '#2f6f8c', near: '#205877', deep: '#143a57' };
 export const CATEGORY: Record<string, string> = { 서비스: '#4d86c9', 에너지: '#c9a13a', 식량: '#5fa052', 채취: '#a8744a', 생산: '#7a68b8', 연구: '#3f9d9d', 특수: '#8a8f99' };
-const RAMP = [[62, 44, 34], [112, 84, 36], [140, 136, 40], [160, 178, 44], [196, 224, 84]];
-const RAMP_BAD = [[44, 82, 76], [92, 104, 60], [150, 110, 52], [186, 82, 48], [222, 120, 100]];
-function ramp(t: number, bad: boolean) {
-  const table = bad ? RAMP_BAD : RAMP, x = Math.max(0, Math.min(0.9999, t)) * (table.length - 1), i = Math.floor(x), f = x - i;
-  return `rgb(${table[i].map((v, k) => Math.round(v + (table[i + 1][k] - v) * f)).join(',')})`;
+/** 히트맵 구간: [이 값 미만, 색, 이름]. 이웃한 구간의 색상과 밝기가 뚜렷이 다르다. */
+type Band = [number, string, string];
+const EFFICIENCY: Band[] = [[0.3, '#51366b', '30% 미만'], [0.6, '#93322f', '30~60%'], [0.8, '#cf6a26', '60~80%'], [1, '#e8b93a', '80~100%'], [1.2, '#a5cc3f', '100~120%'], [1.5, '#27a055', '120~150%'], [Infinity, '#3fdbe0', '150% 이상']];
+const BUILD: Band[] = [[1.15, '#3fdbe0', '×1.15 미만'], [1.3, '#27a055', '×1.15~1.3'], [1.5, '#a5cc3f', '×1.3~1.5'], [1.75, '#e8b93a', '×1.5~1.75'], [2.1, '#cf6a26', '×1.75~2.1'], [Infinity, '#93322f', '×2.1 이상']];
+const TEMP: Band[] = [[-20, '#4a5fd0', '−20℃ 미만'], [0, '#5fb0e8', '−20~0℃'], [15, '#4fae86', '0~15℃'], [30, '#a5cc3f', '15~30℃'], [45, '#e8b93a', '30~45℃'], [Infinity, '#c8402f', '45℃ 이상']];
+const LIGHT = new Set(['#e8b93a', '#a5cc3f', '#3fdbe0', '#5fb0e8']);
+const bandsOf = (metric: string) => (metric === 'build' ? BUILD : metric === 'temp' ? TEMP : EFFICIENCY);
+const colorOf = (bands: Band[], v: number) => bands.find((b) => Math.round(v * 100) / 100 < b[0])![1];
+/** 지도에 칠할 항목. 어느 칸이든 산출이 거의 같은 시설은 건설비로 칠한다. */
+function shownMetric(heat: string, facility: string | null) {
+  if (!facility) return heat === 'terrain' ? null : heat;
+  const tile = facilityDef(facility).tile;
+  return !tile || tile === 'hydro' ? 'build' : tile;
 }
-/** 히트맵 색의 기준 구간 */
-const RANGE: Record<string, [number, number]> = { build: [1, 2.6], temp: [-40, 50] };
+export function Legend({ heat, facility }: { heat: string; facility: string | null }) {
+  const metric = shownMetric(heat, facility);
+  return metric && <div class="legend"><b>{metric === 'build' ? '건설비 배율' : METRICS[metric].name}</b>{bandsOf(metric).map(([, color, name]) => <span key={name}><i style={{ background: color }} />{name}</span>)}</div>;
+}
 
 export interface MapProps {
   surface: Surface; colony?: Colony; missions?: Mission[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
@@ -29,7 +39,7 @@ export function MapView(p: MapProps) {
   const view = useRef({ x: 0, y: 0, size: 0, hover: -1, drag: null as null | { x: number; y: number; moved: boolean; button: number }, w: 0, h: 0 });
   const props = useRef(p);
   props.current = p;
-  const cache = useRef({ key: '', ok: null as Uint8Array | null });
+  const cache = useRef({ key: '', ok: null as Uint8Array | null, build: null as Float32Array | null });
   const queued = useRef(false);
 
   const draw = () => {
@@ -41,12 +51,12 @@ export function MapView(p: MapProps) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#0b1119'; ctx.fillRect(0, 0, v.w, v.h);
     const W = v.size, H = W * 0.866, R = W / Math.sqrt(3);
-    const def = q.facility ? facilityDef(q.facility) : null, metric = def ? def.tile : q.heat === 'terrain' ? null : q.heat;
-    const values = metric && metric !== 'hydro' ? layer(s, metric) : null, bad = metric === 'build', range = RANGE[metric ?? ''] ?? [0, 1.6];
+    const def = q.facility ? facilityDef(q.facility) : null, metric = shownMetric(q.heat, q.facility);
     if (cache.current.key !== `${s.body.id}|${s.body.seed}|${q.facility}`) {
-      cache.current = { key: `${s.body.id}|${s.body.seed}|${q.facility}`, ok: def ? Uint8Array.from({ length: s.N }, (_, i) => (placeProblem(s, i, def) ? 0 : 1)) : null };
+      cache.current = { key: `${s.body.id}|${s.body.seed}|${q.facility}`, ok: def ? Uint8Array.from({ length: s.N }, (_, i) => (placeProblem(s, i, def) ? 0 : 1)) : null, build: Float32Array.from({ length: s.N }, (_, i) => buildFactor(s, i)) };
     }
-    const ok = cache.current.ok;
+    const ok = cache.current.ok, factor = cache.current.build!;
+    const values = metric === 'build' && def ? factor : metric ? layer(s, metric) : null, bands = metric ? bandsOf(metric) : [];
     const facilities = new Map(q.colony?.facilities.map((f) => [f.tile, f]));
     const works = new Map(q.missions?.filter((m) => m.kind !== 'thaw').map((m) => [(m as { tile: number }).tile, m]));
     const path = (cx: number, cy: number, k: number) => {
@@ -67,7 +77,7 @@ export function MapView(p: MapProps) {
         const blocked = ok !== null && !ok[i];
         let color = s.water[i] ? (s.frozen[i] ? '#8fa8b3' : WATER[s.waterKind[i] ?? 'near']) : COVER[s.cover[i] ?? 'rock'] ?? '#555';
         if (blocked) color = s.water[i] ? '#101b27' : '#19212b';
-        else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (s.water[i] ? '#101b27' : '#19212b') : ramp((val - range[0]) / (range[1] - range[0]), bad);
+        else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (s.water[i] ? '#101b27' : '#19212b') : colorOf(bands, val);
         path(cx, cy, 0.95);
         ctx.fillStyle = color; ctx.fill();
         if (!values && !blocked && !s.water[i] && s.relief[i] > 0) { ctx.fillStyle = s.relief[i] === 2 ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.12)'; ctx.fill(); }
@@ -96,8 +106,11 @@ export function MapView(p: MapProps) {
         }
         if (!f && !m) {
           if (values && W > 34 && !blocked && !Number.isNaN(val) && (val !== 0 || metric === 'temp')) {
-            ctx.font = `600 ${Math.round(W * 0.23)}px system-ui,sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.92)';
-            ctx.fillText(metric === 'temp' ? `${Math.round(val)}°` : `${Math.round(val * 100)}%`, cx, cy);
+            const both = def !== null && metric !== 'build' && W > 44;
+            ctx.fillStyle = LIGHT.has(color) ? '#10161d' : '#fff';
+            ctx.font = `700 ${Math.round(W * 0.24)}px system-ui,sans-serif`;
+            ctx.fillText(metric === 'temp' ? `${Math.round(val)}°` : metric === 'build' ? `×${val.toFixed(2)}` : `${Math.round(val * 100)}%`, cx, cy - (both ? W * 0.09 : 0));
+            if (both) { ctx.font = `500 ${Math.round(W * 0.18)}px system-ui,sans-serif`; ctx.fillText(`건설 ×${factor[i].toFixed(2)}`, cx, cy + W * 0.17); }
           }
           if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.6, W * 0.1), 0, 7); ctx.fillStyle = '#ffe9a8'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke(); }
         }

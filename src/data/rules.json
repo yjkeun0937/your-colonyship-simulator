@@ -45,6 +45,11 @@
  },
  "factoryGrowth": 0.1,
  "labor": {
+  "order": [
+   "human",
+   "drone",
+   "android"
+  ],
   "moraleFactor": 0.004,
   "lifeComfort": 0.2,
   "lifeGoods": 0.2,

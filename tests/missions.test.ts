@@ -69,11 +69,11 @@ test('일시 중지하면 진행이 멈추고 관리력이 풀린다', () => {
   pauseMission(s, s.missions[0].id);
   days(s, 20);
   expect(s.missions[0].progress).toBe(0);
-  expect(crewOf(s.missions, c.id).drone).toBe(0);
+  expect(crewOf(s.missions, c.id).human).toBe(0);
   pauseMission(s, s.missions[0].id);
   expect(s.missions[0].status).toBe('active');
   expect(setInvest(s, s.missions[0].id, 3)).toBeNull();
-  expect(crewOf(s.missions, c.id).drone).toBe(3);
+  expect(crewOf(s.missions, c.id)).toEqual({ human: 2, drone: 1, android: 0 });
 });
 test('깨우기는 석 달 뒤 사람을 늘리고 사고가 조금 난다', () => {
   const { s, c } = start(), n = s.sleepers;

@@ -1,6 +1,6 @@
 import { RULES, clamp, entries, facilityDef, resource, scale } from './data';
 import { storageCaps } from './economy';
-import { assignLabor, crewOf } from './labor';
+import { assignLabor, crewOf, fullSupply } from './labor';
 import { addLog, random } from './state';
 import { buildCost, colonySurface, placeProblem } from './world';
 import type { Amounts, Colony, Crew, GameState, Mission, ResourceId } from './types';
@@ -31,18 +31,35 @@ export function reserveOf(colony: Colony, r: ResourceId): number {
   const months = (RULES.economy.reserveMonths as Amounts)[r] ?? 0;
   return months * ((RULES.people.consume as Amounts)[r] ?? 0) * colony.people;
 }
-/** 시설에 배치되지 않아 공사에 쓸 수 있는 관리력 */
-export function spareLabor(state: GameState, colony: Colony): Crew {
-  const crew = crewOf(state.missions, colony.id);
-  const plan = assignLabor(colony, {
-    drone: Math.max(0, colony.drones.active - crew.drone), android: Math.max(0, colony.androids.active - crew.android), human: Math.max(0, colony.people - crew.human),
-  });
-  return { drone: Math.floor(plan.spare.drone + 1e-9), android: Math.floor(plan.spare.android + 1e-9), human: Math.floor(plan.spare.human + 1e-9) };
+/** 진행 중인 공사의 일손을 배치 순서대로 다시 뽑는다. 시설이 먼저 가져가고 남은 일손만 쓴다. */
+function planCrews(state: GameState, colony: Colony) {
+  const { spare } = assignLabor(colony, fullSupply(colony)), crews = new Map<Mission, Crew>();
+  for (const k of ['drone', 'android', 'human'] as const) spare[k] = Math.floor(spare[k] + 1e-9);
+  for (const m of state.missions) {
+    if (m.colonyId !== colony.id || m.status !== 'active' || !missionCrew(m)) continue;
+    const crew = takeCrew(spare, missionCrew(m));
+    if (!crew) return null;
+    crews.set(m, crew);
+  }
+  return { crews, spare };
+}
+/** 시설과 공사에 배치되지 않은 관리력. 보관 중인 기계도 바로 켤 수 있어 함께 센다. */
+export const spareLabor = (state: GameState, colony: Colony): Crew => planCrews(state, colony)?.spare ?? noCrew();
+/** 일손을 다시 배치하고, 할 일이 없는 드론·안드로이드는 보관해 유지비를 아낀다 */
+export function settleLabor(state: GameState, colony: Colony) {
+  const plan = planCrews(state, colony);
+  if (plan) for (const [m, crew] of plan.crews) m.crew = crew;
+  const crew = crewOf(state.missions, colony.id), all = fullSupply(colony);
+  const { used } = assignLabor(colony, { drone: Math.max(0, all.drone - crew.drone), android: Math.max(0, all.android - crew.android), human: Math.max(0, all.human - crew.human) });
+  for (const [m, k] of [[colony.drones, 'drone'], [colony.androids, 'android']] as const) {
+    m.active = Math.min(all[k], Math.ceil(used[k] - 1e-9) + crew[k]);
+    m.stored = all[k] - m.active;
+  }
 }
 function takeCrew(spare: Crew, n: number): Crew | null {
   if (crewSize(spare) < n) return null;
   const crew = noCrew();
-  for (const k of ['drone', 'android', 'human'] as const) { crew[k] = Math.min(spare[k], n); n -= crew[k]; spare[k] -= crew[k]; }
+  for (const k of RULES.labor.order as (keyof Crew)[]) { crew[k] = Math.min(spare[k], n); n -= crew[k]; spare[k] -= crew[k]; }
   return crew;
 }
 function missingFor(state: GameState, colony: Colony, m: Mission, cost: Amounts, spare: Crew): string[] {
@@ -98,9 +115,10 @@ export function orderThaw(state: GameState, colony: Colony, people: number): str
 
 /** 대기 미션을 우선순위대로 살펴 시작할 수 있는 것부터 시작한다 */
 export function startWaiting(state: GameState, colonyId: number) {
+  const colony = colonyOf(state, colonyId);
+  settleLabor(state, colony);
   const list = state.missions.filter((m) => m.colonyId === colonyId && m.status === 'waiting');
   if (!list.length) return;
-  const colony = colonyOf(state, colonyId);
   let spare = spareLabor(state, colony);
   for (const m of list) {
     const cost = missionCost(state, m);
@@ -119,6 +137,7 @@ export function startWaiting(state: GameState, colonyId: number) {
       spare = spareLabor(state, colony);
     }
   }
+  settleLabor(state, colony);
 }
 /** 비축이 상한을 넘으면 넘친 몫을 버리고 알린다 */
 function trimStock(state: GameState, colony: Colony, why: string) {
@@ -161,10 +180,7 @@ export function setInvest(state: GameState, id: number, invest: number): string 
   if (!m || m.kind === 'thaw') return null;
   if (m.status === 'active') {
     const spare = spareLabor(state, colonyOf(state, m.colonyId));
-    for (const k of ['drone', 'android', 'human'] as const) spare[k] += m.crew[k];
-    const crew = takeCrew(spare, facilityDef(m.type).crew * invest);
-    if (!crew) return '남는 관리력이 모자람';
-    m.crew = crew;
+    if (crewSize(spare) + missionCrew(m) < facilityDef(m.type).crew * invest) return '남는 관리력이 모자람';
   }
   m.invest = invest;
   startWaiting(state, m.colonyId);
@@ -177,14 +193,6 @@ export function setIdle(state: GameState, colony: Colony, facilityId: number, id
   if (idle) trimStock(state, colony, '저장 상한이 내려가');
   startWaiting(state, colony.id);
 }
-/** 드론·안드로이드 가동 수 바꾸기. 공사에 묶인 수 아래로는 내릴 수 없다. */
-export function setMachines(state: GameState, colony: Colony, kind: 'drones' | 'androids', active: number) {
-  const m = colony[kind], busy = crewOf(state.missions, colony.id)[kind === 'drones' ? 'drone' : 'android'], total = m.active + m.stored;
-  m.active = clamp(Math.round(active), Math.min(busy, total), total);
-  m.stored = total - m.active;
-  startWaiting(state, colony.id);
-}
-
 /** 하루 진행: 공사 진척, 완료 처리, 대기 미션 시작 */
 export function missionsDay(state: GameState) {
   const done: Mission[] = [];

@@ -19,7 +19,7 @@ export function Menu() {
   if (!menuOpen.value) return null;
   const close = () => { menuOpen.value = false; };
   return <div class="shade" onClick={close}><div class="dialog" role="dialog" aria-label="메뉴" onClick={(e) => e.stopPropagation()}>
-    <h2>메뉴</h2>
+    <h2>메뉴 <small class="muted">v{__VERSION__}</small></h2>
     <label class="check"><input type="checkbox" checked={pauseOnWarning.value} onChange={(e) => { pauseOnWarning.value = e.currentTarget.checked; }} /> 부족이 생기거나 예고되면 자동으로 정지</label>
     <p class="muted">1년마다, 그리고 창을 떠날 때 브라우저에 자동으로 저장합니다.{saveFailed.value ? ' 이 브라우저에서는 저장할 수 없으니 파일로 내보내세요.' : ''}</p>
     <div class="stack">

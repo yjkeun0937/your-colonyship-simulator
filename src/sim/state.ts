@@ -1,4 +1,5 @@
 import { START, emptyStock, entries, facilityDef } from './data';
+import { settleLabor } from './missions';
 import { homeBody, placeProblem, surfaceOf, tileValue } from './world';
 import { layer } from '../world/generator.js';
 import type { Colony, GameState, LogKind, WorldOptions } from './types';
@@ -61,6 +62,7 @@ export function newGame(options: WorldOptions, site = recommendSite(options)): G
     if (place >= 0) put(type, place);
   }
   state.colonies.push(colony);
+  settleLabor(state, colony);
   addLog(state, 'info', `${body.name}에 거점 기지를 세움`, colony.id, site);
   return state;
 }

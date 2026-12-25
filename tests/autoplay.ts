@@ -1,6 +1,6 @@
 import { RULES, facilityDef } from '../src/sim/data';
 import { computeMonth } from '../src/sim/economy';
-import { orderBuild, orderThaw, setIdle, setMachines, spareLabor, tileProblem } from '../src/sim/missions';
+import { orderBuild, orderThaw, setIdle, spareLabor, tileProblem } from '../src/sim/missions';
 import { newGame } from '../src/sim/state';
 import { advanceDay } from '../src/sim/tick';
 import { colonySurface, tileValue } from '../src/sim/world';
@@ -54,11 +54,7 @@ export function autoplay(options: WorldOptions, years: number, onYear?: (s: Game
         for (const f of colony.facilities) if (f.type === type) setIdle(state, colony, f.id, colony.stock[id] > enough);
       }
       const spare = spareLabor(state, colony), room = Math.floor(r.housing - colony.people), hungry = net('food') < 1 || net('water') < 1;
-      if (spare.human < 3 && room > 0 && !hungry && state.sleepers > 0 && !state.missions.some((m) => m.kind === 'thaw')) orderThaw(state, colony, Math.min(5, room) * 100);
-      // 유지비가 비싼 기계는 사람이 모자랄 때만 켠다
-      const people = Math.min(colony.people, r.labor.need + 2);
-      setMachines(state, colony, 'drones', Math.max(0, r.labor.need + 2 - people));
-      setMachines(state, colony, 'androids', 0);
+      if (spare.human + spare.drone + spare.android < 12 && room > 0 && !hungry && state.sleepers > 0 && !state.missions.some((m) => m.kind === 'thaw')) orderThaw(state, colony, Math.min(5, room) * 100);
     }
     advanceDay(state);
     if (state.day % 360 === 0) onYear?.(state);

@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { TraceRow } from '../world/generator.js';
 import { resource, entries } from '../sim/data';
-import type { Amounts } from '../sim/types';
+import type { Amounts, ResourceId } from '../sim/types';
 import { num, traceValue } from './format';
 
 const tip = signal<{ x: number; y: number; body: () => ComponentChildren } | null>(null);
@@ -27,9 +27,10 @@ export function hideTip() { tip.value = null; }
 export function Trace({ title, rows, total, unit = '%' }: { title: string; rows: TraceRow[]; total: string; unit?: string }) {
   return <div class="trace"><b>{title}</b>{rows.map((r, i) => <div key={i}><span>{r[0]}</span><span>{traceValue(r, unit)}</span></div>)}<div class="sum"><span>결과</span><span>{total}</span></div></div>;
 }
-export function Cost({ cost, stock }: { cost: Amounts; stock?: Record<string, number> }) {
-  return <span class="cost">{entries(cost).filter(([, v]) => v > 0.04).map(([r, v]) =>
-    <span key={r} class={stock && stock[r] < v ? 'warn' : ''} title={resource[r].name}>{resource[r].icon} {resource[r].name} {num(v)}</span>)}</span>;
+/** 한 줄에 자원 하나씩 "비축/필요". 보호량 때문에 쓸 수 없는 몫이 있으면 함께 적는다. */
+export function Costs({ cost, stock, keep }: { cost: Amounts; stock: Record<ResourceId, number>; keep: (r: ResourceId) => number }) {
+  return <>{entries(cost).filter(([, v]) => v > 0.04).map(([r, v]) => { const short = stock[r] - keep(r) < v - 1e-6; return <Row key={r} name={`${resource[r].icon} ${resource[r].name}`}>
+    <b class={short ? 'bad' : ''}>{num(stock[r])}</b>/{num(v)}{short && stock[r] >= v ? <small class="warn"> 보호량 {num(keep(r))}</small> : null}</Row>; })}</>;
 }
 export const Row = ({ name, children }: { name: ComponentChildren; children: ComponentChildren }) => <div class="row"><span>{name}</span><span>{children}</span></div>;
 export const Bar = ({ value, kind = '' }: { value: number; kind?: string }) => <span class={`bar ${kind}`}><i style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} /></span>;

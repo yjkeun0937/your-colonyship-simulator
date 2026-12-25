@@ -1,4 +1,4 @@
-import { facilityDef } from './data';
+import { RULES, facilityDef } from './data';
 import type { Colony, Crew, Facility, Mission } from './types';
 
 /** 배분 순서 (6.6): 1 생명유지, 2 식량·물, 3 에너지, 4 일손, 5 그 밖, 6 연구 */
@@ -22,7 +22,7 @@ export interface LaborPlan { fill: Map<number, Crew & { total: number }>; used: 
 
 /**
  * 관리력 배치 (8.2). 먼저 배분 순서대로 시설마다 채울 양을 정하고,
- * 그 양을 드론 → 안드로이드 → 사람 순으로 채운다. 기계는 1차 시설(식량·채취)부터 맡는다.
+ * 그 양을 rules.json의 배치 순서(기본은 사람 먼저)대로 채운다. 기계는 1차 시설(식량·채취)부터, 사람은 그 반대로 맡는다.
  */
 export function assignLabor(colony: Colony, supply: Crew): LaborPlan {
   const list = colony.facilities.filter((f) => running(f) && facilityDef(f.type).grade !== 'auto').map((f) => {
@@ -52,16 +52,28 @@ export function assignLabor(colony: Colony, supply: Crew): LaborPlan {
   }
   const fill = new Map(list.map((f) => [f.id, { drone: 0, android: 0, human: 0, total: amount.get(f.id)! }]));
   const spare = { ...supply };
-  const put = (who: keyof Crew, ok: (g: string) => boolean) => {
-    for (const primary of [true, false]) for (const f of list) {
-      if (f.primary !== primary || !ok(f.grade)) continue;
+  // 할 수 있는 사람이 적은 등급부터 채워야 뒤에 오는 일손이 남은 자리를 모두 맡을 수 있다
+  const grades = { human: ['human', 'android', 'drone'], android: ['android', 'drone'], drone: ['drone'] };
+  for (const who of RULES.labor.order as (keyof Crew)[]) for (const grade of grades[who]) for (const primary of who === 'human' ? [false, true] : [true, false]) {
+    for (const f of list) {
+      if (f.grade !== grade || f.primary !== primary) continue;
       const c = fill.get(f.id)!, x = Math.min(spare[who], c.total - c.drone - c.android - c.human);
       if (x > 0) { c[who] += x; spare[who] -= x; }
     }
-  };
-  put('drone', (g) => g === 'drone');
-  put('android', (g) => g !== 'human');
-  put('human', () => true);
+  }
   const used = { drone: supply.drone - spare.drone, android: supply.android - spare.android, human: supply.human - spare.human };
   return { fill, used, spare, need: list.length };
+}
+/** 가동과 보관을 합친, 거점이 낼 수 있는 관리력 */
+export const fullSupply = (c: Colony): Crew => ({ drone: c.drones.active + c.drones.stored, android: c.androids.active + c.androids.stored, human: c.people });
+/**
+ * 등급별로 남는 관리력. 시설과 공사를 모두 채우고 남는 양이며, 음수면 그만큼 모자란다.
+ * 사람 전용 자리는 사람만 맡을 수 있어 값이 등급마다 다르다. balance는 가장 빠듯한 값(모자랄 때) 또는 전체 남는 양이다.
+ */
+export function laborRoom(colony: Colony, missions: Mission[]) {
+  const n = { human: 0, android: 0, drone: 0 }, s = fullSupply(colony), crew = crewOf(missions, colony.id);
+  for (const f of colony.facilities) { const g = facilityDef(f.type).grade; if (running(f) && g !== 'auto') n[g]++; }
+  const drone = s.human + s.android + s.drone - n.human - n.android - n.drone - crew.human - crew.android - crew.drone;
+  const android = Math.min(drone, s.human + s.android - n.human - n.android), human = Math.min(android, s.human - n.human);
+  return { human, android, drone, auto: Infinity, balance: human < 0 ? human : drone };
 }
