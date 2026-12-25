@@ -1,0 +1,25 @@
+{
+ "_": "1단계 임시 시작 상태. 자원은 기획 문서 3.2의 2070년 기본 보급 + 추천 적재(금속 1,000·중합체 500·부품 500·물 1,000·휘발물질 1,000·추진제 2,000). 금속이 거점 기지의 기본 상한 3,000을 넘으므로 고체 저장소 하나를 함께 둔다.",
+ "startYear": 2268,
+ "facilities": [
+  "solar",
+  "solar",
+  "solidStore"
+ ],
+ "people": 5,
+ "drones": 10,
+ "androids": 4,
+ "sleepers": 15000,
+ "stock": {
+  "energy": 100,
+  "metal": 4000,
+  "polymer": 3000,
+  "parts": 2000,
+  "precision": 400,
+  "goods": 750,
+  "food": 750,
+  "water": 1750,
+  "volatiles": 1000,
+  "propellant": 2000
+ }
+}

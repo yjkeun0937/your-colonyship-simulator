@@ -80,15 +80,15 @@ const LV = { none: 0, trace: 0.03, low: 0.4, mid: 0.7, base: 1, high: 1.5, vhigh
 const TYPES = {
   terra: { name: '지구형', elev: [0.45, 0.8], rel: [0.45, 0.8], rain: [0.3, 0.75], farm: 1, water: 1, ore: LV.base, rare: 0.1, vol: LV.base, solar: 1 },
   ocean: { name: '해양', elev: [0.55, 0.87], rel: [0.4, 0.8], rain: [0.05, 0.4], farm: 0.8, water: 1.2, ore: LV.low, rare: 0.1, vol: LV.base, solar: 0.85 },
-  arid: { name: '건조 행성', elev: [0.4, 0.78], rel: [0.5, 0.82], rain: [0.88, 0.985], farm: 0.8, water: 0, ore: LV.base, rare: 0, vol: LV.low, solar: 1.1 },
-  cold: { name: '한랭 행성', elev: [0.45, 0.8], rel: [0.45, 0.78], rain: [0.35, 0.8], farm: 0.8, water: 1.2, ore: LV.base, rare: 0.1, vol: LV.low, solar: 0.95 },
+  arid: { name: '건조 행성', elev: [0.4, 0.78], rel: [0.5, 0.82], rain: [0.88, 0.985], farm: 0.8, water: 0, ore: LV.base, rare: 0, vol: LV.low, solar: 1 },
+  cold: { name: '한랭 행성', elev: [0.45, 0.8], rel: [0.45, 0.78], rain: [0.35, 0.8], farm: 0.8, water: 1.2, ore: LV.base, rare: 0.1, vol: LV.low, solar: 1 },
   barren: { name: '불모', elev: [0.45, 0.8], rel: [0.4, 0.75], farm: 0, water: 0, ore: LV.base, rare: 0, vol: LV.trace, solar: 1.2, fusion: LV.base },
   frozen: { name: '빙결', elev: [0.5, 0.85], rel: [0.5, 0.82], farm: 0, water: LV.high, ore: LV.low, rare: 0, vol: LV.low, solar: 1, fusion: LV.low },
   volcanic: { name: '화산', elev: [0.4, 0.72], rel: [0.35, 0.7], farm: 0, water: 0.2, ore: LV.high, rare: 0.7, vol: LV.low, solar: 1, fusion: LV.mid },
   gas: { name: '가스 행성' },
   astC: { name: 'C형(탄소질) 소행성', elev: [0.4, 0.75], rel: [0.3, 0.7], farm: 0, water: LV.mid, ore: LV.low, rare: LV.low, vol: LV.mid, carbon: LV.high, fission: LV.low, solar: 1.2, fusion: LV.mid },
-  astM: { name: 'M형(금속질) 소행성', elev: [0.4, 0.75], rel: [0.3, 0.7], farm: 0, water: LV.low, ore: LV.high, rare: LV.high, vol: LV.low, carbon: LV.low, fission: LV.mid, solar: 1.2, fusion: LV.mid },
-  astS: { name: 'S형(규산염) 소행성', elev: [0.4, 0.75], rel: [0.3, 0.7], farm: 0, water: LV.low, ore: LV.base, rare: LV.mid, vol: LV.low, carbon: LV.low, fission: LV.low, solar: 1.2, fusion: LV.mid },
+  astM: { name: 'M형(금속질) 소행성', elev: [0.4, 0.75], rel: [0.3, 0.7], farm: 0, water: LV.low, ore: LV.high, rare: LV.high, vol: LV.low, carbon: LV.low, fission: LV.low, solar: 1.2, fusion: LV.mid },
+  astS: { name: 'S형(규산염) 소행성', elev: [0.4, 0.75], rel: [0.3, 0.7], farm: 0, water: LV.low, ore: LV.base, rare: LV.mid, vol: LV.low, carbon: LV.low, fission: LV.high, solar: 1.2, fusion: LV.mid },
 };
 const ORE_TERRAIN = [[0.8, 1.05, 1.25], [0.85, 1.2, 1.15], [0.8, 1, 1.35]];
 const BUILD_TERRAIN = [[1, 1.1, 1.5], [1.05, 1.25, 1.6], [1.2, 1.35, 1.9]];
@@ -838,8 +838,8 @@ const FACILITIES = {
   mine: ['일반 광산', (s, i) => calc(s, i, 'ore') > 0],
   rare: ['희소 광물 광산', (s, i) => calc(s, i, 'rare') > 0],
   vol: ['휘발물질 추출소', (s, i) => calc(s, i, 'volatile') > 0],
-  carbon: ['결정질 탄소 정제소', (s, i) => calc(s, i, 'carbon') > 0 && (s.body.type === 'astC' || s.feature[i] === 'impactC')],
-  fission: ['분열 연료 정제소', (s, i) => s.feature[i] === 'uranium' || (s.body.type === 'astM' && calc(s, i, 'fission') > 0)],
+  carbon: ['결정질 탄소 정제소', (s, i) => calc(s, i, 'carbon') > 0 && (s.body.kind === 'asteroid' || s.feature[i] === 'impactC')],
+  fission: ['분열 연료 정제소', (s, i) => s.feature[i] === 'uranium' || (s.body.kind === 'asteroid' && calc(s, i, 'fission') > 0)],
   fusion: ['융합 연료 추출소', (s, i) => calc(s, i, 'fusion') > 0],
   geo: ['지열 발전소', (s, i) => calc(s, i, 'geo') > 0],
   wind: ['풍력 발전소', (s, i) => calc(s, i, 'wind') > 0],
