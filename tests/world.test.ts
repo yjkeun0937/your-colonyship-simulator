@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import tiles from '../src/data/tiles.json';
 import { calc, generateSurface, generateSystem, isHabitable, isHidden, type Body } from '../src/world';
 
 const N = 400, systems = Array.from({ length: N }, (_, i) => generateSystem({ seed: i }));
@@ -62,4 +63,16 @@ test('모든 유형의 지형이 숫자로 계산되고 특이 지형은 조건�
 test('케이론에는 시험용 위성 넷이 있다', () => {
   const { bodies } = generateSystem({ preset: 'keiron' }), of = (n: string) => bodies.find((b) => b.name === n)!;
   expect([of('불티').type, of('살얼음').type, of('안개').atm, of('안개').odd, of('서리').parent]).toEqual(['volcanic', 'frozen', 'suit', 'high', 'p5']);
+});
+test('나올 수 있는 지형마다 타일 그림이 있다', () => {
+  const missing = new Set<string>();
+  for (let i = 0; i < 30; i++) for (const body of systems[i].bodies.filter((b) => b.cols)) {
+    const s = generateSurface(body, systems[i].star);
+    for (let t = 0; t < s.N; t++) {
+      const forms = (tiles.tiles as Record<string, Record<string, unknown>>)[s.water[t] ? s.waterKind[t]! : s.cover[t]!];
+      // 용암 바다는 높낮이와 관계없이 그림 하나를 쓴다
+      if (!forms || (!s.water[t] && s.cover[t] !== 'lavaSea' && !forms[s.elev[t] * 3 + s.relief[t]])) missing.add(`${s.cover[t]} ${s.waterKind[t]} ${s.elev[t]}${s.relief[t]}`);
+    }
+  }
+  expect([...missing]).toEqual([]);
 });

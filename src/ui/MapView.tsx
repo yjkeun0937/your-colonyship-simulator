@@ -6,20 +6,16 @@ import type { Colony } from '../sim/types';
 import type { MonthReport } from '../sim/economy';
 import { ANOMALY, type Anomaly } from '../sim/explore';
 import { distances } from '../world';
+import { drawTile, onTilesReady, tileColor } from './tiles';
 
-const COVER: Record<string, string> = {
-  desert: '#8f7747', grass: '#5d7a3c', jungle: '#265c37', steppe: '#7b6b42', forest: '#38613a', cloud: '#2d594b', barrenHigh: '#6d6357', tundra: '#747a65', ice: '#b9c8cd',
-  regolith: '#6f6b66', rock: '#55514e', icefield: '#94a7b0', icecliff: '#6d8696', icecrack: '#5f7b80', drySand: '#b08d52', dryRock: '#8a6a4b', dryHigh: '#6f5644', frostSoil: '#7d7f86', shadeIce: '#9fb6c4', lavaSea: '#d9581f', lava: '#7c3a2a', basalt: '#3d3637', ash: '#5c5351',
-};
-const WATER: Record<string, string> = { lake: '#2f6f8c', near: '#205877', deep: '#143a57', open: '#256a96' };
-/** 지도와 3D 천체가 함께 쓰는 타일 색 */
-export const tileColor = (s: Surface, i: number) => (s.water[i] ? (s.frozen[i] ? '#8fa8b3' : WATER[s.waterKind[i] ?? 'near']) : COVER[s.cover[i] ?? 'rock'] ?? '#555');
 export const CATEGORY: Record<string, string> = { 서비스: '#4d86c9', 에너지: '#c9a13a', 식량: '#5fa052', 채취: '#a8744a', 생산: '#7a68b8', 연구: '#3f9d9d', 특수: '#8a8f99' };
 /** 히트맵 구간: [이 값 미만, 색, 이름]. 이웃한 구간의 색상과 밝기가 뚜렷이 다르다. */
 type Band = [number, string, string];
 const EFFICIENCY: Band[] = [[0.3, '#51366b', '30% 미만'], [0.6, '#93322f', '30~60%'], [0.8, '#cf6a26', '60~80%'], [1, '#e8b93a', '80~100%'], [1.2, '#a5cc3f', '100~120%'], [1.5, '#27a055', '120~150%'], [Infinity, '#3fdbe0', '150% 이상']];
 const BUILD: Band[] = [[1.15, '#3fdbe0', '×1.15 미만'], [1.3, '#27a055', '×1.15~1.3'], [1.5, '#a5cc3f', '×1.3~1.5'], [1.75, '#e8b93a', '×1.5~1.75'], [2.1, '#cf6a26', '×1.75~2.1'], [Infinity, '#93322f', '×2.1 이상']];
 const TEMP: Band[] = [[-20, '#4a5fd0', '−20℃ 미만'], [0, '#5fb0e8', '−20~0℃'], [15, '#4fae86', '0~15℃'], [30, '#a5cc3f', '15~30℃'], [45, '#e8b93a', '30~45℃'], [Infinity, '#c8402f', '45℃ 이상']];
+/** 값이 없거나 지을 수 없는 칸 */
+const NONE = '#19212b', NONE_SEA = '#101b27';
 const LIGHT = new Set(['#e8b93a', '#a5cc3f', '#3fdbe0', '#5fb0e8']);
 const bandsOf = (metric: string) => (metric === 'build' ? BUILD : metric === 'temp' ? TEMP : EFFICIENCY);
 const colorOf = (bands: Band[], v: number) => bands.find((b) => Math.round(v * 100) / 100 < b[0])![1];
@@ -93,12 +89,12 @@ export function MapView(p: MapProps) {
         const cx = (x + shift) * W - v.x + v.w / 2, cy = y * H - v.y + v.h / 2;
         const f = facilities.get(i), m = works.get(i), val = values ? values[i] : NaN;
         const blocked = ok !== null && !ok[i];
-        let color = tileColor(s, i);
-        if (blocked) color = s.water[i] ? '#101b27' : '#19212b';
-        else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (s.water[i] ? '#101b27' : '#19212b') : colorOf(bands, val);
-        path(cx, cy, 0.95);
-        ctx.fillStyle = color; ctx.fill();
-        if (!values && !blocked && !s.water[i] && s.relief[i] > 0) { ctx.fillStyle = s.relief[i] === 2 ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.12)'; ctx.fill(); }
+        let color = '';
+        if (blocked) color = s.water[i] ? NONE_SEA : NONE;
+        else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (s.water[i] ? NONE_SEA : NONE) : colorOf(bands, val);
+        // 지형 지도는 그림 타일, 히트맵은 색 위에 지형을 뜻하는 선 무늬
+        if (color || !drawTile(ctx, s, i, 'art', cx, cy, W, dpr)) { path(cx, cy, 0.95); ctx.fillStyle = color || tileColor(s, i); ctx.fill(); }
+        if (color && !f && W > 13) { const dark = blocked || color === NONE || color === NONE_SEA; ctx.globalAlpha = dark ? 0.2 : 0.42; drawTile(ctx, s, i, dark ? 'white' : 'black', cx, cy, W * 0.95, dpr); ctx.globalAlpha = 1; }
         if (f) {
           const d = facilityDef(f.type), r = q.report?.results.get(f.id), dim = f.idle || f.demolishing || f.broken || !!q.colony?.abandoned;
           path(cx, cy, 0.95); ctx.fillStyle = '#16202c'; ctx.fill();
@@ -125,14 +121,18 @@ export function MapView(p: MapProps) {
         if (!f && !m) {
           if (values && W > 34 && !blocked && !Number.isNaN(val) && (val !== 0 || metric === 'temp')) {
             const both = def !== null && metric !== 'build' && W > 44;
-            ctx.fillStyle = LIGHT.has(color) ? '#10161d' : '#fff';
-            ctx.font = `700 ${Math.round(W * 0.24)}px system-ui,sans-serif`;
+            const write = (text: string, y: number) => { ctx.strokeText(text, cx, y); ctx.fillText(text, cx, y); };
+            // 무늬 위에서도 읽히도록 바탕색으로 테두리를 두른다
+            ctx.fillStyle = LIGHT.has(color) ? '#10161d' : '#fff'; ctx.strokeStyle = color; ctx.lineWidth = Math.max(2.5, W * 0.05); ctx.lineJoin = 'round';
+            // 확대할수록 글자는 천천히 커지고 아래쪽에 놓여, 위쪽의 무늬가 드러난다
+            const F = Math.min(W, 58 + (W - 58) * 0.45);
+            ctx.font = `700 ${Math.round(F * 0.24)}px system-ui,sans-serif`;
             const span = metric && q.range?.(i, metric, layer(s, metric)[i]);
-            if (span) ctx.font = `700 ${Math.round(W * 0.2)}px system-ui,sans-serif`;
-            ctx.fillText(span ? `${Math.round(span[0] * 100)}~${Math.round(span[1] * 100)}` : metric === 'temp' ? `${Math.round(val)}°` : metric === 'build' ? `×${val.toFixed(2)}` : `${Math.round(val * 100)}%`, cx, cy - (both ? W * 0.09 : 0));
-            if (both) { ctx.font = `500 ${Math.round(W * 0.18)}px system-ui,sans-serif`; ctx.fillText(`건설 ×${factor[i].toFixed(2)}`, cx, cy + W * 0.17); }
+            if (span) ctx.font = `700 ${Math.round(F * 0.2)}px system-ui,sans-serif`;
+            write(span ? `${Math.round(span[0] * 100)}~${Math.round(span[1] * 100)}` : metric === 'temp' ? `${Math.round(val)}°` : metric === 'build' ? `×${val.toFixed(2)}` : `${Math.round(val * 100)}%`, cy + W * (both ? 0 : 0.17));
+            if (both) { ctx.font = `500 ${Math.round(F * 0.18)}px system-ui,sans-serif`; write(`건설 ×${factor[i].toFixed(2)}`, cy + F * 0.23); }
           }
-          if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.6, W * 0.1), 0, 7); ctx.fillStyle = '#ffe9a8'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke(); }
+          if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.8, W * 0.1), 0, 7); ctx.fillStyle = '#ffe14d'; ctx.fill(); ctx.lineWidth = Math.max(1, W * 0.035); ctx.strokeStyle = '#16120a'; ctx.stroke(); }
         }
         const edge = (inside: (i: number) => boolean, color: string, width: number, dash: number[] = []) => {
           if (!inside(i)) return;
@@ -190,6 +190,7 @@ export function MapView(p: MapProps) {
     };
     const watch = new ResizeObserver(fit);
     watch.observe(el);
+    const ready = onTilesReady(request);
     const move = (e: MouseEvent) => {
       if (v.drag) {
         const dx = e.clientX - v.drag.x, dy = e.clientY - v.drag.y;
@@ -217,7 +218,7 @@ export function MapView(p: MapProps) {
     };
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
     el.addEventListener('wheel', wheel, { passive: false });
-    return () => { watch.disconnect(); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); el.removeEventListener('wheel', wheel); };
+    return () => { ready(); watch.disconnect(); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); el.removeEventListener('wheel', wheel); };
   }, []);
   const seen = useRef(p.focus);
   useEffect(() => { if (seen.current !== p.focus) { seen.current = p.focus; center(p.focus); } request(); });

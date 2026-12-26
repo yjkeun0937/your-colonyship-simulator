@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hash32, noise3, rng, rowOfLat, type Body, type StarSystem, type Surface } from '../world';
-import { tileColor } from './MapView';
+import { tileColor } from './tiles';
 
 /** 3D 항성계 (13.7). 천체를 겹치지 않게 펼쳐 놓으므로 거리와 크기는 실제 비율이 아니다 */
 export interface Placed { body: Body; radius: number; /** 별 또는 모행성에서의 거리 */ orbit: number }
@@ -50,7 +50,7 @@ function gasSkin(b: Body) {
   });
 }
 function mapSkin(s: Surface) {
-  const colors = Array.from({ length: s.N }, (_, i) => { const c = rgb(tileColor(s, i)); return s.water[i] ? c : mix(c, [0, 0, 0], s.relief[i] * 0.13); });
+  const colors = Array.from({ length: s.N }, (_, i) => rgb(tileColor(s, i)));
   return paint(512, 256, (lat, lon) => { const y = rowOfLat(lat, s.h); return colors[y * s.w + Math.floor(lon / Math.PI / 2 * s.w - (y % 2 ? 0.5 : 0) + s.w) % s.w]; });
 }
 const skins = new Map<string, HTMLCanvasElement>();
