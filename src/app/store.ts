@@ -19,7 +19,6 @@ export const speed = signal(0); // 속도 단계 (0부터)
 export const playing = signal(false);
 export const pickedTile = signal<number | null>(null);
 export const pickedFacility = signal<string | null>(null);
-export const buildMode = signal(false);
 export const invest = signal(1);
 export const heatmap = signal<string>('terrain');
 export const showAll = signal(false);
@@ -52,7 +51,7 @@ export function setGame(next: GameState) {
 }
 export function startGame(options: WorldOptions, departure: string, name: string) { setGame(newGame(options, departure, name)); void autosave(); }
 export const loadGame = loadAuto;
-export function clearPick() { pickedFacility.value = null; buildMode.value = false; moving.value = null; }
+export function clearPick() { pickedFacility.value = null; moving.value = null; }
 
 /** 상태를 바꾸는 조작. 이유가 돌아오면 화면 오른쪽 아래에 잠깐 보여 준다. */
 export const notice = signal<{ id: number; text: string } | null>(null);

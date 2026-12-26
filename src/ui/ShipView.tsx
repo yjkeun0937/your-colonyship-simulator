@@ -16,7 +16,7 @@ export const CELL: Record<CellKind, { name: string; icon: string; color: string;
 const W = 40, H = W * 0.866, R = W / Math.sqrt(3);
 const HEX = Array.from({ length: 6 }, (_, i) => { const t = Math.PI / 3 * i - Math.PI / 2; return `${(R * 0.95 * Math.cos(t)).toFixed(2)},${(R * 0.95 * Math.sin(t)).toFixed(2)}`; }).join(' ');
 /** 개척선의 칸. 왼쪽이 앞이다 (3.2) */
-export function ShipView(p: { departure: string; ship: Colony; report: MonthReport; works: Work[]; selected: number | null; buildable: ((tile: number) => boolean) | null; onPick: (i: number) => void; onHover: (i: number | null, x: number, y: number) => void }) {
+export function ShipView(p: { departure: string; ship: Colony; report: MonthReport; works: Work[]; selected: number | null; buildable: ((tile: number) => boolean) | null; onPick: (i: number, clientY: number) => void; onHover: (i: number | null, x: number, y: number) => void }) {
   const cells = shipCells(p.departure), at = cells.map((c) => ({ x: (c.x + (Math.abs(c.y) % 2 ? 0.5 : 0)) * W, y: c.y * H }));
   const x0 = Math.min(...at.map((a) => a.x)) - W, x1 = Math.max(...at.map((a) => a.x)) + W, y0 = Math.min(...at.map((a) => a.y)) - W, y1 = Math.max(...at.map((a) => a.y)) + W;
   const facilities = new Map(p.ship.facilities.map((f) => [f.tile, f])), works = new Map(p.works.map((w) => [w.tile, w]));
@@ -25,7 +25,7 @@ export function ShipView(p: { departure: string; ship: Colony; report: MonthRepo
       if (p.ship.hull!.removed.includes(i)) return null;
       const f = facilities.get(i), w = works.get(i), d = f && facilityDef(f.type), r = f && p.report.results.get(f.id), dark = p.buildable !== null && !p.buildable(i), off = f && (f.idle || f.demolishing || f.broken);
       const label = w?.label ?? (f?.idle ? '쉬는 중' : f?.pods ? `${Math.round(f.pods.full / d!.podRoom! * 100)}%` : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '');
-      return <g key={i} transform={`translate(${at[i].x} ${at[i].y})`} class="hex" opacity={dark ? 0.3 : 1} onClick={() => p.onPick(i)} onMouseMove={(e) => p.onHover(i, e.clientX, e.clientY)}>
+      return <g key={i} transform={`translate(${at[i].x} ${at[i].y})`} class="hex" opacity={dark ? 0.3 : 1} onClick={(e) => p.onPick(i, e.clientY)} onMouseMove={(e) => p.onHover(i, e.clientX, e.clientY)}>
         <polygon points={HEX} fill={d ? CATEGORY[d.category] : CELL[c.kind].color} fill-opacity={d ? (off ? 0.22 : 0.6) : 1} stroke={i === p.selected ? '#fff' : w ? (w.wait ? '#ffb35c' : '#7ee0a8') : c.kind === 'ext' && !d ? '#2f8f77' : '#0b1119'} stroke-width={i === p.selected || w ? 2 : 1} stroke-dasharray={w?.wait ? '4 3' : undefined} />
         <text y={label ? -2 : 1} font-size={d || w?.ghost ? 17 : 13} opacity={off || w?.ghost ? 0.45 : d ? 1 : 0.6}>{w?.ghost ? facilityDef(w.type).icon : d ? d.icon : CELL[c.kind].icon}</text>
         {label && <text y={12} font-size={8.5} class="label" fill={w ? (w.wait ? '#ffb35c' : '#7ee0a8') : '#dfe7ef'}>{label}</text>}

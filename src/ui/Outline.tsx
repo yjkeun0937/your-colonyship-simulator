@@ -3,13 +3,14 @@ import type { ComponentChildren } from 'preact';
 import { RESOURCES, RULES, resource } from '../sim/data';
 import { siteOf } from '../sim/site';
 import { laborRoom } from '../sim/labor';
-import { colonyOf, isLocal, missionDays } from '../sim/missions';
+import { abandonProblem, colonyOf, isLocal, missionDays } from '../sim/missions';
+import { abandonColony } from '../sim/state';
 import { fleet, freeShuttles } from '../sim/transport';
 import type { Colony, Mission, ResourceId } from '../sim/types';
-import { goTo, landColony, place, reportOf, rev, state, tab } from '../app/store';
+import { act, dialog, goTo, landColony, place, reportOf, rev, state, tab } from '../app/store';
 import { Bar, Calc, Tip } from './bits';
 import { cargoText, missionName, placeName, showMission } from './Mission';
-import { num, toward } from './format';
+import { amounts, num, toward } from './format';
 
 /** 화면 오른쪽 끝의 진행 요약 (13.9). 항목은 단계가 진행될 때마다 여기에 더한다 */
 export const outlineOpen = signal(true);
@@ -43,6 +44,10 @@ function WorkLine({ m }: { m: Mission }) {
   const left = Math.ceil(missionDays(m) * (1 - m.progress));
   return <button class="work" onClick={() => { if (m.kind === 'thaw') { goTo(colonyOf(state(), m.colonyId).kind); tab.value = 'people'; } else showMission(m); }}><span>{m.kind === 'thaw' ? `해동 ${num(m.people)}명` : missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : own ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
 }
+function askAbandon(c: Colony) {
+  const why = abandonProblem(state(), c), machines = (m: { active: number; stored: number }) => m.active + m.stored;
+  dialog.value = why ? { title: '거점을 버릴 수 없음', ok: '확인', lines: [why], action: () => {} } : { title: `${c.name} 버리기`, ok: '버리기', lines: ['모든 시설이 멈춥니다. 다시 쓰려면 개척선에서 재건 미션을 보내야 합니다.', `남는 것: 시설 ${c.facilities.length}개, 드론 ${machines(c.drones)}, 안드로이드 ${machines(c.androids)}, ${amounts(c.stock)}`, '버려 둔 기간이 길수록 시설이 파손되고 비축이 줄어듭니다.'], action: () => { act((x) => abandonColony(x, c)); } };
+}
 function Colonies() {
   const g = state(), live = g.colonies.filter((c) => !c.abandoned), busy = live.filter((c) => worksAt(c).length).map((c) => `c${c.id}`), shut = busy.length > 0 && busy.every((k) => folded.value.has(k));
   const seen = place.value === 'ship' ? 'ship' : landColony() ? 'surface' : null;
@@ -50,7 +55,7 @@ function Colonies() {
     {g.colonies.map((c) => {
       const works = c.abandoned ? [] : worksAt(c), going = works.filter((m) => m.status !== 'waiting'), list = c.abandoned ? [] : lacks(c);
       return <div class="colony" key={c.id}><div class="line">{works.length ? <Arrow id={`c${c.id}`} label={`${c.name} 진행`} /> : <span class="arrow" />}
-        <button class={`name ${seen === c.kind ? 'here' : ''}`} onClick={() => { goTo(c.kind); tab.value = 'map'; }}>{c.kind === 'ship' ? '🚀' : '🪐'} {c.name}{c.abandoned ? <small> 버려짐</small> : null}</button></div>
+        <button class={`name ${seen === c.kind ? 'here' : ''}`} onClick={() => { goTo(c.kind); tab.value = 'map'; }}>{c.kind === 'ship' ? '🚀' : '🪐'} {c.name}{c.abandoned ? <small> 버려짐</small> : null}</button>{c.kind !== 'ship' && !c.abandoned && <button class="drop" title="거점 버리기" onClick={() => askAbandon(c)}>버리기</button>}</div>
         {list.length > 0 && <Tip class="lacks" body={() => <div class="trace"><b>{c.name}에서 부족한 것</b>{list.map((x) => <div key={x.name}><span>{x.icon} {x.name} {num(x.value)}</span><span class="note">{x.note}</span></div>)}</div>}>{list.map((x) => <span key={x.name}>{x.icon}{num(x.value)}</span>)}</Tip>}
         {works.length > 0 && !folded.value.has(`c${c.id}`) && <div class="works">{going.map((m) => <WorkLine key={m.id} m={m} />)}{works.length > going.length && <button class="wait" onClick={() => { tab.value = 'missions'; }}>대기 {works.length - going.length}개</button>}</div>}</div>;
     })}</Group>;

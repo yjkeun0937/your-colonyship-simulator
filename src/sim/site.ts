@@ -1,7 +1,7 @@
 import { calc, type Body, type Surface, type TraceRow } from '../world/generator.js';
 import shipJson from '../data/ship.json';
 import { RULES, clamp, entries, facilityDef } from './data';
-import { environment, extractionEnergy, getWorld, hydroEnergy, lowGravity, placeProblem, surfaceOf, tileValue, buildFactor } from './world';
+import { environment, environmentRows, extractionEnergy, getWorld, hydroEnergy, lowGravity, placeProblem, surfaceOf, tileValue, buildFactor } from './world';
 import type { Amounts, Colony, FacilityDef, GameState } from './types';
 
 export type CellKind = 'cargo' | 'ext' | 'engine' | 'radiator' | 'tank' | 'shield' | 'strut';
@@ -18,7 +18,7 @@ export function shipLeft(state: GameState, ship: Colony, kind?: CellKind) {
 export const isShip = (c: Colony) => c.kind === 'ship';
 /** 거점 종류(지표, 개척선)에 따라 달라지는 값을 한곳에서 읽는다 */
 export interface Site {
-  body: Body; surface: Surface | null; /** 생활·건설·유지비 배율 */ env: number; extraction: number; lowG: number;
+  body: Body; surface: Surface | null; /** 생활·건설·유지비 배율 */ env: number; /** env의 근거 */ envRows: TraceRow[]; extraction: number; lowG: number;
   value(tile: number, metric: string, trace?: TraceRow[]): number;
   hydro(tile: number): number;
   problem(tile: number, def: FacilityDef): string | null;
@@ -34,7 +34,7 @@ export function surfaceSite(s: Surface): Site {
   if (!site) {
     const b = s.body, near = b.flux >= 1 ? 1 : b.flux >= 0.3 ? 0.67 : b.flux >= 0.04 ? 0.33 : 0;
     surfaceMemo.set(s, site = {
-      body: b, surface: s, env: environment(b), extraction: extractionEnergy(b), lowG: lowGravity(b),
+      body: b, surface: s, env: environment(b), envRows: environmentRows(b), extraction: extractionEnergy(b), lowG: lowGravity(b),
       value: (tile, metric, trace) => tileValue(s, tile, metric, trace), hydro: (tile) => hydroEnergy(s, tile),
       problem: (tile, def) => placeProblem(s, tile, def), factor: (tile, trace) => buildFactor(s, tile, trace),
       comfort: 1, cooling: b.heat, radiator: b.atm === 'none' ? 1 : RULES.heat.radiatorInAir, heatKey: b.id,
@@ -49,7 +49,7 @@ export function siteOf(state: GameState, colony: Colony): Site {
   const body = getWorld(state.world).system.bodies.find((b) => b.id === colony.bodyId)!, cells = shipCells(state.departure), removed = colony.hull!.removed;
   const solar = body.flux * RULES.ship.solar;
   return {
-    body, surface: null, env: SHIP_ENV, extraction: 1, lowG: 1 + RULES.environment.lowGravityBonus,
+    body, surface: null, env: SHIP_ENV, envRows: [['대기 없음', '×', SHIP_ENV]], extraction: 1, lowG: 1 + RULES.environment.lowGravityBonus,
     value(_, metric, trace) { if (metric !== 'solar') return 1; trace?.push(['항성 거리', '', body.flux], ['우주용 보정', '×', RULES.ship.solar]); return solar; },
     hydro: () => 1,
     problem(tile, def) {

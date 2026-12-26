@@ -9,7 +9,7 @@ import { arrivalDay, expeditionMissing, expeditionProblem, fleet, freeShuttles, 
 import { surfaceOf } from '../sim/world';
 import type { Shortfall } from '../sim/forecast';
 import type { Amounts, Colony, ResourceId } from '../sim/types';
-import { act, buildMode, closeDesign, design, draft, foretell, haul, place, reportOf, rev, state, tab } from '../app/store';
+import { act, closeDesign, design, draft, foretell, haul, place, reportOf, rev, state, tab } from '../app/store';
 import { Calc, Row, Step, StepRow, Tip, Trace } from './bits';
 import { hereTip } from './TopBar';
 import { dateText, num, signed, times } from './format';
@@ -76,7 +76,7 @@ function Expedition() {
   const list = forecastResult.value?.key === key ? forecastResult.value.list : null, built: Amounts = {};
   for (const x of plan.items) for (const [r, v] of entries(x.cost)) built[r] = (built[r] ?? 0) + v;
   const move = (i: number, by: number) => { const items = [...d.items], [x] = items.splice(i, 1); items.splice(i + by, 0, x); set({ items }); }, lock = fresh ? 1 : 0;
-  const more = () => { draft.value = d; closeDesign(); place.value = 'surface'; tab.value = 'map'; buildMode.value = true; };
+  const more = () => { draft.value = d; closeDesign(); place.value = 'surface'; tab.value = 'map'; };
   const site = surfaceSite(s), ahead = (i: number) => goodsSlots(plan.supplies) + d.party.people * RULES.cargo.people + d.party.drones * RULES.cargo.drones + d.party.androids * RULES.cargo.androids + plan.items.slice(0, i + 1).reduce((a, x) => a + goodsSlots(x.cost), 0);
   const costOf = (i: number) => { const x = d.items[i], def = facilityDef(x.type), k = site.factor(x.tile), v = num(goodsSlots(plan.items[i].cost)); return <Calc title={`${def.name} 자재`} rows={entries(plan.items[i].cost).map(([r, n]) => [`${resource[r].name} ${num(def.cost[r]!)} × ${times(k).slice(1)}${x.repair ? ` × 복구 ${RULES.construction.repairCost}` : ''}`, num(n)])} total={v}>{v}</Calc>; };
   const doneOf = (i: number) => { const x = d.items[i], def = facilityDef(x.type), p = plan.items[i], base = def.days * (x.repair ? RULES.construction.repairTime : 1); return <Calc title={`${def.name} 완공`} rows={[['자재 도착', days(p.arrive)], ...(fresh && i ? [['거점 기지 완공 뒤 시작', days(plan.items[0].done)] as [string, string]] : []), [`관리력 ${def.crew}일 때 공사 기간`, days(base)], ['공사 인원', `${partyLabor(d.party)}단위`]]} total={days(p.done)} note="먼저 온 시설부터 인원을 나누고, 남는 인원은 위에서부터 3배까지 더 넣어 기간을 줄입니다.">{days(p.done)}</Calc>; };

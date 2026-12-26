@@ -33,6 +33,7 @@ export function homeBody(options: WorldOptions): Body {
 
 /** 대기 등급 × 중력 보정 (5.14): 생활, 건설, 유지비에 함께 쓴다 */
 export const environment = (b: Body) => ATM[b.atm].build * gravityBuild(b.gravity);
+export const environmentRows = (b: Body): TraceRow[] => [[`대기 ${ATM[b.atm].name}`, '×', ATM[b.atm].build], [`중력 ${b.gravity} G`, '×', gravityBuild(b.gravity)]];
 /** 1 G를 넘으면 채취에 드는 에너지가 늘어남 */
 export const extractionEnergy = (b: Body) => 1 + RULES.environment.gravityExtractionMax * clamp((b.gravity - 1) / 0.5, 0, 1);
 /** 낮은 중력에서 고테크 생산이 오르는 비율 */

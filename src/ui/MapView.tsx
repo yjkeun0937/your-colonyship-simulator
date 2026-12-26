@@ -34,7 +34,7 @@ export function Legend({ heat, facility }: { heat: string; facility: string | nu
 export interface Work { tile: number; type: string; label: string; wait: boolean; ghost: boolean }
 export interface MapProps {
   surface: Surface; colony?: Colony | null; works?: Work[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
-  onPick: (tile: number) => void; onHover?: (tile: number | null, x: number, y: number) => void; focus: number; version: number;
+  onPick: (tile: number, clientY: number) => void; onHover?: (tile: number | null, x: number, y: number) => void; focus: number; version: number;
 }
 export function MapView(p: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -169,7 +169,7 @@ export function MapView(p: MapProps) {
     const up = (e: MouseEvent) => {
       const d = v.drag;
       v.drag = null;
-      if (d && !d.moved && d.button === 0) { const t = tileAt(e); if (t >= 0) props.current.onPick(t); }
+      if (d && !d.moved && d.button === 0) { const t = tileAt(e); if (t >= 0) props.current.onPick(t, e.clientY); }
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();

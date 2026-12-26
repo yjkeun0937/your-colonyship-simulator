@@ -7,7 +7,7 @@ import { arrivalYear, distanceOf, recommendSite } from '../sim/state';
 import { shipCells } from '../sim/site';
 import { fleet, freeShuttles } from '../sim/transport';
 import { getWorld, homeBody, surfaceOf } from '../sim/world';
-import { act, buildMode, clearPick, closeDesign, design, dialog, goTo, heatmap, landColony, loadGame, moving, notice, openTransport, pickedFacility, pickedTile, place, playing, report, rev, screen, setGame, shipColony, speed, startGame, state, tab, type Tab } from '../app/store';
+import { act, clearPick, closeDesign, design, dialog, goTo, heatmap, landColony, loadGame, moving, notice, openTransport, pickedFacility, pickedTile, place, playing, report, rev, screen, setGame, shipColony, speed, startGame, state, tab, type Tab } from '../app/store';
 import type { GameState, WorldOptions } from '../sim/types';
 import { Row, Tip, TipLayer, hideTip } from './bits';
 import { DesignWindow } from './Design';
@@ -82,7 +82,7 @@ function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
   if (e.key === 'Escape') {
     if (dialog.value) dialog.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
-    else if (pickedFacility.value || buildMode.value || moving.value !== null) clearPick(); else if (tab.value !== 'map') tab.value = 'map'; else pickedTile.value = null;
+    else if (pickedFacility.value || moving.value !== null) clearPick(); else if (tab.value !== 'map') tab.value = 'map'; else pickedTile.value = null;
     return;
   }
   if (el.matches('input:not([type=range]):not([type=checkbox])') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || menuOpen.value || design.value) return;
@@ -91,7 +91,6 @@ function onKey(e: KeyboardEvent) {
   if (e.code === 'Space') { e.preventDefault(); if (el instanceof HTMLButtonElement) el.blur(); setPlaying(!playing.value); }
   else if (/^Digit[1-5]$/.test(e.code)) { speed.value = Number(e.code[5]) - 1; setPlaying(true); }
   else if (e.code === 'KeyM') tab.value = tab.value === 'missions' ? 'map' : 'missions';
-  else if (e.code === 'KeyB') { tab.value = 'map'; if (buildMode.value) clearPick(); else buildMode.value = true; }
 }
 export function App() {
   useEffect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
