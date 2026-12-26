@@ -2,19 +2,50 @@ import resourcesJson from '../data/resources.json';
 import facilitiesJson from '../data/facilities.json';
 import rulesJson from '../data/rules.json';
 import startJson from '../data/start.json';
-import type { Amounts, FacilityDef, ResourceDef, ResourceId } from './types';
+import techsJson from '../data/techs.json';
+import type { Amounts, FacilityDef, Field, ResourceDef, ResourceId } from './types';
 
 export const RESOURCES = resourcesJson as ResourceDef[];
 export const RESOURCE_IDS = RESOURCES.map((r) => r.id);
 export const resource = Object.fromEntries(RESOURCES.map((r) => [r.id, r])) as Record<ResourceId, ResourceDef>;
 export const FACILITIES = facilitiesJson as unknown as FacilityDef[];
-const byId = new Map(FACILITIES.map((f) => [f.id, f]));
-export function facilityDef(id: string): FacilityDef {
+/** 기술 (10.10). 배열의 순서가 분야마다의 기본 줄 순서다 */
+export interface TechDef { id: string; field: Field; stage: number; name: string; text: string; /** 이 출발 연도부터 가지고 시작 */ have?: number; unlock?: [string, number][]; effects?: [string, number][]; mega?: string[]; rings?: number; ship?: number; needs?: string[]; order?: 'energy' | 'all'; policy?: string[] }
+/** 아직 만들지 않은 시설을 여는 줄은 뺀다 */
+export const TECHS = (techsJson as unknown as TechDef[]).map((t) => (t.unlock ? { ...t, unlock: t.unlock.filter(([id]) => FACILITIES.some((f) => f.id === id)) } : t));
+export const RULES = rulesJson;
+const byId = new Map(FACILITIES.map((f) => [f.id, f])), tiered = new Map<string, FacilityDef>();
+const round50 = (v: number) => Math.round(v / 50) * 50;
+/** 시설의 값. 티어를 주면 그 티어의 비용과 입출력이다 (7.4, 10.2) */
+export function facilityDef(id: string, tier = 1): FacilityDef {
   const def = byId.get(id);
   if (!def) throw new Error(`없는 시설: ${id}`);
-  return def;
+  if (tier <= 1 || !def.up && !def.spaceUp) return def;
+  const key = `${id}|${tier}`, old = tiered.get(key);
+  if (old) return old;
+  const T = RULES.tiers, i = tier - 1, center = !!def.unique, times = (a: Amounts, k: number) => Object.fromEntries((Object.entries(a) as [ResourceId, number][]).map(([r, v]) => [r, v * k])) as Amounts;
+  const cost: Amounts = Object.fromEntries((Object.entries(def.cost) as [ResourceId, number][]).map(([r, v]) => [r, round50(v * (center ? T.baseCost : T.cost)[i])]));
+  for (const [r, v] of Object.entries((T.extra as unknown as Record<string, Amounts[]>)[def.tech][i]) as [ResourceId, number][]) cost[r] = (cost[r] ?? 0) + v;
+  const inputs: Amounts = {};
+  for (const [r, v] of Object.entries(def.inputs) as [ResourceId, number][]) { const next = def.later?.[r]; inputs[next?.[0] ?? r] = v * (next?.[1] ?? 1) * T.input[i]; }
+  const living = (center ? T.base : T.living)[i], out: FacilityDef = {
+    ...def, name: def.up?.[i - 1] ?? def.spaceUp?.[i - 1] ?? def.name, space: def.space && (def.spaceUp?.[i - 1] ?? def.space), cost, days: def.days * T.days[i], inputs, outputs: times(def.outputs, (center ? T.base : T.output)[i]),
+    ...(def.raw.length ? { raw: def.raw.map((r) => def.later?.[r]?.[0] ?? r) } : {}), ...(def.heat ? { heat: def.heat * T.input[i] } : {}), ...(def.heatInput ? { heatInput: def.heatInput * T.input[i] } : {}),
+    ...(def.housing ? { housing: def.housing * living } : {}), ...(def.comfort ? { comfort: def.comfort * living } : {}), ...(def.baseCap ? { baseCap: def.baseCap * T.base[i] } : {}), ...(def.storage ? { storage: { ...def.storage, amount: def.storage.amount * T.storage[i] } } : {}),
+    ...(def.research ? { research: def.research * T.research[i] } : {}), ...(def.grows ? { growsBy: T.output[i] } : {}), ...(def.radiates ? { radiates: def.radiates * T.output[i] } : {}), ...(def.launches ? { launches: def.launches * T.launches[i] } : {}), ...(def.shuttles && !center ? { shuttles: T.shuttles[i] } : {}),
+  };
+  tiered.set(key, out);
+  return out;
 }
-export const RULES = rulesJson;
+/** 지은 시설이나 지을 시설의 값 */
+export const defOf = (x: { type: string; tier?: number }) => facilityDef(x.type, x.tier);
+/** 그 시설의 가장 높은 티어. 우주에는 없는 티어가 있다 */
+export const topTier = (id: string, space = false) => { const d = facilityDef(id), names = space ? d.spaceUp : d.up; return 1 + (names?.filter((x) => x).length ?? 0); };
+const unlockedBy = new Map<string, TechDef>();
+for (const t of TECHS) for (const [f, tier] of t.unlock ?? []) unlockedBy.set(`${f}|${tier}`, t);
+/** 그 시설의 그 티어를 여는 기술. 개척선 전용 시설에는 없다 */
+export const techFor = (type: string, tier = 1) => unlockedBy.get(`${type}|${tier}`);
+export const techById = new Map(TECHS.map((t) => [t.id, t]));
 export interface Departure { speed: number; accident: number; reactor: string; drones: number; androids: number; stock: Amounts }
 export const START = startJson as unknown as { years: Record<string, Departure>; distance: { keiron: number; min: number; max: number } };
 

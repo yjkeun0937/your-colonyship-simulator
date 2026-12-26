@@ -2,6 +2,8 @@ import { RULES, resource } from './data';
 import { computeMonth, type MonthReport } from './economy';
 import { foresee } from './forecast';
 import { missionsDay, orderThaw, settleGrowth, sleepersOf, startWaiting } from './missions';
+import { dropModifiers } from './effects';
+import { researchMonth } from './research';
 import { siteOf } from './site';
 import { addLog, binomial, fallStations } from './state';
 import { aboard } from './transport';
@@ -69,6 +71,8 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
   missionsDay(state);
   if (state.day % daysPerMonth !== 0) return;
   fallStations(state);
+  dropModifiers(state);
+  let labs = 0;
   const heat: Record<string, number> = {};
   const cooling: Record<string, number> = { [state.bodyId]: 0 };
   for (const c of state.colonies) {
@@ -77,10 +81,11 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
     c.launched = 0;
     if (c.abandoned) continue;
     const r = monthOf(state, c);
-    watch?.(c, r);
+    watch?.(c, r); labs += r.research;
     heat[site.heatKey] = (heat[site.heatKey] ?? 0) + r.heatIn - r.radiated;
   }
   for (const [id, v] of Object.entries(cooling)) state.heat[id] = Math.max(0, (state.heat[id] ?? 0) + (heat[id] ?? 0) - v);
+  researchMonth(state, labs);
   for (const c of state.colonies) if (!c.abandoned) { thawAgain(state, c); startWaiting(state, c.id); }
   if (!watch) { foresee(state); for (const c of state.colonies) if (!c.abandoned) forecast(state, c); }
   const alive = state.colonies.reduce((a, c) => a + c.people + sleepersOf(c), 0)

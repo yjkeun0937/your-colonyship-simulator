@@ -1,5 +1,8 @@
 import { signal } from '@preact/signals';
-import { RULES, resource } from '../sim/data';
+import { FIELDS, FIELD_NAME } from '../sim/effects';
+import { incomeOf } from '../sim/research';
+import { labsNow, progressOf } from './Research';
+import { RULES, TECHS, resource } from '../sim/data';
 import { crewOf, laborRoom } from '../sim/labor';
 import { monthsLeft } from '../sim/tick';
 import { sleepersOf } from '../sim/missions';
@@ -51,7 +54,7 @@ function resourceClass(id: ResourceId, c: Colony) {
 export function setPlaying(v: boolean) { if (!state().over) playing.value = v; }
 export function TopBar() {
   rev.value;
-  const s = state(), c = colony(), r = report(), crew = crewOf(s.missions, c.id), room = laborRoom(c, s.missions).balance;
+  const s = state(), c = colony(), r = report(), crew = crewOf(s.missions, c.id), room = laborRoom(s, c).balance;
   const list = scope.value === 'all' ? living() : [c], away = scope.value === 'all' ? inTransit(s) : { people: 0, drones: 0, androids: 0, full: 0 }, total = (f: (x: Colony) => number) => list.reduce((a, x) => a + f(x), 0);
   const mark = (id: ResourceId) => { const k = list.map((x) => resourceClass(id, x)); return (['bad', 'warn'] as const).find((x) => k.includes(x)) ?? (k.every((x) => x === 'full') ? 'full' : ''); };
   const machines = (m: { active: number; stored: number }) => m.active + m.stored;
@@ -75,6 +78,9 @@ export function TopBar() {
     <div class="cell balance" onClick={() => { tab.value = 'people'; }}>
       <span>{c.name} 남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b>
       <span>사람 <em>{labor('human', c.people)}</em> 드론 <em>{labor('drone', machines(c.drones))}</em> 안드 <em>{labor('android', machines(c.androids))}</em></span>
+    </div>
+    <div class="cell people" onClick={() => { tab.value = 'research'; }}>
+      {(() => { const income = incomeOf(s, labsNow(s)), none = FIELDS.filter((f) => !s.research.queue[f].length).length; return <Tip body={() => <div class="trace"><b>🔬 연구 (매달)</b>{FIELDS.map((f) => { const p = progressOf(s, f, income); return <Row key={f} name={`${FIELD_NAME[f]} +${num(income.total[f])}`}>{p ? `${p.name} ${pct(p.share)}` : <span class="warn">대상 없음</span>}</Row>; })}</div>}>🔬 연구 <b class={none ? 'warn' : ''}>{num(FIELDS.reduce((a, f) => a + income.total[f], 0))}</b><br /><small class="muted">기술 {s.research.done.length}/{TECHS.length}</small></Tip>; })()}
     </div>
     <div class="cell people">
       <Tip body={() => <div class="trace"><b>편의 비율</b><Row name="총 편의">{num(r.comfort)}</Row><Row name="주민">{c.people}단위</Row><Row name="1.00 이상이면 충분">{r.comfortRatio?.toFixed(2) ?? '-'}</Row></div>}>편의 <b class={(r.comfortRatio ?? 1) < 1 ? 'warn' : ''}>{r.comfortRatio?.toFixed(2) ?? '-'}</b></Tip>

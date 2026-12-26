@@ -1,3 +1,4 @@
+import { factor } from '../src/sim/effects';
 import { expect, test } from 'vitest';
 import { entries, facilityDef } from '../src/sim/data';
 import { bodiesOf, bodyOf, finishOrbit } from '../src/sim/explore';
@@ -201,7 +202,7 @@ test('질량 발사대는 발사 추진제를 에너지로 바꾸고, 우주 관
   const a = portOf(s, c)!, b = portOf(s, home)!, plain = voyageFuel(s, 1, a, b, 100).amount;
   expect(voyageFuel(s, 1, a, b, 100, 100).amount).toBeLessThan(plain);
   home.facilities.push(makeFacility(s, 'spaceControl', 6, {}));
-  expect(controlFactor(s, home.bodyId)).toBeCloseTo(0.9);
+  expect(controlFactor(s, home.bodyId) / factor(s, 'fuel')).toBeCloseTo(0.9);
 });
 test('아무 수송이나 섞어 보내고 취소해도 배, 드론, 화물이 새지 않는다', () => {
   let opened = 0;

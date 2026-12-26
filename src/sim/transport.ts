@@ -1,5 +1,6 @@
-import { RULES, entries, facilityDef, resource } from './data';
-import { noCrew, running } from './labor';
+import { RULES, defOf, entries, facilityDef, resource } from './data';
+import { mightOf, noCrew, running } from './labor';
+import { tierProblem } from './research';
 import { clampStock, storageCaps } from './economy';
 import { costAt, inSpace, launchEfficiency, orbitSite, portAt, portOf, siteOf, surfaceSite, wayOf, type Port, type Site, type Way } from './site';
 import { bodyOf, stageOf } from './explore';
@@ -15,7 +16,7 @@ export const emptyCargo = (): Cargo => ({ goods: {}, people: 0, drones: 0, andro
 export const goodsSlots = (a: Amounts) => entries(a).reduce((v, [, x]) => v + x, 0);
 export type Party = ExpeditionMission['party'];
 export const partySlots = (p: Party) => p.people * W.people + p.drones * W.drones + p.androids * W.androids;
-export const partyLabor = (p: Party) => p.people + p.drones + p.androids;
+export const partyLabor = (state: GameState, p: Party) => { const k = mightOf(state); return Math.floor(p.people + p.drones * k.drone + p.androids * k.android + 1e-9); };
 export const cargoSlots = (c: Cargo) => goodsSlots(c.goods) + partySlots(c) + (c.full + c.empty) / W.podsPerSlot;
 export const sumAmounts = (...list: Amounts[]) => { const out: Amounts = {}; for (const a of list) for (const [r, v] of entries(a)) out[r] = (out[r] ?? 0) + v; return out; };
 const less = (a: Amounts, b: Amounts): Amounts => Object.fromEntries(entries(a).map(([r, v]) => [r, Math.max(0, v - (b[r] ?? 0))]));
@@ -28,7 +29,7 @@ export const flying = (m: Haul) => sumCargo(...[...m.flights, ...m.runs].flatMap
 export const aboard = (m: TransportMission) => sumCargo(m.left, flying(m));
 
 /** 그 천체와 궤도를 오가는 셔틀 수 */
-export const fleet = (state: GameState, body = state.bodyId) => state.colonies.reduce((a, c) => a + (c.abandoned || c.bodyId !== body ? 0 : c.facilities.reduce((n, f) => n + (facilityDef(f.type).unique || running(f) ? facilityDef(f.type).shuttles ?? 0 : 0), 0)), 0);
+export const fleet = (state: GameState, body = state.bodyId) => state.colonies.reduce((a, c) => a + (c.abandoned || c.bodyId !== body ? 0 : c.facilities.reduce((n, f) => n + (defOf(f).unique || running(f) ? defOf(f).shuttles ?? 0 : 0), 0)), 0);
 const busy = (state: GameState, body: string) => state.missions.reduce((a, m) => a + (!isHaul(m) ? 0 : (m.via === 'shuttle' && m.body === body ? m.flights.length : 0)
   + m.runs.reduce((n, x) => n + (x.shuttles && (x.stage === 'lift' ? colonyOf(state, m.colonyId).bodyId : m.body) === body ? x.shuttles : 0), 0)), 0);
 export const freeShuttles = (state: GameState, body = state.bodyId) => Math.max(0, fleet(state, body) - busy(state, body));
@@ -81,7 +82,7 @@ export function chooseShips(state: GameState, r: Route, picked: number[], want: 
 // ───────────────────────── 건설 미션
 export interface ExpeditionDraft {
   from: number; to: number | null; /** 비우면 개척선이 머무는 천체의 지표 */ body?: string; where?: 'surface' | 'orbit';
-  items: { type: string; tile: number; repair?: boolean }[]; party: Party; ration: number; shuttles: number; partyBack: boolean; goodsBack: boolean;
+  items: { type: string; tier?: number; tile: number; repair?: boolean }[]; party: Party; ration: number; shuttles: number; partyBack: boolean; goodsBack: boolean;
   /** 고른 배. 비우면 자동 */ ships?: number[];
 }
 export interface ExpeditionPlan {
@@ -95,10 +96,10 @@ export function draftRoute(state: GameState, d: ExpeditionDraft): Route {
 function workDay(items: SiteItem[], ready: (i: number) => boolean, labor: number, baseFirst: boolean, dig?: (x: SiteItem, days: number) => boolean): number[] {
   const open = items.map((_, i) => i).filter((i) => !items[i].done && ready(i) && (!baseFirst || i === 0 || items[0].done));
   const give = new Map<number, number>(), finished: number[] = [];
-  for (const i of open) { const n = facilityDef(items[i].type).crew; if (labor >= n) { give.set(i, n); labor -= n; } }
-  for (const [i, n] of give) { const more = Math.min(labor, facilityDef(items[i].type).crew * (X.investMax - 1)); give.set(i, n + more); labor -= more; }
+  for (const i of open) { const n = defOf(items[i]).crew; if (labor >= n) { give.set(i, n); labor -= n; } }
+  for (const [i, n] of give) { const more = Math.min(labor, defOf(items[i]).crew * (X.investMax - 1)); give.set(i, n + more); labor -= more; }
   for (const [i, n] of give) {
-    const x = items[i], d = facilityDef(x.type), days = d.days * (x.repair ? X.repairTime : 1), speed = (n / d.crew) ** X.investPower;
+    const x = items[i], d = defOf(x), days = d.days * (x.repair ? X.repairTime : 1), speed = (n / d.crew) ** X.investPower;
     if (x.late) { x.late.left -= speed; if (x.late.left > 1e-9) continue; }
     else {
       x.progress = Math.min(1, x.progress + speed / days);
@@ -111,8 +112,8 @@ function workDay(items: SiteItem[], ready: (i: number) => boolean, labor: number
 /** 자재, 기간, 추진제를 미리 계산한다. 셔틀을 이 미션만 쓴다고 본다 */
 export function planExpedition(state: GameState, d: ExpeditionDraft): ExpeditionPlan {
   const r = draftRoute(state, d), target = r.to, fresh = !target || !!target.abandoned, site = placeSite(state, r.body, r.where, target);
-  const costs = d.items.map((x) => { const c = costAt(site, x.tile, facilityDef(x.type)); return x.repair ? Object.fromEntries(entries(c).map(([q, v]) => [q, Math.ceil(v * X.repairCost)])) as Amounts : sumAmounts(c, r.where === 'surface' ? reserveCost(state, null, x.tile, x.type, r.body) : {}); });
-  const labor = partyLabor(d.party), n = Math.max(1, d.shuttles), build = costs.reduce((a, c) => a + goodsSlots(c), 0), homeDays = r.via === 'shuttle' ? S.days : r.a && r.b ? voyageDays(state, 1, r.body, r.from.bodyId) + (r.a.shuttle ? S.days : 0) + (r.b.shuttle ? S.days : 0) : 0;
+  const costs = d.items.map((x) => { const c = costAt(state, site, x.tile, defOf(x)); return x.repair ? Object.fromEntries(entries(c).map(([q, v]) => [q, Math.ceil(v * X.repairCost)])) as Amounts : sumAmounts(c, r.where === 'surface' ? reserveCost(state, null, x.tile, x.type, r.body, x.tier) : {}); });
+  const labor = partyLabor(state, d.party), n = Math.max(1, d.shuttles), build = costs.reduce((a, c) => a + goodsSlots(c), 0), homeDays = r.via === 'shuttle' ? S.days : r.a && r.b ? voyageDays(state, 1, r.body, r.from.bodyId) + (r.a.shuttle ? S.days : 0) + (r.b.shuttle ? S.days : 0) : 0;
   const home = d.partyBack ? ration(d.party, homeDays, 0, 1, site.env) : {};
   let supplies: Amounts = {}, eat: Amounts = {}, arrive: number[] = [], done: number[] = [], days = S.days, first = S.days, last = S.days, slots = 0, back = 0, q!: Quote;
   for (let round = 0; round < 6; round++) {
@@ -128,7 +129,7 @@ export function planExpedition(state: GameState, d: ExpeditionDraft): Expedition
     arrive = costs.map((c) => landed(sum += goodsSlots(c)));
     const items: SiteItem[] = d.items.map((x, i) => ({ ...x, cost: costs[i], progress: 0, done: false }));
     done = items.map(() => Infinity);
-    if (labor >= Math.max(1, ...items.map((x) => facilityDef(x.type).crew))) {
+    if (labor >= Math.max(1, ...items.map((x) => defOf(x).crew))) {
       for (let day = first, end = first + 40000; items.some((x) => !x.done) && day < end; day++) for (const i of workDay(items, (i) => arrive[i] <= day, labor, fresh)) done[i] = day;
     }
     days = Math.max(first, ...done);
@@ -154,13 +155,13 @@ export function expeditionProblem(state: GameState, d: ExpeditionDraft): string 
   if (!target && d.items[0].type !== center) return `새 거점은 ${facilityDef(center).name}부터 지어야 함`;
   const site = placeSite(state, r.body, r.where, target), seen = new Set<number>();
   for (const x of d.items) {
-    const def = facilityDef(x.type), first = !target && x === d.items[0];
-    const why = x.repair ? null : seen.has(x.tile) || tileTaken(state, target, x.tile, r.body, r.where) ? '이미 쓰는 타일' : def.unique && !first ? '거점마다 하나만 지을 수 있음' : def.unique && orbit ? null : site.problem(x.tile, def);
+    const def = defOf(x), first = !target && x === d.items[0];
+    const why = x.repair ? null : seen.has(x.tile) || tileTaken(state, target, x.tile, r.body, r.where) ? '이미 쓰는 타일' : def.unique && !first ? '거점마다 하나만 지을 수 있음' : tierProblem(state, x.type, x.tier ?? 1, target) ?? (def.unique && orbit ? null : site.problem(x.tile, def));
     if (why) return `${def.name}: ${why}`;
     seen.add(x.tile);
   }
-  const need = Math.max(...d.items.map((x) => facilityDef(x.type).crew));
-  if (partyLabor(d.party) < need) return `공사 인원이 ${need}단위 이상 있어야 함`;
+  const need = Math.max(...d.items.map((x) => defOf(x).crew));
+  if (partyLabor(state, d.party) < need) return `공사 인원이 ${need}단위 이상 있어야 함`;
   if (d.party.people && !orbit && b.gravity > 1.5) return '사람이 살 수 없는 중력(1.5 G 초과)';
   return null;
 }
@@ -297,6 +298,8 @@ function nextRound(state: GameState, m: TransportMission) {
   startHaul(state, m);
 }
 
+/** 개조를 마친 배가 하던 반복 수송으로 돌아간다 */
+export function rejoin(state: GameState, m: TransportMission, ship: Ship) { takeShip(m, ship); m.hold = false; m.missing = []; moveShips(state, m); nextRound(state, m); }
 /** 다음 회차 보류를 켜고 끈다. 켜면 돌아온 배가 풀려난다 */
 export function holdRounds(state: GameState, m: TransportMission) { m.hold = !m.hold; m.told = false; m.missing = m.hold ? ['다음 회차 보류'] : []; if (m.via === 'ship') moveShips(state, m); if (!m.hold) nextRound(state, m); }
 /** 반복 미션에서 배를 뺀다. 가는 중이면 다음에 정박할 때 빠진다 (4.6) */
@@ -331,7 +334,7 @@ export function haulMissing(state: GameState, m: Haul, own?: Ship[]): string[] {
     if (v + keep > caps[k] + EPS) out.push(`${resource[k].name} 저장 상한 부족`);
     else if (v + keep - c.stock[k] > EPS) out.push(`${resource[k].name} ${Math.ceil(v + keep - c.stock[k]).toLocaleString()}`);
   }
-  const spare = m.kind === 'transport' ? { human: c.people, drone: c.drones.active + c.drones.stored, android: c.androids.active + c.androids.stored } : spareLabor(state, c);
+  const spare = m.kind === 'transport' ? { human: c.people, drone: c.drones.active + c.drones.stored, android: c.androids.active + c.androids.stored } : bodiesFree(state, c);
   for (const [have, want, name] of [[spare.human, who.people, '사람'], [spare.drone, who.drones, '드론'], [spare.android, who.androids, '안드로이드']] as const) if (want > have) out.push(`${m.kind === 'transport' ? '' : '남는 '}${name} ${want - have}단위`);
   if (m.kind === 'transport' && (m.left.full || m.left.empty)) {
     const pods = c.facilities.reduce((a, f) => ({ full: a.full + (f.pods?.full ?? 0), empty: a.empty + (f.pods?.empty ?? 0) }), { full: 0, empty: 0 });
@@ -347,6 +350,8 @@ export function haulMissing(state: GameState, m: Haul, own?: Ship[]): string[] {
   }
   return out;
 }
+/** 시설과 공사에 매이지 않은 사람과 기계 (단위) */
+const bodiesFree = (state: GameState, c: Colony) => { const s = spareLabor(state, c), k = mightOf(state); return { human: s.human, drone: Math.floor(s.drone / k.drone + 1e-9), android: Math.floor(s.android / k.android + 1e-9) }; };
 function takeMachines(m: { active: number; stored: number }, n: number) { const s = Math.min(n, m.stored); m.stored -= s; m.active -= n - s; }
 function takeShip(m: Haul, ship: Ship) { ship.mission = m.id; if (!m.ships.includes(ship.id)) m.ships.push(ship.id); }
 function freeShip(state: GameState, m: Haul, id: number) { const x = shipOf(state, id); x.mission = null; delete x.stuck; delete x.leaving; m.ships = m.ships.filter((k) => k !== id); m.runs = m.runs.filter((q) => q.ship !== id); }
@@ -498,7 +503,7 @@ export function deliver(state: GameState, to: Colony, cargo: Cargo, why = '저�
   to.people += cargo.people; to.drones.stored += cargo.drones; to.androids.stored += cargo.androids;
   let { full, empty } = cargo;
   for (const f of to.facilities.filter((x) => x.pods)) {
-    let room = facilityDef(f.type).podRoom! - f.pods!.full - f.pods!.empty;
+    let room = defOf(f).podRoom! - f.pods!.full - f.pods!.empty;
     const a = Math.min(room, full); f.pods!.full += a; full -= a; room -= a;
     const b = Math.min(room, empty); f.pods!.empty += b; empty -= b;
   }
@@ -582,9 +587,9 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
     }
   }
   // 물자가 떨어지면 절반만 일한다
-  const finished = workDay(m.items, (i) => ready[i], partyLabor(m.party) * (hungry ? 0.5 : 1), m.fresh, (x, days) => {
+  const finished = workDay(m.items, (i) => ready[i], partyLabor(state, m.party) * (hungry ? 0.5 : 1), m.fresh, (x, days) => {
     if (x.repair || !ground) return false;
-    const late = breakGround(state, m.body, x.tile, x.type, days, m.to ?? m.colonyId), need = costAt(surfaceSite(surfaceOf(state, m.body)), x.tile, facilityDef(x.type)), left: Amounts = {};
+    const late = breakGround(state, m.body, x.tile, x.type, days, m.to ?? m.colonyId), need = costAt(state, surfaceSite(surfaceOf(state, m.body)), x.tile, defOf(x)), left: Amounts = {};
     for (const [r, v] of entries(x.cost)) if (v > (need[r] ?? 0)) left[r] = v - (need[r] ?? 0);
     x.used = need;
     m.spare = sumAmounts(m.spare, left);
@@ -592,7 +597,7 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
     return !!late;
   });
   for (const i of finished) {
-    const x = m.items[i], d = facilityDef(x.type);
+    const x = m.items[i], d = defOf(x);
     if (x.repair) {
       const c = colonyOf(state, m.to!); c.abandoned = null;
       for (const f of c.facilities) if (d.unique && f.type === x.type) f.broken = false;
@@ -602,7 +607,7 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
       addLog(state, 'good', `${c.name}이 세워짐`, c.id, x.tile);
     } else {
       const c = colonyOf(state, m.to!);
-      c.facilities.push({ id: state.nextId++, type: x.type, tile: x.tile, idle: false, demolishing: false, paid: x.used ?? x.cost, ...(d.podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
+      c.facilities.push({ id: state.nextId++, type: x.type, tier: x.tier, tile: x.tile, idle: false, demolishing: false, paid: x.used ?? x.cost, ...(d.podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
       addLog(state, 'good', `${inSpace(c) ? d.space ?? d.name : d.name} 완공`, m.to!, x.tile);
     }
   }

@@ -7,6 +7,9 @@ import { abandonProblem, colonyOf, isLocal, missionDays } from '../sim/missions'
 import { abandonColony } from '../sim/state';
 import { fleet, freeShuttles, isHaul } from '../sim/transport';
 import { bodyOf } from '../sim/explore';
+import { FIELDS, FIELD_NAME } from '../sim/effects';
+import { incomeOf } from '../sim/research';
+import { IncomeTrace, labsNow, progressOf } from './Research';
 import { Picture, openShips, shipStatus } from './Ships';
 import type { Colony, Mission, ResourceId } from '../sim/types';
 import { act, colonyIcon, dialog, hereColony, openSurvey, reportOf, rev, state, tab, visitColony } from '../app/store';
@@ -35,7 +38,7 @@ function lacks(c: Colony) {
   if (comfort > 0.05) out.push({ icon: '🎭', name: '편의', value: comfort, note: '비율 1.00까지 모자라는 양' });
   const falling = RESOURCES.filter((x) => !LIFE.includes(x.id) && short(x.id) > 0.05);
   if (falling.length) out.push({ icon: '📦', name: '자원', value: falling.length, note: `줄고 있는 자원: ${falling.map((x) => `${x.name} −${num(short(x.id))}`).join(', ')}` });
-  const room = laborRoom(c, state().missions).balance;
+  const room = laborRoom(state(), c).balance;
   if (room < -0.05) out.push({ icon: '👷', name: '관리력', value: -room, note: '모자라는 관리력' });
   return out;
 }
@@ -43,7 +46,7 @@ function lacks(c: Colony) {
 const worksAt = (c: Colony) => state().missions.filter((m) => (m.kind === 'expedition' ? (m.to ?? m.colonyId) === c.id : (isLocal(m) || m.kind === 'thaw') && m.colonyId === c.id));
 function WorkLine({ m }: { m: Mission }) {
   const own = isLocal(m) || m.kind === 'thaw';
-  const late = (m.kind === 'build' || m.kind === 'move') && m.late, left = Math.ceil(late ? late.left : missionDays(m) * (1 - m.progress));
+  const late = (m.kind === 'build' || m.kind === 'move') && m.late, left = Math.ceil(late ? late.left : missionDays(state(), m) * (1 - m.progress));
   return <button class="work" onClick={() => { if (m.kind === 'thaw') { visitColony(colonyOf(state(), m.colonyId)); tab.value = 'people'; } else showMission(m); }}><span>{m.kind === 'thaw' ? `해동 ${num(m.people)}명` : missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : late ? <span class="warn">지반 +{left}일</span> : own ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
 }
 function askAbandon(c: Colony) {
@@ -75,14 +78,19 @@ function Shuttles() {
     {list.map(({ m, f }, i) => { const out = f.left > D, from = placeName(g, m.colonyId), to = m.colonyId === m.to && m.kind === 'transport' ? '귀환 화물' : placeName(g, m.to), days = out ? f.left - D : f.left;
       return <button class="work" key={i} onClick={() => { tab.value = 'missions'; }}><Calc title={missionName(g, m)} rows={[['상태', out ? `${toward(to)} 가는 중` : `${toward(from)} 돌아오는 중`], ['남은 날', `${days}일`], ['실은 양', out ? `${num(f.slots)} / ${RULES.shuttle.capacity}칸` : '빈 셔틀']]} note={out && f.cargo ? cargoText(f.cargo) : undefined}>{out ? `→ ${to}` : `← ${from}`}</Calc><small>{days}일</small><Bar value={1 - days / D} kind={out ? 'good' : ''} /></button>; })}</Group>;
 }
+function Studies() {
+  const g = state(), income = incomeOf(g, labsNow(g)), none = FIELDS.filter((f) => !g.research.queue[f].length).length, open = () => { tab.value = 'research'; };
+  return <Group id="research" title="연구" count={none ? <span class="warn">대상 없음 {none}</span> : `+${num(FIELDS.reduce((a, f) => a + income.total[f], 0))}/월`} tool={<button class="all" onClick={open}>연구 (R)</button>}>
+    {FIELDS.map((f) => { const p = progressOf(g, f, income); return <button class="work" key={f} onClick={open}><Tip class="calc" body={() => <IncomeTrace g={g} f={f} income={income} />}>{FIELD_NAME[f]} {p ? <small>{p.name}</small> : <small class="warn">연구 대상 없음</small>}</Tip><small>{p ? isFinite(p.months) ? p.months < 24 ? `${Math.max(1, Math.ceil(p.months))}개월` : `${(p.months / 12).toFixed(1)}년` : '멈춤' : ''}</small>{p && <Bar value={p.share} kind="good" />}</button>; })}</Group>;
+}
 function Surveys() {
   const g = state(), list = g.missions.filter((m) => m.kind === 'survey');
   return <Group id="surveys" title="탐사" count={list.length} tool={<button class="all" onClick={() => openSurvey()}>새 탐사</button>}>
-    {list.map((m) => { const left = Math.ceil(missionDays(m) * (1 - m.progress)); return <button class="work" key={m.id} onClick={() => showMission(m)}><Calc title={missionName(g, m)} rows={m.status === 'waiting' ? [['상태', '대기'], ['모자람', m.missing.join(', ') || '차례를 기다림']] : m.legs.map(([n, d], i) => [n, i < m.at ? '마침' : i === m.at ? `${d - m.days}일 남음` : `${d}일`])}>{missionName(g, m)}</Calc><small>{m.status === 'waiting' ? '대기' : `${num(left)}일`}</small><Bar value={m.progress} kind={m.status === 'waiting' ? '' : 'good'} /></button>; })}
+    {list.map((m) => { const left = Math.ceil(missionDays(state(), m) * (1 - m.progress)); return <button class="work" key={m.id} onClick={() => showMission(m)}><Calc title={missionName(g, m)} rows={m.status === 'waiting' ? [['상태', '대기'], ['모자람', m.missing.join(', ') || '차례를 기다림']] : m.legs.map(([n, d], i) => [n, i < m.at ? '마침' : i === m.at ? `${d - m.days}일 남음` : `${d}일`])}>{missionName(g, m)}</Calc><small>{m.status === 'waiting' ? '대기' : `${num(left)}일`}</small><Bar value={m.progress} kind={m.status === 'waiting' ? '' : 'good'} /></button>; })}
     {!list.length && <div class="flight"><small>진행 중인 탐사 없음</small></div>}</Group>;
 }
 export function Outline() {
   rev.value;
   if (!outlineOpen.value) return <button class="outline-open" title="진행 요약 펴기" aria-label="진행 요약 펴기" onClick={() => { outlineOpen.value = true; }}>«</button>;
-  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies /><Ships /><Shuttles />{!state().arriving && <Surveys />}</aside>;
+  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies />{!state().arriving && <Studies />}<Ships /><Shuttles />{!state().arriving && <Surveys />}</aside>;
 }

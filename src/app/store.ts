@@ -14,7 +14,7 @@ import { hasLife } from '../world';
 import { loadAuto, saveAuto } from './save';
 
 export type Screen = 'title' | 'setup' | 'game';
-export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions' | 'ships';
+export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions' | 'ships' | 'research';
 export const screen = signal<Screen>('title');
 export const tab = signal<Tab>('map');
 /** 게임 상태는 그 자리에서 바뀌고, rev가 오르면 화면을 다시 그린다 */

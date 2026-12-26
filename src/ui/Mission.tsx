@@ -1,6 +1,6 @@
 import { featureName, tileName } from '../world';
 import { RULES, entries, facilityDef, resource } from '../sim/data';
-import { buildDays, cancelMission, cancelRefund, canCancel, colonyOf, dismantleRefund, isLocal, missionCost, missionCrew, missionDays, moveToTop, pauseMission, reserveOf, setInvest } from '../sim/missions';
+import { cancelMission, cancelRefund, canCancel, colonyOf, dismantleRefund, isLocal, missionCost, missionCrew, missionDays, moveToTop, pauseMission, reserveOf, setInvest } from '../sim/missions';
 import { cancelExpeditionRefund, cargoSlots, emptyCargo, holdRounds, isSimple } from '../sim/transport';
 import { inSpace, nameIn } from '../sim/site';
 import { shipOf } from '../sim/ships';
@@ -27,7 +27,9 @@ export function missionName(g: GameState, m: Mission): string {
   if (m.kind === 'frame') return `골조 ${m.cells}칸 넓히기`;
   if (m.kind === 'shipbuild') return `${RULES.cargoShip.tiers[m.tier - 1].name} 건조`;
   if (m.kind === 'scrap') return `${shipOf(g, m.ship).name} 해체`;
-  return `${nameIn(c, m.type)} ${{ build: '건설', demolish: '철거', move: '옮겨 짓기', repair: '복구' }[m.kind]}`;
+  if (m.kind === 'refit') return `${shipOf(g, m.ship).name} 개조 (${RULES.cargoShip.tiers[m.tier - 1].name})`;
+  if (m.kind === 'upgrade') return `${nameIn(c, m.type)} T${m.tier}로 올리기`;
+  return `${nameIn(c, m)} ${{ build: '건설', demolish: '철거', move: '옮겨 짓기', repair: '복구' }[m.kind]}`;
 }
 export const tileText = (g: GameState, c: Colony | null, tile: number) => (!c || inSpace(c) ? cellText(g, c, tile) : (() => { const s = surfaceOf(g, c.bodyId); return `${tileName(s, tile)}${s.feature[tile] ? ` · ${featureName(s, tile)}` : ''}`; })());
 const status = (m: Mission) => ('late' in m && m.late ? `지반 +${Math.ceil(m.late.left)}일` : m.status === 'paused' ? '중지' : m.status === 'waiting' ? '대기' : `${Math.floor(m.progress * 100)}%`);
@@ -71,7 +73,7 @@ export function InvestButtons({ days, value, onPick }: { days: (n: number) => nu
   return <div class="choices">{[1, 2, 3].map((n) => <button key={n} class={value === n ? 'on' : ''} onClick={() => onPick(n)}>{n}배 {Math.round(days(n))}일</button>)}</div>;
 }
 export function MissionInfo({ m }: { m: Mission }) {
-  const g = state(), local = isLocal(m), days = missionDays(m);
+  const g = state(), local = isLocal(m), days = missionDays(state(), m);
   const late = m.kind === 'build' || m.kind === 'move' ? m.late : undefined, left = late ? Math.ceil(late.left) : Math.ceil(days * (1 - m.progress));
   const stage = m.status === 'paused' ? '일시 중지' : m.status === 'waiting' ? '대기' : late ? `지반 공사, ${left}일 남음` : m.kind === 'survey' ? <Calc title="남은 기간" rows={m.legs.map(([n, d], i) => [n, i < m.at ? '마침' : i === m.at ? `${d - m.days}일 남음` : `${d}일`])} total={`${left}일`}>{m.legs[m.at]?.[0]}, {left}일 남음</Calc> : local || m.kind === 'thaw' ? <Calc title="남은 기간" rows={[...(local ? [[`관리력 ${missionCrew(m) / m.invest}일 때 기간`, `${num(days * m.invest ** RULES.construction.investPower)}일`], [`투입 ${m.invest}배`, `÷ ${(m.invest ** RULES.construction.investPower).toFixed(2)}`]] as [string, string][] : [['기간', `${num(days)}일`] as [string, string]]), ['진행한 만큼', `${Math.floor(m.progress * 100)}%`]]} total={`${left}일`}>진행 중, {left}일 남음</Calc>
     : m.kind === 'expedition' && m.items.some((x) => x.progress > 0) ? '공사 중' : '나르는 중';
@@ -118,4 +120,3 @@ function shortGoods(c: Colony, m: Mission): Amounts {
   for (const [r, v] of entries(missionCost(state(), m))) { const lack = Math.ceil(v + reserveOf(state(), c, r) - c.stock[r]); if (lack > 0 && r !== 'energy') out[r] = lack; }
   return out;
 }
-export const buildTime = (type: string) => (n: number) => buildDays(type, n);

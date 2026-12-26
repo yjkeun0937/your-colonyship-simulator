@@ -13,8 +13,9 @@ import { DesignWindow } from './Design';
 import { MapTab } from './MapTab';
 import { Outline } from './Outline';
 import { SystemView, lookAt, spinning } from './SystemView';
+import { ResearchTab } from './Research';
 import { Setup } from './Setup';
-import { NewShip, ShipsTab, newShip, shipCount, shipsTab } from './Ships';
+import { NewShip, Refit, ShipsTab, newShip, refit, shipCount, shipsTab } from './Ships';
 import { Dialog, Menu, menuOpen, openMenu, pickImport } from './Menu';
 import { FacilitiesTab, MissionsTab, PeopleTab, ResourcesTab } from './Tabs';
 import { LogPanel, Toasts } from './Toasts';
@@ -25,16 +26,16 @@ const saved = signal<GameState | null>(null), saveNote = signal('');
 const lookSaved = () => loadGame().then((s) => { saved.value = s; }).catch((e: Error) => { saveNote.value = e.message; });
 function Title() {
   useEffect(() => { void lookSaved(); }, []);
-  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 4단계 시험판: 우주선과 여러 거점</p>
+  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 5단계 시험판: 연구와 티어</p>
     <div class="stack">
       {saved.value && <button class="main" onClick={() => setGame(saved.value!)}>이어서 하기 <small>{colonyLine(saved.value)}</small></button>}
       <button class={saved.value ? '' : 'main'} onClick={() => { screen.value = 'setup'; }}>새로 하기</button>
       <button onClick={() => void pickImport()}>파일에서 가져오기</button>
     </div>{saveNote.value && <p class="warn">{saveNote.value}</p>}
-    <p class="muted">개척선이 항성계에 도착한 때부터 시작합니다. 연구와 정책, 이벤트는 다음 단계에서 들어갑니다.</p></main>;
+    <p class="muted">개척선이 항성계에 도착한 때부터 시작합니다. 정책과 이벤트는 다음 단계에서 들어갑니다.</p></main>;
 }
 const colonyLine = (s: GameState) => `${s.startYear + Math.floor(s.day / 360)}년 · ${s.shipName}`;
-const TABS: [Tab, string][] = [['map', '지도'], ['facilities', '시설 관리'], ['people', '인구·관리력'], ['resources', '자원'], ['missions', '미션 (M)'], ['ships', '우주선 (V)']];
+const TABS: [Tab, string][] = [['map', '지도'], ['facilities', '시설 관리'], ['people', '인구·관리력'], ['resources', '자원'], ['research', '연구 (R)'], ['missions', '미션 (M)'], ['ships', '우주선 (V)']];
 /** 부족 예보 (6.6): 고를 때까지 남는다 */
 function AlertBar() {
   const g = state();
@@ -50,7 +51,7 @@ function AlertBar() {
 }
 function Game() {
   rev.value;
-  const g = state(), at = place.value, seen = hereColony(), body = bodyOf(g, at === 'system' ? g.bodyId : seen?.bodyId ?? mapBody.value), home = bodyOf(g, g.bodyId), r = report(), none = !liveHere(), wide = (k: Tab) => k === 'map' || k === 'missions' || k === 'ships';
+  const g = state(), at = place.value, seen = hereColony(), body = bodyOf(g, at === 'system' ? g.bodyId : seen?.bodyId ?? mapBody.value), home = bodyOf(g, g.bodyId), r = report(), none = !liveHere(), wide = (k: Tab) => k === 'map' || k === 'missions' || k === 'ships' || k === 'research';
   const closed = canMap(home.id) ? '' : home.cols ? '궤도 탐사를 마치면 지도가 나옴' : '표면이 없는 천체';
   if (g.arriving) return <div class="game"><header class="arrive-bar"><b>{g.startYear}년</b><span class="muted">{getWorld(g.world).system.star.name} 항성계 · 도착 · 멈춤</span><button onClick={openMenu}>☰ 메뉴</button></header><div class="main-row"><SystemView /></div></div>;
   const lack = Object.entries(r.shortage).map(([id, v]) => `${resource[id as keyof typeof resource].name} ${pct(v!)}`);
@@ -60,17 +61,17 @@ function Game() {
     {TABS.map(([k, n]) => <button key={k} class={tab.value === k ? 'on' : ''} disabled={none && !wide(k)} title={none && !wide(k) ? (at === 'system' ? '거점을 고르면 볼 수 있음' : '아직 여기에 거점이 없음') : ''} onClick={() => { tab.value = k; }}>{n}{k === 'missions' && g.missions.length ? ` ${g.missions.length - waiting}/${waiting}` : ''}{k === 'ships' && g.ships.length ? ` ${shipCount()}` : ''}</button>)}
     <Tip body={() => <div>셔틀 한 대가 200칸을 싣고 편도 5일로 오갑니다.</div>}><span class="muted">셔틀 {freeShuttles(g, body.id)}/{fleet(g, body.id)}</span></Tip>
     {lack.length > 0 && <span class="lack">부족: {lack.join(', ')}</span>}{g.over && <span class="lack">살아 있는 사람이 없어 게임이 끝났습니다.</span>}</nav><AlertBar />
-    <div class="main-row">{tab.value === 'missions' ? <MissionsTab /> : tab.value === 'ships' ? <ShipsTab /> : tab.value === 'map' || none ? <MapTab /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}<Outline /></div>
-    <LogPanel /><DesignWindow /><NewShip /></div>;
+    <div class="main-row">{tab.value === 'research' ? <ResearchTab /> : tab.value === 'missions' ? <MissionsTab /> : tab.value === 'ships' ? <ShipsTab /> : tab.value === 'map' || none ? <MapTab /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}<Outline /></div>
+    <LogPanel /><DesignWindow /><NewShip /><Refit /></div>;
 }
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
   if (e.key === 'Escape') {
-    if (dialog.value) dialog.value = null; else if (newShip.value) newShip.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
+    if (dialog.value) dialog.value = null; else if (newShip.value) newShip.value = null; else if (refit.value) refit.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
     else if (pickedFacility.value || moving.value !== null) clearPick(); else if (tab.value !== 'map') tab.value = 'map'; else if (place.value === 'system') pickedBody.value = null; else pickedTile.value = null;
     return;
   }
-  if (el.matches('input:not([type=range]):not([type=checkbox]), select') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || menuOpen.value || design.value || newShip.value) return;
+  if (el.matches('input:not([type=range]):not([type=checkbox]), select') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || menuOpen.value || design.value || newShip.value || refit.value) return;
   if (e.code === 'KeyF') { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { notice.value = { id: Date.now(), text: '여기서는 전체 화면을 쓸 수 없음' }; }); return; }
   if (screen.value !== 'game') return;
   if (e.code === 'Space' && !state().arriving) { e.preventDefault(); if (el instanceof HTMLButtonElement) el.blur(); setPlaying(!playing.value); }
@@ -78,6 +79,7 @@ function onKey(e: KeyboardEvent) {
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'KeyO') spinning.value = !spinning.value;
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'Digit0') lookAt(null);
   else if (state().arriving) return;
+  else if (e.code === 'KeyR') tab.value = tab.value === 'research' ? 'map' : 'research';
   else if (e.code === 'KeyV') tab.value = tab.value === 'ships' ? 'map' : 'ships';
   else if (tab.value === 'ships' && e.code === 'KeyZ') shipsTab.value = 'ships';
   else if (tab.value === 'ships' && e.code === 'KeyX') shipsTab.value = 'shuttles';

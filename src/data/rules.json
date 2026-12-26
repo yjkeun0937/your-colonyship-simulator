@@ -417,18 +417,16 @@
     "crew": 3
    }
   ],
-  "maxTier": 1,
   "scrapRefund": 0.5,
   "scrapTime": 0.25,
-  "minLoad": 0.5
+  "minLoad": 0.5,
+  "refitDays": 30
  },
  "space": {
   "lowGravity": 0.2,
   "levelSpeed": 0.3,
-  "controlSave": 0.1,
   "station": {
    "cooling": 0.1,
-   "rings": 3,
    "frame": {
     "alloy": 15,
     "composite": 5
@@ -457,6 +455,158 @@
     24,
     120
    ]
+  }
+ },
+ "tiers": {
+  "output": [
+   1,
+   1.5,
+   2
+  ],
+  "input": [
+   1,
+   1.35,
+   1.7
+  ],
+  "living": [
+   1,
+   1.5,
+   2
+  ],
+  "base": [
+   1,
+   2,
+   4
+  ],
+  "storage": [
+   1,
+   2,
+   4
+  ],
+  "research": [
+   1,
+   2,
+   3
+  ],
+  "cost": [
+   1,
+   1.6,
+   2.4
+  ],
+  "baseCost": [
+   1,
+   3,
+   8
+  ],
+  "days": [
+   1,
+   1.5,
+   2
+  ],
+  "minDays": 30,
+  "extra": {
+   "저테크": [
+    {},
+    {
+     "precision": 50
+    },
+    {
+     "alloy": 100,
+     "composite": 50,
+     "precision": 100
+    }
+   ],
+   "중간테크": [
+    {},
+    {
+     "alloy": 50,
+     "precision": 100
+    },
+    {
+     "alloy": 200,
+     "composite": 100,
+     "precision": 200
+    }
+   ],
+   "고테크": [
+    {},
+    {
+     "alloy": 200,
+     "composite": 100,
+     "precision": 200
+    },
+    {
+     "alloy": 400,
+     "composite": 200,
+     "precision": 400
+    }
+   ]
+  },
+  "launches": [
+   1,
+   2,
+   4
+  ],
+  "launchEnergy": [
+   1,
+   0.85,
+   0.7
+  ],
+  "control": [
+   0.1,
+   0.13,
+   0.16
+  ],
+  "shuttles": [
+   1,
+   2,
+   3
+  ],
+  "yardSpeed": [
+   1,
+   1.25,
+   1.5
+  ],
+  "basePeople": [
+   0,
+   25,
+   50
+  ]
+ },
+ "research": {
+  "ladder": {
+   "base": 1000,
+   "step": 1.08,
+   "slots": 42
+  },
+  "open": 4,
+  "ratios": [
+   1,
+   0.9,
+   0.6,
+   0.3
+  ],
+  "queue": 3,
+  "repeat": {
+   "first": 2,
+   "step": 1.259921,
+   "cap": 0.5
+  },
+  "facility": {
+   "저테크": 0.6,
+   "중간테크": 1,
+   "고테크": 1.5,
+   "auto": 0.2,
+   "power": 0.7
+  },
+  "database": {
+   "gone": 1.5,
+   "broken": 1.25
+  },
+  "explore": {
+   "orbit": 100,
+   "ground": 60,
+   "found": 150
   }
  }
 }

@@ -5,9 +5,10 @@ import { arriveExplored, baseWidth, bodyOf, reveal, scanDays, stageOf } from './
 import { homeBody, surfaceOf } from './world';
 import { distances, hash32, layer } from '../world';
 import { noCrew } from './labor';
-import type { Amounts, Colony, Facility, GameState, LogKind, WorldOptions } from './types';
+import { newResearch, openTier } from './research';
+import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, WorldOptions } from './types';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false) {
   state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
@@ -61,9 +62,10 @@ export function distanceOf(options: WorldOptions): number {
 }
 export const arrivalYear = (options: WorldOptions, departure: string) => Number(departure) + Math.floor(distanceOf(options) / START.years[departure].speed);
 /** 개척선이 항성계에 도착한 직후 (3.2, 8.6). 짐은 연도별 추천 적재로 정해져 있다. arriving이면 머무를 궤도를 고를 때까지 기다린다 (13.22) */
-export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false): GameState {
+export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false, rules: Partial<GameOptions> = {}): GameState {
   const body = homeBody(options), year = START.years[departure];
   const state: GameState = {
+    options: { fatal: true, shuffle: false, ...rules }, research: newResearch(departure), modifiers: [], rev: 0,
     version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {},
     deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
   };
@@ -73,6 +75,7 @@ export function newGame(options: WorldOptions, departure = '2070', shipName = '�
     if (!cell.first) return;
     const f = makeFacility(state, cell.first, tile, facilityDef(cell.first).cost), def = facilityDef(cell.first);
     if (f.pods) f.pods.full = def.podRoom!;
+    if (!def.unique && openTier(state, f.type, true) > 1) f.tier = openTier(state, f.type, true);
     f.idle = !def.unique && !def.fixed && !def.pool && !f.pods; // 설치해 온 시설은 쉬는 상태로 도착한다
     ship.facilities.push(f);
   });

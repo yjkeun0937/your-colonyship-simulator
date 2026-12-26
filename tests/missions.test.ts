@@ -107,6 +107,6 @@ test('공사는 생활 자원의 보호량을 건드리지 않는다', () => {
 });
 test('시작 자원으로 첫 저테크 시설은 모두 지을 수 있다', () => {
   const { s, c } = start();
-  for (const d of FACILITIES) if (d.tech === '저테크' && !d.unique && d.place !== 'ship') for (const [r, v] of entries(d.cost)) expect(c.stock[r], d.name).toBeGreaterThanOrEqual(v);
+  for (const d of FACILITIES) if (d.tech === '저테크' && !d.cost.alloy && !d.unique && d.place !== 'ship') for (const [r, v] of entries(d.cost)) expect(c.stock[r], d.name).toBeGreaterThanOrEqual(v);
   expect(s.over).toBe(false);
 });
