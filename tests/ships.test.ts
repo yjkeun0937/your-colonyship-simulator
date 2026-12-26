@@ -1,3 +1,4 @@
+import { factor } from '../src/sim/effects';
 import { expect, test } from 'vitest';
 import { entries, facilityDef } from '../src/sim/data';
 import { bodiesOf, bodyOf, finishOrbit } from '../src/sim/explore';
@@ -11,7 +12,8 @@ import type { Colony, GameState, Order, ResourceId } from '../src/sim/types';
 import { surveyAll } from './ground';
 
 const keiron = { preset: 'keiron', seed: 7 } as never;
-const run = (s: GameState, days: number, stop?: () => boolean) => { let i = 0; for (; i < days && !stop?.(); i++) { advanceDay(s); sane(s); } return i; };
+/** 시험에서는 깨어 있는 사람이 없어도 결말(1.2)로 끝나지 않게 한다 */
+const run = (s: GameState, days: number, stop?: () => boolean) => { let i = 0; for (; i < days && !stop?.(); i++) { delete s.record.alone; advanceDay(s); sane(s); } return i; };
 /** 매일 지켜야 하는 것: 배가 두 미션에 묶이지 않고, 비축이 음수가 되지 않는다 */
 function sane(s: GameState) {
   for (const x of s.ships) {
@@ -201,7 +203,7 @@ test('질량 발사대는 발사 추진제를 에너지로 바꾸고, 우주 관
   const a = portOf(s, c)!, b = portOf(s, home)!, plain = voyageFuel(s, 1, a, b, 100).amount;
   expect(voyageFuel(s, 1, a, b, 100, 100).amount).toBeLessThan(plain);
   home.facilities.push(makeFacility(s, 'spaceControl', 6, {}));
-  expect(controlFactor(s, home.bodyId)).toBeCloseTo(0.9);
+  expect(controlFactor(s, home.bodyId) / factor(s, 'fuel')).toBeCloseTo(0.9);
 });
 test('아무 수송이나 섞어 보내고 취소해도 배, 드론, 화물이 새지 않는다', () => {
   let opened = 0;

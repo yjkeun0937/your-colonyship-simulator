@@ -1,10 +1,13 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { METRICS, calc, featureName, tileName, FEATURES, type Surface, type TraceRow } from '../world';
-import { FACILITIES, RULES, entries, facilityDef, resource } from '../sim/data';
-import { frameProblem, orderFrame, buildDays, buildMissing, demolishRefund, dismantleRefund, facilityBusy, orderBuild, orderDemolish, orderDismantle, orderMove, orderRepair, reserveCost, reserveOf, scrapPods, setIdle, spareLabor, tileProblem, tileTaken } from '../sim/missions';
+import { FACILITIES, RULES, defOf, entries, facilityDef, resource, techFor, topTier } from '../sim/data';
+import { mendPlan, orderMend, frameProblem, orderFrame, buildDays, buildMissing, demolishRefund, dismantleRefund, facilityBusy, orderBuild, orderDemolish, orderDismantle, orderMove, orderRepair, orderUpgrade, keepsRunning, upgradeCost, upgradeDays, reserveCost, reserveOf, scrapPods, setIdle, spareLabor, tileProblem, tileTaken } from '../sim/missions';
+import { QUAKES, guardAt } from '../sim/events';
+import { FIELD_NAME, factorRows, fieldOf } from '../sim/effects';
+import { has, openTier, tierProblem } from '../sim/research';
 import { recommendSite } from '../sim/state';
-import { costAt, framePlan, inSpace, isShip, nameIn, ringOf, shipCells, shipSteps, siteOf, surfaceSite, type Site } from '../sim/site';
+import { defAt, costAt, costFactor, framePlan, inSpace, isShip, nameIn, edgeAt, spinAt, shipCells, shipSteps, siteOf, surfaceSite, type Site } from '../sim/site';
 import { surfaceOf } from '../sim/world';
 import { anomaliesOf, bodyOf, howFor, isSurveyed, rangeOf, surveyedTiles } from '../sim/explore';
 import { placeSite, sumAmounts, surfaceColony } from '../sim/transport';
@@ -18,7 +21,9 @@ import type { Amounts, Colony, Facility, FacilityDef } from '../sim/types';
 import { act, clearPick, colony, colonyById, dialog, draft, heatmap, hereColony, invest, liveHere, mapBody, moving, nearest, newDraft, openDesign, openSurvey, openTransport, pickedFacility, pickedTile, place as where, report, reportOf, rev, shipColony, showAll, showBody, spaceId, state } from '../app/store';
 import { Costs, Row, Tip, Trace, hideTip, showTip } from './bits';
 import { CATEGORY, Legend, MapView } from './MapView';
-import { InvestButtons, MissionInfo, buildTime, missionAt, worksOf } from './Mission';
+import { SwarmPad, openLate } from './Mega';
+import { linkRoom, linkUsed } from '../sim/beam';
+import { InvestButtons, MissionInfo, missionAt, worksOf } from './Mission';
 import { CELL, ShipView, spaceCells } from './ShipView';
 import { GRADE, amounts, costTone, crewText, gainTone, num, pct, signed, signedInt, times } from './format';
 
@@ -30,35 +35,42 @@ const remote = signal(false);
 /** 묶음을 시작할 때 자재를 낼 거점. 비우면 가장 가까운 거점 */
 const supplier = signal<number | null>(null);
 
-export function facilityTip(d: FacilityDef, c: Colony | null = null) {
+export function facilityTip(def: FacilityDef, c: Colony | null = null, tier = 1) {
+  const d = c ? defAt(def, bodyOf(state(), c.bodyId)) : def;
+  const locked = techFor(d.id, tier), lack = locked && !has(state(), locked.id) ? locked : null;
   const mark = (k: string) => (d.provisional.includes(k) ? <em> 가안</em> : null);
   const inputs = entries(d.inputs).map(([r, v]) => `${resource[r].name} ${v}${d.raw.includes(r) ? '' : ' (유지비)'}`).join(', ');
-  return <div class="trace wide"><b>{d.icon} {nameIn(c, d.id)}</b>{d.desc && <p>{d.desc}</p>}
+  return <div class="trace wide"><b>{d.icon} {nameIn(c, { type: d.id, tier })}{topTier(d.id) > 1 ? ` · T${tier}` : ''}</b>{d.desc && <p>{d.desc}</p>}{lack && <p class="warn">🔒 필요한 연구: {FIELD_NAME[lack.field]} 단계 {lack.stage} · {lack.name}</p>}
     <Row name={<>건설 비용{mark('cost')}</>}>{amounts(d.cost)}</Row>
     {inputs && <Row name={<>매달 입력{mark('inputs')}</>}>{inputs}</Row>}
     {d.heatInput && <Row name="매달 입력">폐열 {d.heatInput}</Row>}
     {entries(d.outputs).length > 0 && <Row name={<>매달 산출{mark('outputs')}</>}>{amounts(d.outputs)}</Row>}
     {(d.housing || d.comfort) && <Row name="거주 / 편의">{d.housing ?? 0} / {d.comfort ?? 0}</Row>}
+    {d.capture && !entries(d.outputs).length && <Row name={<>매달 산출{mark('capture')}</>}>소행성의 자원 {num(d.capture)}</Row>}
+    {d.beam ? <Row name="월 전송 용량">{num(d.beam)}</Row> : null}{d.cools ? <Row name="늘리는 고유 방열량">+{d.cools}</Row> : null}{d.research ? <Row name="연구">+{num(d.research)}</Row> : null}
     {d.storage && <Row name={<>저장 상한{mark('storage')}</>}>+{num(d.storage.amount)}</Row>}
     <Row name="관리력">{d.grade === 'auto' ? '필요 없음' : `1 (${GRADE[d.grade]})`}</Row>
     <Row name={<>기준 공사 기간{mark('days')}</>}>{d.days}일</Row></div>;
 }
 export function choose(type: string) {
   if (pickedFacility.value === type) { clearPick(); return; }
-  pickedFacility.value = type;
+  pickedFacility.value = type; tierPick.value = null;
   placed.value = null;
   moving.value = null;
 }
 const GROUPS = ['서비스', '에너지', '식량', '채취', '생산', '특수'];
 const group = signal(GROUPS[0]);
+/** 지을 티어. 고르지 않았으면 지금 열린 가장 높은 티어다. 시설을 고를 때마다 되돌린다 */
+const tierPick = signal<number | null>(null);
+const tierOf = (type: string) => { const open = openTier(state(), type, where.value === 'space'); return Math.min(tierPick.value ?? open, open) || 1; };
 /** 건설 패널: 위에 고른 시설의 건설 정보, 그 아래에 찾기와 분류별 시설 (13.17) */
 function BuildPanel({ site, c, children }: { site: Site; c: Colony | null; children: ComponentChildren }) {
-  const text = query.value.trim(), ship = !site.surface, name = (id: string) => (ship ? facilityDef(id).space ?? facilityDef(id).name : facilityDef(id).name), usable = (d: FacilityDef) => (ship ? !!d.space && !(c && isShip(c) ? d.place === 'gas' : d.place === 'gas' && site.body.type !== 'gas') : d.place !== 'ship' && landCheck(site.surface!, d));
-  const list = FACILITIES.filter((d) => !d.unique && (text ? name(d.id).includes(text) : d.category === group.value) && (usable(d) || showAll.value && (ship || d.place !== 'ship')));
+  const text = query.value.trim(), ship = !site.surface, open = (id: string) => openTier(state(), id, ship), name = (id: string) => nameIn(ship ? { kind: 'orbit' } : null, { type: id, tier: open(id) || 1 }), usable = (d: FacilityDef) => (ship ? !!d.space && !(c && isShip(c) ? d.place === 'gas' : d.place === 'gas' && site.body.type !== 'gas') : d.place !== 'ship' && landCheck(site.surface!, d));
+  const list = FACILITIES.filter((d) => !d.unique && !d.mega && (text ? name(d.id).includes(text) : d.category === group.value) && (usable(d) || showAll.value && (ship || d.place !== 'ship' && d.place !== 'space')));
   return <aside class="palette"><div class="plan-area">{children}</div>
     <div class="search"><input placeholder="시설 찾기" aria-label="시설 찾기" value={query.value} onInput={(e) => { query.value = e.currentTarget.value; }} />{query.value && <button aria-label="찾기 지우기" onClick={() => { query.value = ''; }}>✕</button>}</div>
     <div class="groups" role="tablist">{GROUPS.map((g) => <button key={g} role="tab" aria-selected={!text && group.value === g} class={!text && group.value === g ? 'on' : ''} style={{ '--c': CATEGORY[g] }} onClick={() => { group.value = g; query.value = ''; }}>{g}</button>)}</div>
-    <div class="grid">{list.map((d) => <Tip key={d.id} body={() => facilityTip(d, c)}><button disabled={!usable(d)} class={pickedFacility.value === d.id ? 'on' : ''} style={{ '--c': CATEGORY[d.category] }} onClick={() => choose(d.id)}><i>{d.icon}</i><span>{name(d.id)}</span></button></Tip>)}
+    <div class="grid">{list.map((d) => <Tip key={d.id} body={() => facilityTip(facilityDef(d.id, open(d.id) || 1), c, open(d.id) || 1)}><button disabled={!usable(d) || !open(d.id)} class={`${pickedFacility.value === d.id ? 'on' : ''} ${open(d.id) ? '' : 'locked'}`} style={{ '--c': CATEGORY[d.category] }} onClick={() => choose(d.id)}><i>{d.icon}</i><span>{name(d.id)}</span>{open(d.id) === 0 ? <em>🔒</em> : open(d.id) > 1 && <em>T{open(d.id)}</em>}</button></Tip>)}
       {!list.length && <p class="muted">{text ? '찾는 시설이 없습니다.' : '여기에 지을 수 있는 시설이 없습니다.'}</p>}</div>
     <label class="check"><input type="checkbox" checked={showAll.value} onChange={(e) => { showAll.value = e.currentTarget.checked; }} /> 지을 수 없는 시설도 보기</label>
   </aside>;
@@ -76,13 +88,20 @@ function landCheck(s: Surface, d: FacilityDef) {
   return m.get(d.id)!;
 }
 
+/** 특이 지형의 재해 확률 (11.2) */
+function Hazard({ s, tile }: { s: Surface; tile: number }) {
+  const kind = s.feature[tile] as keyof typeof QUAKES, c = hereColony();
+  if (!(kind in QUAKES)) return null;
+  const cut = c?.kind === 'surface' ? guardAt(state(), c, tile) : 0, base = RULES.events.crust[kind];
+  return <span class="warn">{QUAKES[kind]} 위험: {['volcano', 'fault'].includes(kind) ? '이 칸이나 둘레에' : '이 칸에'} 시설이 있으면 해마다 {(base * (1 - cut) * 100).toFixed(1)}%{cut ? ` (방재소 −${Math.round(cut * 100)}%)` : ''}</span>;
+}
 function TileInfo({ s, tile }: { s: Surface; tile: number }) {
   const feature = s.feature[tile];
   const known = isSurveyed(state(), s.body.id, tile), land = !s.water[tile] && s.cover[tile] !== 'lavaSea';
   const list = ['solar', 'wind', 'geo', 'tide', 'farm', 'water', 'ore', 'rare', 'volatile', 'carbon', 'fission', 'fusion', 'build', 'temp'];
   return <section><h3>{tileName(s, tile)}</h3>
     <p class={known ? 'muted' : 'warn'}>{known ? '지상 조사를 마친 칸' : '지상 조사 안 됨: 예상과 다를 수 있음'}</p>
-    {feature && <div class="feature"><b>◆ {featureName(s, tile)}</b><span>{FEATURES[feature].note}</span></div>}
+    {feature && <div class="feature"><b>◆ {featureName(s, tile)}</b><span>{FEATURES[feature].note}</span><Hazard s={s} tile={tile} /></div>}
     <div class="metrics">{list.map((k) => {
       const v = calc(s, tile, k);
       if (v === null || (v === 0 && k !== 'temp')) return null;
@@ -107,7 +126,7 @@ function Expected({ d, s, tile, r }: { d: FacilityDef; s: Site; tile: number; r:
   return <Tip body={() => <Trace title="예상 산출" rows={outputTrace(d, s, tile, r, [])} total={num(v)} unit="" />}><b class="pos">{num(v)}</b></Tip>;
 }
 function askDemolish(f: Facility) {
-  const d = facilityDef(f.type), name = nameIn(colony(), f.type);
+  const d = defOf(f), name = nameIn(colony(), f);
   dialog.value = { title: `${name} 철거`, ok: '철거', lines: [`돌려받는 자원: ${amounts(demolishRefund(f))}`, `기간 ${Math.round(d.days * RULES.construction.demolishTime)}일. 시작하면 시설이 바로 멈춥니다.`, ...freed(d),
     ...(d.ai ? ['메인 AI의 관리력 5가 사라집니다. 전원이 동면 중이면 동력로를 돌릴 일손이 없을 수 있습니다.'] : []), ...(d.category === '에너지' && d.fixed ? ['동면 포드에 보낼 에너지가 끊기면 동면 인원을 잃습니다.'] : [])], action: () => act((g, c) => orderDemolish(g, c, f.id)) };
 }
@@ -118,26 +137,40 @@ function Pods({ f }: { f: Facility }) {
       <button disabled={!p.empty} title={`돌려받음: ${amounts({ metal: RULES.pods.scrap.metal * p.empty / 100, parts: RULES.pods.scrap.parts * p.empty / 100 })}`} onClick={() => act((g, x) => scrapPods(g, x, f))}>빈 포드 해체</button></div></>;
 }
 function Launches({ c }: { c: Colony }) { const d = driverOf(state(), c); return d && <Row name="이번 달 남은 발사">{num(d.room)} / {num(d.all)}칸 (칸마다 에너지 {d.per.toFixed(2)})</Row>; }
+/** 상위 티어로 올리기 (10.2): 차액의 비용과 기간. 여러 단계를 한 번에 올릴 수 있다 */
+function Upgrade({ f, busy }: { f: Facility; busy: string | null }) {
+  const g = state(), c = colony(), from = f.tier ?? 1, top = topTier(f.type, inSpace(c));
+  return <div class="upgrade">{[2, 3].filter((t) => t > from && t <= top).map((t) => { const why = busy ?? tierProblem(g, f.type, t, c), now = facilityDef(f.type, from), next = facilityDef(f.type, t);
+    return <Tip key={t} body={() => <div class="trace wide"><b>{nameIn(c, { type: f.type, tier: t })} · T{t}</b>{why && <p class="warn">{why}</p>}
+      {entries(next.outputs).map(([r, v]) => <Row key={r} name={`${resource[r].name} 산출`}>{num(now.outputs[r] ?? 0)} → <b class="pos">{num(v)}</b></Row>)}{next.research && <Row name="연구">{num(now.research!)} → <b class="pos">{num(next.research)}</b></Row>}{next.housing && <Row name="거주">{num(now.housing!)} → <b class="pos">{num(next.housing)}</b></Row>}{next.comfort && <Row name="편의">{num(now.comfort ?? 0)} → <b class="pos">{num(next.comfort)}</b></Row>}{next.storage && <Row name="저장 상한">{num(now.storage!.amount)} → <b class="pos">{num(next.storage.amount)}</b></Row>}
+      {entries(next.inputs).map(([r, v]) => <Row key={r} name={`${resource[r].name} 소비`}>{num(now.inputs[r] ?? 0)} → {num(v)}</Row>)}
+      <div class="sum"><span>비용 (현재량/필요량)</span><span>{Math.round(upgradeDays(f.type, from, t))}일</span></div><Costs cost={upgradeCost(g, c, f.tile, f.type, from, t)} stock={c.stock} keep={(r) => reserveOf(g, c, r)} />
+      <p>{keepsRunning(f.type) ? '공사하는 동안에도 하던 일을 계속합니다.' : '공사하는 동안 시설이 멈춥니다.'}</p></div>}><button class="main" disabled={!!why} onClick={() => act((x, k) => orderUpgrade(x, k, f.id, t, invest.value))}>T{t}로 올리기</button></Tip>; })}</div>;
+}
 function FacilityInfo({ s, f }: { s: Site; f: Facility }) {
-  const c = colony(), d = facilityDef(f.type), r = report().results.get(f.id), crew = report().labor.fill.get(f.id), busy = facilityBusy(state(), f);
-  return <section><h3>{d.icon} {nameIn(c, f.type)} <small>T1</small></h3>
+  const c = colony(), d = defAt(defOf(f), s.body), tier = f.tier ?? 1, top = topTier(f.type, inSpace(c)), r = report().results.get(f.id), crew = report().labor.fill.get(f.id), busy = facilityBusy(state(), f);
+  return <section><h3>{d.icon} {nameIn(c, f)} {top > 1 && <small>T{tier}</small>}</h3>
     {c.abandoned ? <p class="muted">버려진 거점의 시설입니다.</p> : f.broken ? <p class="bad">파손됨. 복구 공사를 하기 전에는 쓸 수 없습니다.</p> : f.demolishing ? <p class="warn">공사 때문에 멈춤</p> : f.idle ? <p class="muted">쉬는 중. 관리력과 유지비를 쓰지 않습니다.</p> : r && <>
       {!f.pods && <Row name="가동률"><b class={r.rate < 0.995 && !r.capped ? 'warn' : ''}>{pct(r.rate)}</b></Row>}
       {r.limit && <p class={r.capped ? 'muted' : 'warn'}>{r.limit}</p>}
-      {crew && <Row name="관리력">{num(crew.total)} / 1 ({crewText(crew)})</Row>}
+      {crew && <Row name="관리력">{num(crew.total * crew.need)} / {num(crew.need)} ({crewText(crew)})</Row>}{r.research > 0 && <Row name="🔬 연구"><b class="pos">+{num(r.research)}</b> / 월</Row>}
       {entries(r.outputs).filter(([k]) => d.outputs[k] && (r.tiles[k] ?? 1) > 0).map(([k, v]) => <Row key={k} name={`${resource[k].icon} ${resource[k].name}`}><Tip body={() => <Trace title={`${resource[k].name} 산출`} rows={outputTrace(d, s, f.tile, k, r.factors)} total={num(v)} unit="" />}><b class="pos">+{num(v)}</b></Tip></Row>)}
       {entries(r.need).map(([k, v]) => <Row key={k} name={`${resource[k].icon} ${resource[k].name}`}>−{num(r.inputs[k] ?? 0)}{(r.inputs[k] ?? 0) < v - 0.05 ? <span class="muted"> / {num(v)}</span> : null}</Row>)}
       {d.housing ? <Row name="거주">{num(r.housing)}</Row> : null}{d.comfort ? <Row name="편의">{num(r.comfort)}</Row> : null}{d.shuttles ? <Row name="셔틀">+{d.shuttles}</Row> : null}{d.ai ? <Row name="내는 관리력">{d.ai}</Row> : null}{d.launches ? <Launches c={c} /> : null}
       {r.grows > 0 && <Row name="차오름">+{r.grows.toFixed(2)} / 월</Row>}
     </>}
+    {f.type === 'swarmLauncher' && !c.abandoned && !f.broken && !f.idle && !f.demolishing && <SwarmPad c={c} f={f} />}{d.beam && !c.abandoned ? <><Row name="📡 전송 용량">{num(linkUsed(state(), c))} / {num(linkRoom(c))}</Row><button class="wide" onClick={() => openLate('beams')}>에너지 전송 보기</button></> : null}{d.mega ? <button class="wide" onClick={() => openLate('megas')}>거대 미션 보기</button> : null}
     {f.type === 'shipyard' && !c.abandoned && <NewShipButton yard={c} />}
     {f.pods && !c.abandoned && <Pods f={f} />}
-    {!d.unique && !f.demolishing && !c.abandoned && <div class="buttons">
+    {tier < top && !c.abandoned && !f.broken && !f.demolishing && <Upgrade f={f} busy={busy} />}
+    {!d.unique && !d.mega && !f.demolishing && !c.abandoned && <div class="buttons">
       {f.broken ? <button class="main" disabled={!!busy} onClick={() => act((g, x) => orderRepair(g, x, f.id))}>복구</button> : !f.pods && <button onClick={() => act((g, x) => setIdle(g, x, f.id, !f.idle))}>{f.idle ? '가동' : '쉬기'}</button>}
       {!f.broken && (s.surface || d.space) && <button disabled={!!busy} title={busy ?? '새 자리를 지도에서 고릅니다. 건설비의 25%가 듭니다.'} onClick={() => { clearPick(); moving.value = f.id; }}>옮겨 짓기</button>}
       <button class="danger" disabled={!!busy} title={busy ?? ''} onClick={() => askDemolish(f)}>철거</button></div>}
   </section>;
 }
+/** 건설비 배율: 타일과 환경, 그리고 연구와 모디파이어 */
+const costRate = (s: Site, tile: number, d: FacilityDef, rows?: TraceRow[]) => { const k = s.factor(tile, rows, d) * costFactor(state(), d.id); rows?.push(...factorRows(state(), `cost.${fieldOf(d.id)}`), ...factorRows(state(), 'cost.all')); return k; };
 /** 이 자리에서 매달 쓰는 양과 배율, 그 근거. 유지비에는 환경, 에너지에는 채취·냉난방 보정이 붙는다 */
 const siteInputs = (d: FacilityDef, s: Site, tile: number | null) => entries(d.inputs).map(([r, base]) => {
   const rows: TraceRow[] = d.raw.includes(r) ? [] : [...s.envRows];
@@ -158,12 +191,13 @@ const source = (far: boolean): Colony => (far ? colonyById(draft.value?.from ?? 
 /** 보고 있는 자리의 천체, 거점과 지형. 거점이 없으면 새로 세울 자리다 */
 function here() { const g = state(), c = hereColony(), body = bodyOf(g, c?.bodyId ?? mapBody.value), orbit = where.value === 'space'; return { c, body, orbit, site: placeSite(g, body.id, orbit ? 'orbit' : 'surface', c) }; }
 /** 이름은 자리에 따라 다르다: 우주에서는 모듈 이름 */
-const labelOf = (type: string) => { const d = facilityDef(type); return where.value === 'space' ? d.space ?? d.name : d.name; };
+const labelOf = (type: string, tier = tierOf(type)) => nameIn(where.value === 'space' ? { kind: 'orbit' } : null, { type, tier });
 function Plan({ s, tile, type, far }: { s: Site; tile: number | null; type: string; far: boolean }) {
-  const g = state(), c = colony(), from = source(far), d = facilityDef(type), problem = tile === null ? null : problemAt(s, tile, type, far);
-  const extra = tile === null || !s.surface ? {} : reserveCost(g, far ? null : c, tile, type, s.body.id), unknown = tile !== null && !problem && !!s.surface && !isSurveyed(g, s.body.id, tile);
-  const cost = tile === null ? d.cost : sumAmounts(costAt(s, tile, d), extra), room = laborRoom(c, g.missions), build = Math.max(0, crewSize(spareLabor(g, c))), after = report().after, inputs = siteInputs(d, s, tile);
+  const g = state(), c = colony(), from = source(far), tier = tierOf(type), top = openTier(g, type, !s.surface), d = defAt(facilityDef(type, tier), s.body), problem = tile === null ? null : problemAt(s, tile, type, far);
+  const extra = tile === null || !s.surface ? {} : reserveCost(g, far ? null : c, tile, type, s.body.id, tier), unknown = tile !== null && !problem && !!s.surface && !isSurveyed(g, s.body.id, tile);
+  const cost = tile === null ? d.cost : sumAmounts(costAt(g, s, tile, d), extra), room = laborRoom(g, c), build = Math.max(0, crewSize(spareLabor(g, c))), after = report().after, inputs = siteInputs(d, s, tile);
   return <section class="plan"><h3>{d.icon} {labelOf(type)} {far ? '묶음에 담기' : '짓기'}</h3>
+    {top > 1 && <div class="choices">{[1, 2, 3].filter((t) => t <= topTier(type, !s.surface)).map((t) => <button key={t} class={t === tier ? 'on' : ''} disabled={t > top} title={t > top ? `필요한 연구: ${techFor(type, t)?.name}` : nameIn(null, { type, tier: t })} onClick={() => { tierPick.value = t; }}>T{t}</button>)}</div>}
     {tile === null ? <p class="muted">지도에서 밝은 칸을 고른 뒤 아래 버튼을 누르세요.{d.tile && s.surface ? ' 큰 숫자는 그 칸의 효율, 작은 숫자는 건설비 배율입니다.' : s.surface ? ' 어느 칸이든 산출은 같습니다.' : ''}</p> : problem ? <p class="warn">{problem}</p> : null}
     {tile !== null && !problem && entries(d.outputs).map(([r]) => <Row key={r} name="예상 산출">{resource[r].name} <Expected d={d} s={s} tile={tile} r={r} /> / 월</Row>)}
     {unknown && <p class="warn">지상 조사 안 됨: 예상과 다를 수 있음</p>}
@@ -171,11 +205,11 @@ function Plan({ s, tile, type, far }: { s: Site; tile: number | null; type: stri
     {far && d.grade !== 'auto' && <Row name="가동 관리력">1 ({GRADE[d.grade]})</Row>}
     {inputs.length > 0 && <><h4>월 소비 {!far && <small>월 증감/소비량</small>}<InputRate list={inputs} /></h4>
       {inputs.map((x) => { const { r, need: v } = x; const net = after[r] - c.stock[r]; return <Row key={r} name={`${resource[r].icon} ${resource[r].name}`}>{far ? num(v) : <><b class={net < v - 0.05 ? 'warn' : ''}>{signed(net)}</b>/<Tip class="calc" body={() => <InputTrace list={[x]} />}>{num(v)}</Tip></>}</Row>; })}</>}
-    <h4>건설 비용 <small>{far ? `${from.name} 비축` : '현재량'}/필요량</small>{tile !== null && <Tip class="right" body={() => { const rows: TraceRow[] = []; const v = s.factor(tile, rows, d); return <Trace title="건설비 배율" rows={rows} total={times(v)} />; }}>배율 <b class={costTone(s.factor(tile, undefined, d))}>{times(s.factor(tile, undefined, d))}</b></Tip>}</h4>
+    <h4>건설 비용 <small>{far ? `${from.name} 비축` : '현재량'}/필요량</small>{tile !== null && <Tip class="right" body={() => { const rows: TraceRow[] = []; const v = costRate(s, tile, d, rows); return <Trace title="건설비 배율" rows={rows} total={times(v)} />; }}>배율 <b class={costTone(costRate(s, tile, d))}>{times(costRate(s, tile, d))}</b></Tip>}</h4>
     <Costs cost={cost} stock={from.stock} keep={(r) => reserveOf(g, from, r)} />
     {entries(extra).length > 0 && <p class="muted">지반 여유분 {amounts(extra)} 포함 (지상 조사 안 됨, 남으면 돌려받음)</p>}
     {!far && <><Row name="👷 공사 관리력"><b class={build < d.crew * invest.value ? 'bad' : ''}>{build}</b>/{d.crew * invest.value}</Row>
-      <InvestButtons days={buildTime(type)} value={invest.value} onPick={(n) => { invest.value = n; }} /></>}
+      <InvestButtons days={(n) => buildDays(type, n, tier)} value={invest.value} onPick={(n) => { invest.value = n; }} /></>}
     <button class="main" disabled={tile === null || !!problem} onClick={() => put(tile!, type, far)}>{tile === null ? '타일을 고르세요' : problem ? '이곳에는 지을 수 없음' : far ? '묶음에 담기' : '건설'}</button>
   </section>;
 }
@@ -188,10 +222,10 @@ function problemAt(s: Site, tile: number, type: string, far: boolean): string | 
 /** 건설할 시설을 고른 채 타일에 올렸을 때의 설명: 산출, 건설비, 바로 시작할 수 있는지 */
 function BuildTip({ s, tile, type, far, move }: { s: Site; tile: number; type: string; far: boolean; move?: Facility }) {
   rev.value;
-  const g = state(), c = colony(), from = source(far), d = facilityDef(type), problem = problemAt(s, tile, type, far), title = <b>{d.icon} {labelOf(type)}{s.surface ? ` · ${tileName(s.surface, tile)}` : ''}</b>;
+  const g = state(), c = colony(), from = source(far), tier = move ? move.tier ?? 1 : tierOf(type), d = defAt(facilityDef(type, tier), s.body), problem = problemAt(s, tile, type, far), title = <b>{d.icon} {labelOf(type)}{s.surface ? ` · ${tileName(s.surface, tile)}` : ''}</b>;
   if (problem) return <div class="trace wide">{title}<p class="bad">{problem}</p></div>;
-  const extra = !s.surface ? {} : reserveCost(g, far ? null : c, tile, type, s.body.id), k = s.factor(tile, undefined, d) * (move ? RULES.construction.relocateCost : 1), cost = move ? Object.fromEntries(entries(costAt(s, tile, d)).map(([r, v]) => [r, Math.ceil(v * RULES.construction.relocateCost)])) as Amounts : sumAmounts(costAt(s, tile, d), extra);
-  const missing = far || move ? [] : buildMissing(g, c, tile, type, invest.value);
+  const extra = !s.surface ? {} : reserveCost(g, far ? null : c, tile, type, s.body.id, tier), k = costRate(s, tile, d) * (move ? RULES.construction.relocateCost : 1), cost = move ? Object.fromEntries(entries(costAt(g, s, tile, d)).map(([r, v]) => [r, Math.ceil(v * RULES.construction.relocateCost)])) as Amounts : sumAmounts(costAt(g, s, tile, d), extra);
+  const missing = far || move ? [] : buildMissing(g, c, tile, type, invest.value, tier);
   return <div class="trace wide">{title}
     {entries(d.outputs).map(([r, base]) => { const metric = d.outputTiles?.[r] ?? d.tile, v = metric ? s.value(tile, metric) : 1, range = s.surface && metric ? seenRange(s.surface, tile, metric) : null; if (range) return <Row key={r} name={`${resource[r].icon} ${resource[r].name} 산출`}><b class="pos">{num(base * range[0])}~{num(base * range[1])}</b> / 월<small class="muted"> ({num(base)} × {Math.round(range[0] * 100)}~{pct(range[1])})</small></Row>; return <Row key={r} name={`${resource[r].icon} ${resource[r].name} 산출`}>{move && metric ? <span class="muted">{num(base * s.value(move.tile, metric))} → </span> : null}<b class="pos">{num(base * v)}</b> / 월{metric && <small class="muted"> ({num(base)} × <span class={gainTone(v)}>{pct(v)}</span>)</small>}</Row>; })}
     {d.housing || d.comfort ? <Row name="거주 / 편의">{d.housing ?? 0} / {num((d.comfort ?? 0) * (d.housing ? s.comfort(tile) : 1))}</Row> : null}
@@ -200,7 +234,7 @@ function BuildTip({ s, tile, type, far, move }: { s: Site; tile: number; type: s
     {entries(extra).length > 0 && !move && <p class="muted">지반 여유분 {amounts(extra)} 포함</p>}
     {s.surface && !isSurveyed(g, s.body.id, tile) && <p class="warn">지상 조사 안 됨: 예상과 다를 수 있음</p>}
     {!far && <Row name="👷 공사 관리력">{crewSize(spareLabor(g, c))}/{d.crew * (move ? 1 : invest.value)}</Row>}
-    {move ? <p class="pos">{Math.round(d.days * (1 + RULES.construction.demolishTime))}일 동안 멈춥니다. 옮기기 버튼을 누르면 시작합니다.</p> : far ? <p class="pos">누르면 이 타일을 고릅니다.</p> : missing.length ? <p class="warn">바로 시작할 수 없음. 모자람: {missing.join(', ')}. 건설 버튼을 누르면 대기로 등록합니다.</p> : <p class="pos">바로 건설 가능 · {Math.round(buildDays(type, invest.value))}일. 누르면 이 타일을 고릅니다.</p>}
+    {move ? <p class="pos">{Math.round(d.days * (1 + RULES.construction.demolishTime))}일 동안 멈춥니다. 옮기기 버튼을 누르면 시작합니다.</p> : far ? <p class="pos">누르면 이 타일을 고릅니다.</p> : missing.length ? <p class="warn">바로 시작할 수 없음. 모자람: {missing.join(', ')}. 건설 버튼을 누르면 대기로 등록합니다.</p> : <p class="pos">바로 건설 가능 · {Math.round(buildDays(type, invest.value, tier))}일. 누르면 이 타일을 고릅니다.</p>}
   </div>;
 }
 /** 옮겨 짓기: 새 자리를 고르고 버튼을 눌러야 시작한다 */
@@ -214,12 +248,12 @@ function MovePlan({ s, tile, f }: { s: Site; tile: number | null; f: Facility })
 function put(tile: number, type: string, far: boolean) {
   if (far) {
     const d = draft.value ?? { ...newDraft(), from: source(true).id };
-    draft.value = { ...d, items: [...d.items, { type, tile }] };
+    draft.value = { ...d, items: [...d.items, { type, tier: tierOf(type), tile }] };
     rev.value++;
     return;
   }
   const before = state().nextId;
-  if (!act((g, c) => orderBuild(g, c, tile, type, invest.value))) return;
+  if (!act((g, c) => orderBuild(g, c, tile, type, invest.value, tierOf(type)))) return;
   const old = placed.value?.type === type ? placed.value.ids : [];
   placed.value = { type, ids: [...old, before] };
 }
@@ -229,7 +263,7 @@ function PlacedBar({ s }: { s: Site }) {
   const list = state().missions.filter((m) => p.ids.includes(m.id) && m.colonyId === colony().id);
   if (!list.length) return null;
   const waiting = list.filter((m) => m.status === 'waiting'), sum: Amounts = {};
-  for (const m of list) if (m.kind === 'build') for (const [r, v] of entries(costAt(s, m.tile, facilityDef(m.type)))) sum[r] = (sum[r] ?? 0) + v;
+  for (const m of list) if (m.kind === 'build') for (const [r, v] of entries(costAt(state(), s, m.tile, defOf(m)))) sum[r] = (sum[r] ?? 0) + v;
   return <div class="placed"><b>{nameIn(colony(), p.type)} {list.length}개</b><span>{amounts(sum)}</span><span class="pos">{list.length - waiting.length}개 시작</span>
     {waiting.length > 0 && <span class="warn">{waiting.length}개 대기: {[...new Set(waiting.flatMap((m) => m.missing))].slice(0, 3).join(', ') || '차례를 기다림'}</span>}</div>;
 }
@@ -238,7 +272,7 @@ function Bundle({ s }: { s: Site }) {
   const d = draft.value;
   if (!d?.items.length) return null;
   const sum: Amounts = {};
-  for (const x of d.items) for (const [r, v] of entries(costAt(s, x.tile, facilityDef(x.type)))) sum[r] = (sum[r] ?? 0) + v * (x.repair ? RULES.construction.repairCost : 1);
+  for (const x of d.items) for (const [r, v] of entries(costAt(state(), s, x.tile, defOf(x)))) sum[r] = (sum[r] ?? 0) + v * (x.repair ? RULES.construction.repairCost : 1);
   return <div class="placed"><b>건설 묶음 {d.items.length}개</b><span>{d.items.map((x) => facilityDef(x.type).icon).join(' ')}</span><span>{amounts(sum)}</span>
     <button onClick={() => { draft.value = null; rev.value++; }}>비우기</button><button class="main" onClick={() => openDesign('expedition')}>설계 창 열기</button></div>;
 }
@@ -253,10 +287,17 @@ function Dismantle({ ship }: { ship: Colony }) {
 }
 /** 골조 넓히기 (4.5): 우주 거점은 고리 하나, 개척선은 두 칸 */
 function Frames({ c }: { c: Colony }) {
-  const g = state(), p = framePlan(c), why = frameProblem(g, c), days = (n: number) => p.days / n ** RULES.construction.investPower, edge = isShip(c) ? [] : c.facilities.filter((f) => ringOf(f.tile) === c.rings && (facilityDef(f.type).tile === 'solar' || facilityDef(f.type).radiates));
+  const g = state(), p = framePlan(c), why = frameProblem(g, c), days = (n: number) => p.days / n ** RULES.construction.investPower, edge = isShip(c) ? [] : c.facilities.filter((f) => edgeAt(c, f.tile) && (facilityDef(f.type).tile === 'solar' || facilityDef(f.type).radiates));
   return <section><h3>골조 넓히기</h3><p class="muted">{isShip(c) ? `화물탑재부 가장자리에 ${p.cells}칸을 붙입니다. 지금까지 ${c.hull!.added.length} / ${RULES.space.hullFrame.max}칸.` : `바깥에 고리 하나(${p.cells}칸)를 더합니다. 고리가 둘 이상이면 가장 바깥 칸에 회전 중력이 생깁니다.`}</p>
     {why ? <p class="warn">{why}</p> : <><Costs cost={p.cost} stock={c.stock} keep={(r) => reserveOf(g, c, r)} />{edge.length > 0 && <p class="warn">지금 가장 바깥에 있는 {[...new Set(edge.map((f) => nameIn(c, f.type)))].join(', ')} {edge.length}개는 안쪽이 되어 효율이 0이 됩니다.</p>}
       <Row name="공사 관리력">{p.crew * invest.value}</Row><InvestButtons days={days} value={invest.value} onPick={(n) => { invest.value = n; }} /><button class="wide" onClick={() => act((x) => orderFrame(x, c, invest.value))}>{isShip(c) ? '두 칸 붙이기' : '고리 넓히기'}</button></>}</section>;
+}
+/** 항해 중에 상한 칸과 방어벽 고치기 (3.3) */
+function Mend({ ship }: { ship: Colony }) {
+  const g = state(), p = mendPlan(g, ship), busy = g.missions.some((m) => m.kind === 'frame' && m.mend), hull = ship.hull?.broken ?? [];
+  if (!p.cells) return null;
+  return <section><h3>선체 수리</h3><p class="warn">{[...(hull.length ? [`상한 칸 ${hull.length}개 (${[...new Set(hull.map((i) => CELL[shipCells(g.departure)[i].kind].name))].join(', ')})`] : []), ...(g.weakShield ? ['방어벽이 깎여 충돌 피해를 절반만 막음'] : [])].join(', ')}</p>
+    {busy ? <p class="muted">고치는 중</p> : <><Costs cost={p.cost} stock={ship.stock} keep={(r) => reserveOf(g, ship, r)} /><Row name="기간">{p.days}일</Row><button class="wide" onClick={() => act((x) => orderMend(x, ship))}>모두 고치기</button></>}</section>;
 }
 /** 자재를 어디서 낼지 고르는 줄 */
 function Supplier({ c }: { c: Colony | null }) {
@@ -277,19 +318,19 @@ function SpaceTab() {
     const t = mover?.type ?? pickedFacility.value;
     if (i === null) hideTip();
     else if (t) showTip(x, y, () => <BuildTip s={here().site} tile={i} type={t} far={!mover && isFar()} move={mover} />);
-    else showTip(x, y, () => { const k = hereColony(), f = k?.facilities.find((q) => q.tile === i); return <div class="trace"><b>{f ? `${facilityDef(f.type).icon} ${nameIn(k, f.type)}` : CELL[cells[i].kind].name}</b>{!ship && <Row name="자리">{cellNote(k?.rings ?? 1, i)}</Row>}{f?.pods && <Row name="찬 포드 / 자리">{num(f.pods.full)} / {num(facilityDef(f.type).podRoom!)}</Row>}{f?.idle && <span class="muted">쉬는 중</span>}</div>; });
+    else showTip(x, y, () => { const k = hereColony(), f = k?.facilities.find((q) => q.tile === i); return <div class="trace"><b>{f ? `${facilityDef(f.type).icon} ${nameIn(k, f.type)}` : CELL[cells[i].kind].name}</b>{!ship && <Row name="자리">{cellNote(k, i)}</Row>}{f?.pods && <Row name="찬 포드 / 자리">{num(f.pods.full)} / {num(facilityDef(f.type).podRoom!)}</Row>}{f?.idle && <span class="muted">쉬는 중</span>}</div>; });
   };
   const whole = cell && !facility && !c?.hull?.removed.includes(tile!), blocked = (t: string) => (i: number) => !problemAt(s, i, t, far && !mover);
   return <div class="maptab"><BuildPanel site={s} c={c}>
     {mover ? <MovePlan s={s} tile={tile} f={mover} /> : type ? <><Supplier c={live} /><Plan s={s} type={type} tile={tile !== null && !facility && !work && !item ? tile : null} far={far} /></>
-      : <><Supplier c={live} />{c?.abandoned && !opening ? <Ruin c={c} /> : <section><h3>{c ? '건설' : `${body.name} 우주 거점 세우기`}</h3><p class="muted">아래에서 모듈을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 고르고 {far ? '묶음에 담기' : '건설'} 버튼을 누르세요.</p>{!ship && <p class="muted">태양광과 방열 모듈은 가장 바깥 칸에만 지을 수 있습니다.</p>}</section>}{live && <Frames c={live} />}{live && ship && <Dismantle ship={live} />}</>}
+      : <><Supplier c={live} />{c?.abandoned && !opening ? <Ruin c={c} /> : <section><h3>{c ? '건설' : `${body.name} 우주 거점 세우기`}</h3><p class="muted">아래에서 모듈을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 고르고 {far ? '묶음에 담기' : '건설'} 버튼을 누르세요.</p>{!ship && <p class="muted">태양광과 방열 모듈은 가장 바깥 칸에만 지을 수 있습니다.</p>}</section>}{live && ship && <Mend ship={live} />}{live && !live.habitat && <Frames c={live} />}{live && ship && <Dismantle ship={live} />}</>}
   </BuildPanel><div class="mapwrap">
     <ShipView cells={cells} colony={c} report={live ? reportOf(live) : undefined} works={[...worksOf(g, c, body.id, 'orbit'), ...ghosts]} selected={tile} buildable={type ? blocked(type) : mover ? blocked(mover.type) : null} onPick={pick} onHover={hover} />
     {tile !== null && (work || facility || whole) && <TileBox>
       {item && <Bundled item={item} />}
       {work && <MissionInfo m={work} />}
       {facility && <FacilityInfo s={s} f={facility} />}
-      {whole && <section><h3>{CELL[cell.kind].name}</h3><p class="muted">{ship ? CELL[cell.kind].desc : '우주 모듈을 지을 수 있는 칸입니다.'}</p>{!ship && <Row name="자리">{cellNote(c?.rings ?? 1, tile)}</Row>}
+      {whole && <section><h3>{CELL[cell.kind].name}</h3><p class="muted">{ship ? CELL[cell.kind].desc : '우주 모듈을 지을 수 있는 칸입니다.'}</p>{!ship && <Row name="자리">{cellNote(c, tile)}</Row>}
         {cell.kind === 'shield' && !cell.step && !work && <button onClick={() => act((x, k) => orderDismantle(x, k, 0, tile))}>이 칸만 떼기 ({amounts(dismantleRefund(g, [tile]))})</button>}
         {cell.step > 0 && <Row name="해체 단계">{cell.step}단계</Row>}</section>}
     </TileBox>}
@@ -305,7 +346,7 @@ const best = new Map<string, number>();
 /** 추천 자리. 지도를 처음 열 때 보여 준다 */
 function bestSite(id: string) { const g = state(), k = JSON.stringify([g.world, id]); if (!best.has(k)) best.set(k, recommendSite(g, id)); return best.get(k)!; }
 const isFar = () => !liveHere() || remote.value && state().colonies.some((x) => x !== liveHere() && !x.abandoned);
-const cellNote = (rings: number, tile: number) => (rings >= 2 && ringOf(tile) === rings ? '가장 바깥 (회전 중력 있음)' : `${ringOf(tile) === rings ? '가장 바깥' : '안쪽'} (중력 없음)`);
+const cellNote = (c: Colony | null, tile: number) => `${edgeAt(c, tile) ? '가장 바깥' : '안쪽'} (${spinAt(c, tile) ? '회전 중력 있음' : '중력 없음'})`;
 const Ruin = ({ c }: { c: Colony }) => <section><h3>{c.name} <small>버려짐</small></h3><p class="muted">재건 미션이 도착하면 버려 둔 기간만큼 손실을 계산합니다. {inSpace(c) ? '거점 통제 모듈' : '거점 기지'}{inSpace(c) ? '을' : '를'} 복구하면 다시 쓸 수 있습니다.{inSpace(c) ? ' 오래 두면 궤도에서 떨어집니다.' : ''}</p><button class="main" onClick={() => { draft.value = newDraft(); openDesign('expedition'); }}>재건 미션 보내기</button></section>;
 const Bundled = ({ item }: { item: { type: string; tile: number } }) => { const d = draft.value!; return <section><h3>{facilityDef(item.type).icon} {labelOf(item.type)} <small>건설 묶음</small></h3><button class="danger" onClick={() => { const rest = d.items.filter((x) => x !== item); draft.value = rest.length && (d.to !== null || facilityDef(rest[0].type).unique) ? { ...d, items: rest } : null; rev.value++; }}>묶음에서 빼기</button></section>; };
 function SurfaceTab() {

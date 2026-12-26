@@ -1,6 +1,7 @@
-import { calc, giantOrbit, type Body, type Surface, type TraceRow } from '../world';
+import { DENSITY_RATE, SWARM_RESOURCE, calc, giantOrbit, gravityBuild, type Body, type Surface, type TraceRow } from '../world';
 import shipJson from '../data/ship.json';
-import { RULES, clamp, entries, facilityDef } from './data';
+import { RESOURCES, RULES, clamp, defOf, entries, facilityDef } from './data';
+import { factor, fieldOf } from './effects';
 import { environment, environmentRows, extractionEnergy, getWorld, hydroEnergy, lowGravity, placeProblem, surfaceOf, tileValue, buildFactor } from './world';
 import type { Amounts, Colony, FacilityDef, GameState, Ship } from './types';
 
@@ -14,12 +15,12 @@ export const shipCells = (departure: string): ShipCell[] => ships[departure];
 export const hullCells = (state: GameState, ship: Colony): ShipCell[] => (ship.hull!.added.length ? [...shipCells(state.departure), ...ship.hull!.added.map(([x, y]): ShipCell => ({ x, y, kind: 'ext', first: '', step: 0 }))] : shipCells(state.departure));
 export const shipSteps = (departure: string) => Math.max(...shipCells(departure).map((c) => c.step));
 export function shipLeft(state: GameState, ship: Colony, kind?: CellKind) {
-  return hullCells(state, ship).filter((c, i) => (!kind || c.kind === kind) && !ship.hull!.removed.includes(i)).length;
+  return hullCells(state, ship).filter((c, i) => (!kind || c.kind === kind) && !ship.hull!.removed.includes(i) && !ship.hull!.broken?.includes(i)).length;
 }
 
 export const isShip = (c: Colony) => c.kind === 'ship';
 /** 개척선과 우주 거점. 우주 모듈을 짓고 배가 정박한다 */
-export const inSpace = (c: Colony) => c.kind !== 'surface';
+export const inSpace = (c: Pick<Colony, 'kind'>) => c.kind !== 'surface';
 
 // ───────────────────────── 우주 거점의 칸 (4.5)
 export const cellCount = (rings: number) => 1 + 3 * rings * (rings + 1);
@@ -33,11 +34,24 @@ export function orbitCells(rings: number): { x: number; y: number }[] {
   for (let k = 1; k <= rings; k++) { let q = k, r = 0; for (const [dq, dr] of STEPS) for (let i = 0; i < k; i++) { put(q, r); q += dq; r += dr; } }
   return out;
 }
+/** 우주 거대 거주구 (4.5): 가운데 저중력 19칸, 회전하는 고리 78칸, 돌출부 3칸 */
+export const HABITAT = { core: 19, ring: 97, cells: 100, rings: 8 };
+let habitatMemo: { x: number; y: number }[] | null = null;
+export function habitatCells() {
+  if (!habitatMemo) { const all = orbitCells(HABITAT.rings), edge = cellCount(7); habitatMemo = [...all.slice(0, HABITAT.core), ...all.slice(cellCount(5), edge), ...[7, 23, 39].map((k) => all[edge + k])]; }
+  return habitatMemo;
+}
+type Station = Pick<Colony, 'habitat' | 'rings'>;
+export const cellsOf = (c: Station | null) => (c?.habitat ? habitatCells() : orbitCells(c?.rings ?? 1));
+export const ringAt = (c: Station | null, tile: number) => (!c?.habitat || tile < HABITAT.core ? ringOf(tile) : tile < 55 ? 6 : tile < HABITAT.ring ? 7 : 8);
+/** 태양광과 방열 모듈을 지을 수 있는 가장 바깥 칸 */
+export const edgeAt = (c: Station | null, tile: number) => (c?.habitat ? tile >= 55 : ringOf(tile) === (c?.rings ?? 1));
+export const spinAt = (c: Station | null, tile: number) => (c?.habitat ? tile >= HABITAT.core : spins(c?.rings ?? 1, tile));
 /** 최외곽 고리의 회전 중력. 7칸일 때는 중력이 없다 */
 export const spins = (rings: number, tile: number) => rings >= 2 && ringOf(tile) === rings;
 /** 거점 종류(지표, 개척선)에 따라 달라지는 값을 한곳에서 읽는다 */
 export interface Site {
-  body: Body; surface: Surface | null; /** 생활·건설·유지비 배율 */ env: number; /** env의 근거 */ envRows: TraceRow[]; extraction: number; /** 저중력 생산 보정 */ lowG(tile: number): number;
+  body: Body; surface: Surface | null; /** 생활·건설·유지비 배율 */ env: number; /** env 가운데 중력의 몫 */ gravity: number; /** env의 근거 */ envRows: TraceRow[]; extraction: number; /** 저중력 생산 보정 */ lowG(tile: number): number;
   value(tile: number, metric: string, trace?: TraceRow[]): number;
   hydro(tile: number): number;
   problem(tile: number, def: FacilityDef): string | null;
@@ -54,7 +68,7 @@ export function surfaceSite(s: Surface): Site {
   if (!site) {
     const b = s.body, near = b.flux >= 1 ? 1 : b.flux >= 0.3 ? 0.67 : b.flux >= 0.04 ? 0.33 : 0;
     surfaceMemo.set(s, site = {
-      body: b, surface: s, env: environment(b), envRows: environmentRows(b), extraction: extractionEnergy(b), lowG: () => lowGravity(b),
+      body: b, surface: s, env: environment(b), gravity: gravityBuild(b.gravity), envRows: environmentRows(b), extraction: extractionEnergy(b), lowG: () => lowGravity(b),
       value: (tile, metric, trace) => tileValue(s, tile, metric, trace), hydro: (tile) => hydroEnergy(s, tile),
       problem: (tile, def) => placeProblem(s, tile, def), factor: (tile, trace, def) => buildFactor(s, tile, trace, def),
       comfort: () => 1, cooling: b.heat, radiator: () => (b.atm === 'none' ? 1 : RULES.heat.radiatorInAir), heatKey: b.id,
@@ -69,7 +83,7 @@ const LOW_G = 1 + RULES.environment.lowGravityBonus;
 export function orbitSite(state: GameState, bodyId: string, rings: number, heatKey: string): Site {
   const body = getWorld(state.world).system.bodies.find((b) => b.id === bodyId)!, edge = (tile: number) => ringOf(tile) === rings;
   return {
-    body, surface: null, env: SHIP_ENV, envRows: [['대기 없음', '×', SHIP_ENV]], extraction: 1, lowG: (tile) => (spins(rings, tile) ? 1 : LOW_G),
+    body, surface: null, env: SHIP_ENV, gravity: 1, envRows: [['대기 없음', '×', SHIP_ENV]], extraction: 1, lowG: (tile) => (spins(rings, tile) ? 1 : LOW_G),
     value(tile, metric, trace) {
       if (metric === 'solar') { trace?.push(['항성 거리', '', body.flux], ['우주용 보정', '×', RULES.ship.solar]); if (!edge(tile)) trace?.push(['안쪽 칸이라 가려짐', '×', 0]); return edge(tile) ? body.flux * RULES.ship.solar : 0; }
       if (body.type !== 'gas' || metric !== 'volatile' && metric !== 'fusion') return 1;
@@ -82,19 +96,38 @@ export function orbitSite(state: GameState, bodyId: string, rings: number, heatK
       if (ringOf(tile) > rings) return '없는 칸';
       if (def.place === 'gas' && body.type !== 'gas') return '가스 행성 궤도의 우주 거점에만 지을 수 있음';
       if (!def.space) return '우주에는 지을 수 없음';
+      if (def.cools && !state.megas.some((m) => m.kind === 'elevator' && m.body === bodyId && m.finished !== undefined)) return '우주 엘리베이터가 있는 천체의 궤도에만 지을 수 있음';
       return (def.tile === 'solar' || def.radiates) && !edge(tile) ? '가장 바깥 칸에만 지을 수 있음' : null;
     },
     factor(_, trace) { trace?.push(['대기 없음', '', SHIP_ENV]); return SHIP_ENV; },
     comfort: (tile) => (spins(rings, tile) ? 1 : RULES.ship.comfort), cooling: cellCount(rings) * RULES.space.station.cooling, radiator: (tile) => (edge(tile) ? 1 : 0), heatKey, podEnergy: RULES.pods.perUnit,
   };
 }
+/** 거대 거주구는 환경 불이익이 없고 고리 전체에 중력이 있다 */
+function habitatSite(state: GameState, c: Colony): Site {
+  const base = orbitSite(state, c.bodyId, HABITAT.rings, `o${c.id}`);
+  return {
+    ...base, env: 1, envRows: [], lowG: (tile) => (spinAt(c, tile) || tile < 0 ? 1 : LOW_G),
+    value(tile, metric, trace) { if (metric !== 'solar') return base.value(tile, metric, trace); trace?.push(['항성 거리', '', base.body.flux], ['우주용 보정', '×', RULES.ship.solar]); if (!edgeAt(c, tile)) trace?.push(['안쪽 칸이라 가려짐', '×', 0]); return edgeAt(c, tile) ? base.body.flux * RULES.ship.solar : 0; },
+    problem(tile, def) {
+      if (tile >= HABITAT.cells) return '없는 칸';
+      if (!def.space) return '우주에는 지을 수 없음';
+      if (def.place === 'gas' && base.body.type !== 'gas') return '가스 행성 궤도의 우주 거점에만 지을 수 있음';
+      return (def.tile === 'solar' || def.radiates) && !edgeAt(c, tile) ? '가장 바깥 칸에만 지을 수 있음' : null;
+    },
+    factor: () => 1, comfort: (tile) => (spinAt(c, tile) ? 1 : RULES.ship.comfort), cooling: HABITAT.cells * RULES.space.station.cooling, radiator: (tile) => (edgeAt(c, tile) ? 1 : 0),
+  };
+}
+/** 그 행성의 열을 궤도에서 식히는 엘리베이터 열 배출 모듈 (9.4) */
+const pipes = (state: GameState, body: string) => (state.megas.length ? state.colonies.reduce((a, c) => a + (c.bodyId !== body || c.abandoned || c.kind !== 'orbit' ? 0 : c.facilities.reduce((n, f) => n + (f.idle || f.demolishing || f.broken ? 0 : defOf(f).cools ?? 0), 0)), 0) : 0);
 export function siteOf(state: GameState, colony: Colony): Site {
+  if (colony.habitat) return habitatSite(state, colony);
   if (colony.kind === 'orbit') return orbitSite(state, colony.bodyId, colony.rings!, `o${colony.id}`);
-  if (!isShip(colony)) return surfaceSite(surfaceOf(state, colony.bodyId));
+  if (!isShip(colony)) { const s = surfaceSite(surfaceOf(state, colony.bodyId)), more = pipes(state, colony.bodyId); return more ? { ...s, cooling: s.cooling + more } : s; }
   const body = getWorld(state.world).system.bodies.find((b) => b.id === colony.bodyId)!, cells = hullCells(state, colony), removed = colony.hull!.removed;
   const solar = body.flux * RULES.ship.solar;
   return {
-    body, surface: null, env: SHIP_ENV, envRows: [['대기 없음', '×', SHIP_ENV]], extraction: 1, lowG: () => LOW_G,
+    body, surface: null, env: SHIP_ENV, gravity: 1, envRows: [['대기 없음', '×', SHIP_ENV]], extraction: 1, lowG: () => LOW_G,
     value(_, metric, trace) { if (metric !== 'solar') return 1; trace?.push(['항성 거리', '', body.flux], ['우주용 보정', '×', RULES.ship.solar]); return solar; },
     hydro: () => 1,
     problem(tile, def) {
@@ -107,9 +140,24 @@ export function siteOf(state: GameState, colony: Colony): Site {
     comfort: () => RULES.ship.comfort, cooling: (cells.length - removed.length) * RULES.ship.heatPerCell, radiator: () => 1, heatKey: 'ship', podEnergy: RULES.pods.perUnit,
   };
 }
-export const nameIn = (colony: Colony | null, type: string) => { const d = facilityDef(type); return colony && inSpace(colony) ? d.space ?? d.name : d.name; };
-export function costAt(site: Site, tile: number, def: FacilityDef): Amounts {
-  const k = site.factor(tile, undefined, def);
+const caught = new Map<string, FacilityDef>();
+/** 그 천체에서의 시설 값. 미행성 포획 시설은 소행성의 미행성이 자원과 양을 정한다 (5.1) */
+export function defAt(def: FacilityDef, body: Body, c?: Colony | null): FacilityDef {
+  const hull = c?.hull, k = hull?.power ?? 1;
+  if (hull && k !== 1 && def.place === 'ship' && def.category === '에너지') { const by = (a: Amounts) => Object.fromEntries(entries(a).map(([r, v]) => [r, v * k])) as Amounts; return { ...def, outputs: by(def.outputs), inputs: by(def.inputs), heat: (def.heat ?? 0) * k }; }
+  if (hull?.room && def.id === 'control') return { ...def, housing: def.housing! + hull.room };
+  if (!def.capture || !body.swarm) return def;
+  const key = `${def.name}|${body.swarm.density}|${body.swarm.trait}`, old = caught.get(key), id = RESOURCES.find((r) => r.name === SWARM_RESOURCE[body.swarm!.trait])!.id;
+  if (old) return old;
+  const out = { ...def, outputs: { [id]: def.capture * DENSITY_RATE[body.swarm.density] } };
+  caught.set(key, out);
+  return out;
+}
+export const nameIn = (colony: Pick<Colony, 'kind'> | null, x: string | { type: string; tier?: number }) => { const d = typeof x === 'string' ? facilityDef(x) : defOf(x); return colony && inSpace(colony) ? d.space ?? d.name : d.name; };
+/** 그 자리의 건설비. 시공 표준화 연구와 모디파이어도 넣는다 */
+export const costFactor = (state: GameState, type: string) => factor(state, `cost.${fieldOf(type)}`) * factor(state, 'cost.all');
+export function costAt(state: GameState, site: Site, tile: number, def: FacilityDef): Amounts {
+  const k = site.factor(tile, undefined, def) * costFactor(state, def.id);
   return Object.fromEntries(entries(def.cost).map(([r, v]) => [r, Math.round(v * k)]));
 }
 
@@ -155,20 +203,24 @@ export type Way = 'up' | 'down' | 'level';
 export const wayOf = (from: Colony | null, to: Colony | null): Way => (from && inSpace(from) ? (to && inSpace(to) ? 'level' : 'down') : 'up');
 /** 같은 천체계에 우주 관제소가 돌고 있으면 떠나는 미션의 추진제가 줄어든다 (4.4) */
 export function controlFactor(state: GameState, bodyId: string): number {
+  return (1 - Math.max(0, ...hubFacilities(state, bodyId, 'spaceControl').map((f) => RULES.tiers.control[(f.tier ?? 1) - 1]))) * factor(state, 'fuel');
+}
+/** 같은 천체계에서 돌고 있는 그 종류의 시설 */
+export function hubFacilities(state: GameState, bodyId: string, type: string) {
   const hub = (id: string) => { const b = bodyAt(state, id); return b.kind === 'moon' ? b.parent! : b.id; }, here = hub(bodyId);
-  return state.colonies.some((c) => !c.abandoned && hub(c.bodyId) === here && c.facilities.some((f) => f.type === 'spaceControl' && !f.idle && !f.demolishing && !f.broken)) ? 1 - RULES.space.controlSave : 1;
+  return state.colonies.flatMap((c) => (c.abandoned || hub(c.bodyId) !== here ? [] : c.facilities.filter((f) => f.type === type && !f.idle && !f.demolishing && !f.broken)));
 }
 /** 셔틀 한 번에 드는 추진제 = (화물 + 선체) × Δv ÷ 분사 속도 × 규모 계수. 한쪽은 빈 채로 다닌다. */
 export function tripParts(state: GameState, bodyId: string, way: Way, slots: number, pad: Colony | null) {
   const S = RULES.shuttle, body = bodyAt(state, bodyId), level = way === 'level', up = way !== 'down';
   const lift = level ? RULES.space.levelSpeed : liftSpeed(body), land = level ? lift : landSpeed(body), hull = S.capacity * S.hull;
-  const efficiency = level ? 1 : launchEfficiency(state, pad), save = controlFactor(state, bodyId), k = S.scale / S.exhaust * save;
+  const efficiency = level ? 1 : launchEfficiency(state, pad), save = controlFactor(state, bodyId) * factor(state, 'fuel.lift'), k = S.scale / S.exhaust * save;
   const ups = (hull + (up ? slots : 0)) * lift / efficiency * k, downs = (hull + (up ? 0 : slots)) * land * k;
   return { hull, lift, land, efficiency, save, ups, downs, total: ups + downs };
 }
 /** 배가 대는 곳 (4.3). ground = 저중력 지표에 직접 착륙, shuttle = 지표까지 셔틀로 이어짐, dock = 정박하는 거점 */
 export interface Port { body: Body; ground: boolean; shuttle: boolean; dock: number | null }
-export const stationAt = (state: GameState, bodyId: string) => state.colonies.find((c) => inSpace(c) && !c.abandoned && c.bodyId === bodyId);
+export const stationAt = (state: GameState, bodyId: string) => state.colonies.find((c) => inSpace(c) && !c.abandoned && !c.habitat && c.bodyId === bodyId);
 /** 그 천체의 지표나 궤도로 가는 배가 대는 곳. 고중력 천체의 지표는 궤도 거점이 있어야 한다 */
 export function portAt(state: GameState, bodyId: string, where: 'surface' | 'orbit', colony: Colony | null): Port | null {
   const body = bodyAt(state, bodyId), dock = colony && !colony.abandoned ? colony.id : null;

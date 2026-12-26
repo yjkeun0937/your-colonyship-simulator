@@ -13,7 +13,7 @@ export function surveyAll(state: GameState): GameState {
 }
 /** 지표 거점의 경제와 공사만 보기 위한 상태: 거점 하나에 기본 시설, 자원, 사람이 갖춰져 있고 개척선은 없다 */
 export function ground(options: WorldOptions): GameState {
-  const state = surveyAll(newGame(options)), tile = recommendSite(state), s = surfaceOf(state, state.bodyId), site = surfaceSite(s);
+  const state = surveyAll(newGame(options, undefined, undefined, false, { calm: true })), tile = recommendSite(state), s = surfaceOf(state, state.bodyId), site = surfaceSite(s);
   state.colonies = [];
   const c = foundColony(state, tile, facilityDef('base').cost);
   c.stock = emptyStock();

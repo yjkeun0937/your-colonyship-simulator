@@ -142,5 +142,21 @@
   "group": "가공 3단계",
   "level": 3,
   "storage": "solid"
+ },
+ {
+  "id": "antimatter",
+  "name": "반물질",
+  "icon": "✨",
+  "group": "가공 3단계",
+  "level": 3,
+  "storage": "energy"
+ },
+ {
+  "id": "swarm",
+  "name": "스웜 구획",
+  "icon": "🪞",
+  "group": "가공 3단계",
+  "level": 4,
+  "storage": "solid"
  }
 ]

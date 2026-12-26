@@ -1,67 +1,555 @@
 {
- "_": "출발 연도별 도착 상태. 기획 문서 3.2의 기본 보급과 추천 적재, 8.6의 해동 사고. 항해에 걸리는 해는 거리 ÷ 순항 속도(3.1).",
+ "_": "출발 연도별 값과 항해. 기본 보급과 추천 적재는 기획 문서 3.2, 항해 이벤트는 3.3. 항해에 걸리는 해는 거리 ÷ 순항 속도(3.1).",
  "years": {
   "2050": {
    "speed": 0.03,
    "accident": 0.02,
    "reactor": "I",
-   "drones": 10,
-   "androids": 0,
-   "stock": {
-    "metal": 4000,
+   "survival": 0.9,
+   "sleep": [
+    6,
+    14
+   ],
+   "spare": 10,
+   "grade": 0.25,
+   "basic": {
+    "metal": 3000,
     "polymer": 2000,
     "parts": 1000,
     "precision": 200,
     "goods": 500,
     "food": 500,
-    "water": 1500,
-    "volatiles": 1000,
-    "propellant": 3000,
+    "water": 500,
+    "propellant": 2000,
     "fissionFuel": 1650
-   }
+   },
+   "holds": [
+    {
+     "metal": 1000
+    },
+    {
+     "water": 1000
+    },
+    {
+     "volatiles": 1000
+    },
+    {
+     "propellant": 1000
+    }
+   ],
+   "machines": [
+    "drones"
+   ]
   },
   "2070": {
    "speed": 0.06,
    "accident": 0.01,
    "reactor": "II",
-   "drones": 10,
-   "androids": 4,
-   "stock": {
-    "metal": 4000,
-    "polymer": 3000,
-    "parts": 2000,
+   "survival": 0.98,
+   "sleep": [
+    9,
+    21
+   ],
+   "spare": 15,
+   "grade": 0.55,
+   "basic": {
+    "metal": 3000,
+    "polymer": 2500,
+    "parts": 1500,
     "precision": 400,
     "goods": 750,
     "food": 750,
-    "water": 1750,
-    "volatiles": 1000,
-    "propellant": 5000,
+    "water": 750,
+    "propellant": 3000,
     "fissionFuel": 1980
-   }
+   },
+   "holds": [
+    {
+     "metal": 1000
+    },
+    {
+     "polymer": 500,
+     "parts": 500
+    },
+    {
+     "water": 1000
+    },
+    {
+     "volatiles": 1000
+    },
+    {
+     "propellant": 1000
+    },
+    {
+     "propellant": 1000
+    }
+   ],
+   "machines": [
+    "drones",
+    "androids"
+   ]
   },
   "2090": {
    "speed": 0.12,
    "accident": 0.005,
    "reactor": "III",
-   "drones": 20,
-   "androids": 8,
-   "stock": {
-    "metal": 6000,
-    "polymer": 3500,
-    "parts": 2500,
+   "survival": 0.995,
+   "sleep": [
+    15,
+    35
+   ],
+   "spare": 25,
+   "grade": 0.85,
+   "basic": {
+    "metal": 3000,
+    "polymer": 3000,
+    "parts": 2000,
     "precision": 600,
     "goods": 1250,
     "food": 1250,
-    "water": 3250,
-    "volatiles": 2000,
-    "propellant": 8000,
-    "fusionFuel": 2560
-   }
+    "water": 1250,
+    "propellant": 5000,
+    "fusionFuel": 2060
+   },
+   "holds": [
+    {
+     "metal": 1000
+    },
+    {
+     "metal": 1000
+    },
+    {
+     "metal": 1000
+    },
+    {
+     "polymer": 500,
+     "parts": 500
+    },
+    {
+     "water": 1000
+    },
+    {
+     "water": 1000
+    },
+    {
+     "volatiles": 1000
+    },
+    {
+     "volatiles": 1000
+    },
+    {
+     "propellant": 1000
+    },
+    {
+     "propellant": 1000
+    },
+    {
+     "propellant": 1000
+    },
+    {
+     "fusionFuel": 500
+    }
+   ],
+   "machines": [
+    "drones",
+    "drones",
+    "androids",
+    "androids"
+   ]
   }
  },
  "distance": {
   "keiron": 11.9,
   "min": 4,
   "max": 12
- }
+ },
+ "load": {
+  "drones": 10,
+  "androids": 4,
+  "hold": 1000
+ },
+ "rush": {
+  "1": {
+   "survival": 0.8,
+   "out": 0.9,
+   "loss": 0.25,
+   "more": 0.5,
+   "grade": 0.2
+  },
+  "3": {
+   "survival": 0.88,
+   "out": 0.95,
+   "loss": 0.15,
+   "more": 0.4,
+   "grade": 0.3
+  },
+  "5": {
+   "survival": 0.94,
+   "out": 0.97,
+   "loss": 0.05,
+   "more": 0.25,
+   "grade": 0.4
+  },
+  "size": [
+   0.2,
+   0.4
+  ]
+ },
+ "crew": 5,
+ "grade": {
+  "weights": {
+   "거주성": 0.2,
+   "자원": 0.08,
+   "에너지": 0.08,
+   "접근성": 0.08,
+   "안전": 0.1,
+   "확장성": 0.06,
+   "개척선": 0.25,
+   "출발 상황": 0.15
+  },
+  "cuts": [
+   0.46,
+   0.55,
+   0.64,
+   0.76,
+   0.81,
+   0.86
+  ],
+  "flare": {
+   "F": 0.85,
+   "G": 0.8,
+   "K": 0.65,
+   "M": 0.4
+  },
+  "normal": 0.6,
+  "air": {
+   "breathable": 1,
+   "mask": 0.85,
+   "suit": 0.5,
+   "none": 0.4,
+   "hostile": 0.25
+  },
+  "resource": {
+   "terra": [
+    1,
+    0.7,
+    0.5,
+    0.7,
+    0.5,
+    0.5
+   ],
+   "ocean": [
+    1,
+    0.3,
+    0.5,
+    0.7,
+    0.5,
+    0.5
+   ],
+   "arid": [
+    0.5,
+    0.7,
+    0.5,
+    0.3,
+    0.5,
+    0.5
+   ],
+   "cold": [
+    1,
+    0.7,
+    0.5,
+    0.3,
+    0.5,
+    0.5
+   ],
+   "barren": [
+    0.3,
+    0.7,
+    0.5,
+    0,
+    0.5,
+    0.5
+   ],
+   "frozen": [
+    1,
+    0.3,
+    0,
+    0.3,
+    0.5,
+    0
+   ],
+   "volcanic": [
+    0.3,
+    1,
+    0.7,
+    0.3,
+    0.5,
+    0.5
+   ],
+   "gas": [
+    0,
+    0,
+    0,
+    1,
+    0,
+    0
+   ],
+   "belt": [
+    0.7,
+    1,
+    1,
+    0.7,
+    1,
+    1
+   ]
+  }
+ },
+ "luck": {
+  "dire": [
+   -60,
+   -38
+  ],
+  "bad": [
+   -34,
+   -14
+  ],
+  "normal": [
+   -10,
+   10
+  ],
+  "good": [
+   14,
+   34
+  ],
+  "blessed": [
+   38,
+   60
+  ]
+ },
+ "events": {
+  "impact": {
+   "m": [
+    1,
+    3
+   ],
+   "score": [
+    -5,
+    -13
+   ]
+  },
+  "particle": {
+   "m": [
+    0.05,
+    0.2
+   ],
+   "score": [
+    -5,
+    -13
+   ]
+  },
+  "nebula": {
+   "m": [
+    1,
+    1
+   ],
+   "score": [
+    -5,
+    -5
+   ]
+  },
+  "data": {
+   "m": [
+    250,
+    750
+   ],
+   "score": [
+    4,
+    10
+   ]
+  },
+  "aiUp": {
+   "m": [
+    0.2,
+    0.2
+   ],
+   "score": [
+    8,
+    8
+   ]
+  },
+  "sleepFail": {
+   "m": [
+    0.05,
+    0.2
+   ],
+   "score": [
+    -6,
+    -18
+   ]
+  },
+  "lifeLack": {
+   "m": [
+    1,
+    2
+   ],
+   "score": [
+    -4,
+    -7
+   ]
+  },
+  "expert": {
+   "m": [
+    0.03,
+    0.08
+   ],
+   "score": [
+    -4,
+    -8
+   ]
+  },
+  "foodBad": {
+   "m": [
+    0.3,
+    0.6
+   ],
+   "score": [
+    -3,
+    -6
+   ]
+  },
+  "foodGood": {
+   "m": [
+    0.5,
+    1
+   ],
+   "score": [
+    3,
+    6
+   ]
+  },
+  "crop": {
+   "m": [
+    2,
+    5
+   ],
+   "score": [
+    -4,
+    -8
+   ]
+  },
+  "droneLoss": {
+   "m": [
+    0.2,
+    0.4
+   ],
+   "score": [
+    -4,
+    -8
+   ]
+  },
+  "womb": {
+   "m": [
+    1,
+    2
+   ],
+   "score": [
+    -5,
+    -8
+   ]
+  },
+  "defect": {
+   "m": [
+    0.2,
+    0.4
+   ],
+   "score": [
+    -6,
+    -10
+   ]
+  },
+  "drift": {
+   "m": [
+    0.3,
+    0.3
+   ],
+   "score": [
+    -8,
+    -8
+   ]
+  },
+  "flares": {
+   "m": [
+    1.5,
+    1.5
+   ],
+   "score": [
+    -5,
+    -5
+   ]
+  },
+  "finds": {
+   "m": [
+    1.5,
+    1.5
+   ],
+   "score": [
+    8,
+    8
+   ]
+  },
+  "fuel": {
+   "m": [
+    0.3,
+    0.6
+   ],
+   "score": [
+    4,
+    8
+   ]
+  },
+  "housing": {
+   "m": [
+    2,
+    5
+   ],
+   "score": [
+    4,
+    8
+   ]
+  },
+  "caught": {
+   "m": [
+    800,
+    1600
+   ],
+   "score": [
+    5,
+    10
+   ]
+  },
+  "survey": {
+   "m": [
+    1,
+    1
+   ],
+   "score": [
+    6,
+    6
+   ]
+  }
+ },
+ "hidden": {
+  "defect": [
+   1,
+   8
+  ],
+  "drift": [
+   15,
+   50
+  ]
+ },
+ "partial": [
+  0.3,
+  0.6
+ ]
 }

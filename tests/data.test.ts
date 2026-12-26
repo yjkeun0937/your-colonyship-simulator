@@ -10,14 +10,14 @@ test('시설이 가리키는 자원과 타일 항목이 모두 있다', () => {
     for (const r of [...entries(d.cost), ...entries(d.inputs), ...entries(d.outputs)].map(([k]) => k).concat(d.raw)) expect(RESOURCE_IDS, `${d.name}: ${r}`).toContain(r);
     for (const m of [d.tile, ...Object.values(d.outputTiles ?? {})]) if (m && m !== 'hydro') expect(METRICS, `${d.name}: ${m}`).toHaveProperty(m);
     for (const r of d.raw) expect(d.inputs[r], `${d.name} 원료 ${r}`).toBeGreaterThan(0);
-    expect(d.days).toBeGreaterThan(0);
+    if (!d.mega) expect(d.days).toBeGreaterThan(0);
   }
 });
 test('id가 겹치지 않고 시작 시설과 자원이 있다', () => {
   expect(new Set(FACILITIES.map((d) => d.id)).size).toBe(FACILITIES.length);
   for (const [y, v] of Object.entries(START.years)) {
     for (const c of shipCells(y)) if (c.first) expect(facilityDef(c.first)).toBeDefined();
-    for (const [r] of entries(v.stock)) expect(resource[r]).toBeDefined();
+    for (const [r] of entries(v.basic)) expect(resource[r]).toBeDefined();
   }
 });
 test('시작 자원이 저장 상한 안에 있어 첫 달에 버려지지 않는다', () => {

@@ -1,25 +1,26 @@
+import { prefs } from './prefs';
 import { signal } from '@preact/signals';
 import { RULES } from '../sim/data';
 import { computeMonth, type MonthReport } from '../sim/economy';
 import { lookAhead, type Shortfall } from '../sim/forecast';
 import { advanceDay } from '../sim/tick';
 import { settleLabor, spareLabor } from '../sim/missions';
-import { newGame } from '../sim/state';
+import { arrive, depart, type Trip } from '../sim/departure';
 import { emptyCargo, fleet, oneOrder, orderExpedition, surfaceColony, orbitColony, type ExpeditionDraft, type TransportDraft } from '../sim/transport';
 import { inSpace } from '../sim/site';
 import { voyageDays } from '../sim/ships';
-import type { Cargo, Colony, GameState, WorldOptions } from '../sim/types';
+import type { Cargo, Colony, GameState } from '../sim/types';
 import { LIFE_WORDS, bodiesOf, bodyOf, howFor, stageOf } from '../sim/explore';
 import { hasLife } from '../world';
 import { loadAuto, saveAuto } from './save';
 
-export type Screen = 'title' | 'setup' | 'game';
-export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions' | 'ships';
+export type Screen = 'title' | 'setup' | 'load' | 'voyage' | 'game';
+export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions' | 'ships' | 'research' | 'policy' | 'stats' | 'mega';
 export const screen = signal<Screen>('title');
 export const tab = signal<Tab>('map');
 /** 게임 상태는 그 자리에서 바뀌고, rev가 오르면 화면을 다시 그린다 */
 export const rev = signal(0);
-export const speed = signal(0); // 속도 단계 (0부터)
+export const speed = signal(prefs.value.speed); // 속도 단계 (0부터)
 export const playing = signal(false);
 export const pickedTile = signal<number | null>(null);
 export const pickedFacility = signal<string | null>(null);
@@ -27,8 +28,7 @@ export const invest = signal(1);
 export const heatmap = signal<string>('terrain');
 export const showAll = signal(false);
 export const saveFailed = signal(false);
-export const pauseOnWarning = signal(true);
-export const dialog = signal<{ title: string; lines: string[]; ok: string; action: () => void; /** 알리기만 하는 창. 확인 버튼 하나만 있다 */ info?: boolean } | null>(null);
+export const dialog = signal<{ title: string; lines: string[]; ok: string; action: () => void; /** 알리기만 하는 창. 확인 버튼 하나만 있다 */ info?: boolean; /** 확인 버튼을 위험한 조작으로 칠하지 않는다 */ good?: boolean } | null>(null);
 
 let game: GameState | null = null;
 export const state = () => game!;
@@ -57,7 +57,7 @@ export function nearest(body: string, not: number | null = null, docked = false)
   const list = game!.colonies.filter((c) => !c.abandoned && c.id !== not), days = (c: Colony) => voyageDays(game!, 1, c.bodyId, body) + (inSpace(c) ? 0 : 0.5) + (c.kind === 'ship' ? -0.1 : 0) + (docked && c.bodyId !== body && !game!.ships.some((x) => x.at === c.id && x.mission === null) ? 1e5 : 0);
   return list.length ? list.reduce((a, c) => (days(c) < days(a) ? c : a)) : null;
 }
-export const colonyIcon = (c: Colony) => ({ ship: '🚀', orbit: '🛰', surface: '🏙' })[c.kind];
+export const colonyIcon = (c: Colony) => (c.habitat ? '🏞️' : { ship: '🚀', orbit: '🛰', surface: '🏙' }[c.kind]);
 export function goTo(where: Place, id = game!.bodyId) {
   if (game!.arriving) where = 'system';
   if (where === 'surface' && !canMap(id)) { pickedBody.value = id; where = 'system'; }
@@ -95,12 +95,15 @@ export function setGame(next: GameState) {
   game = next;
   for (const c of next.colonies) settleLabor(next, c);
   playing.value = false; tab.value = 'map'; stash.clear(); draftKey = ''; place.value = next.arriving ? 'system' : 'space'; spaceId.value = lastColony.value = next.colonies[0].id; mapBody.value = next.bodyId; pickedBody.value = null; survey.value = null; draft.value = null; haul.value = null; design.value = null; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
-  screen.value = 'game';
+  screen.value = next.voyage && !next.voyage.done ? 'voyage' : 'game';
   rev.value++;
 }
 const lifeText = (names: string[]) => [`${LIFE_WORDS} ${names.join(', ')}에서 생명체를 직접 확인하였습니다.`, '외계 생명체의 존재를 직접 확인한 첫 사례가 되었습니다.'];
-export function startGame(options: WorldOptions, departure: string, name: string) {
-  setGame(newGame(options, departure, name, true));
+/** 출발: 항해에서 일어날 일을 정하고 항해 화면을 연다 */
+export function launch(t: Trip) { setGame(depart(t, Math.floor(Math.random() * 4294967296))); void autosave(); }
+/** 항해를 마치고 머무를 궤도를 고르러 간다 */
+export function enterSystem() {
+  arrive(game!); setGame(game!);
   const alive = bodiesOf(game!).filter((b) => stageOf(game!, b.id) > 0 && hasLife(b)).map((b) => b.name);
   if (alive.length) dialog.value = { title: '생명 확인', lines: lifeText(alive), ok: '확인', info: true, action: () => {} };
   void autosave();
@@ -141,7 +144,7 @@ export function openSurvey(id: string | null = null, tile: number | null = null)
   openDesign('survey');
 }
 let resume = false;
-export function openDesign(kind: 'expedition' | 'transport' | 'survey') { if (!design.value) resume = playing.value; playing.value = false; design.value = kind; }
+export function openDesign(kind: 'expedition' | 'transport' | 'survey') { if (!design.value) resume = playing.value; if (prefs.value.design) playing.value = false; design.value = kind; }
 export function closeDesign() { design.value = null; if (resume && !game!.over) playing.value = true; resume = false; }
 /** 자리마다 따로 담아 두는 건설 묶음. 다른 거점을 보고 와도 남아 있다 */
 const stash = new Map<string, ExpeditionDraft>();
@@ -174,8 +177,8 @@ export function foretell(d: ExpeditionDraft): Shortfall[] {
 export async function autosave() { if (game) saveFailed.value = !(await saveAuto(game)); }
 /** 이 게임에서 처음 확인한 생명인지. 도착할 때 이미 알던 천체가 있으면 아니다 */
 const firstLife = (logId: number) => { const g = game!, found = bodiesOf(g).filter((b) => stageOf(g, b.id) > 0 && hasLife(b)); return found.length === 1 && !g.log.some((l) => l.id < logId && l.text.startsWith(LIFE_WORDS)); };
-let last = 0, debt = 0, savedYear = 0;
-const { secondsPerDay, speeds, daysPerMonth, monthsPerYear } = RULES.time;
+let last = 0, debt = 0, savedAt = 0;
+const { secondsPerDay, speeds, daysPerMonth } = RULES.time;
 function frame(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
@@ -189,13 +192,13 @@ function frame(now: number) {
       const fresh = game.log.filter((l) => l.id > lastLog);
       const life = fresh.find((l) => l.text.startsWith(LIFE_WORDS));
       if (life) { dialog.value = { title: '생명 확인', lines: firstLife(life.id) ? [life.text, '외계 생명체의 존재를 직접 확인한 첫 사례가 되었습니다.'] : [life.text], ok: '확인', info: true, action: () => {} }; debt = 0; break; }
-      if (pauseOnWarning.value && fresh.some((l) => l.stop)) { playing.value = false; debt = 0; break; }
+      if (game.end && !game.end.seen || fresh.some((l) => l.stop && prefs.value.stop[l.stop])) { playing.value = false; debt = 0; break; }
       if (performance.now() > until) { debt = Math.min(debt, 1); break; }
     }
     if (moved && spaceId.value !== null && !colonyById(spaceId.value)) visitColony(shipColony()); // 보고 있던 우주 거점이 추락함
     if (moved) rev.value++;
-    const year = Math.floor(game.day / daysPerMonth / monthsPerYear);
-    if (year !== savedYear) { savedYear = year; void autosave(); }
+    const turn = prefs.value.save ? Math.floor(game.day / daysPerMonth / prefs.value.save) : savedAt;
+    if (turn !== savedAt) { savedAt = turn; void autosave(); }
   }
   requestAnimationFrame(frame);
 }

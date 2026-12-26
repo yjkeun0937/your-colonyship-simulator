@@ -1,8 +1,13 @@
 import { signal } from '@preact/signals';
-import { RULES, resource } from '../sim/data';
+import { FIELDS, FIELD_NAME } from '../sim/effects';
+import { incomeOf } from '../sim/research';
+import { SocialCell } from './Society';
+import { labsNow, progressOf } from './Research';
+import { RULES, TECHS, resource } from '../sim/data';
 import { crewOf, laborRoom } from '../sim/labor';
 import { monthsLeft } from '../sim/tick';
 import { sleepersOf } from '../sim/missions';
+import { has } from '../sim/research';
 import { siteOf } from '../sim/site';
 import { aboard } from '../sim/transport';
 import { colony, playing, rev, report, reportOf, scope, speed, state, tab } from '../app/store';
@@ -13,8 +18,10 @@ import { openMenu } from './Menu';
 
 const GROUPS: ResourceId[][] = [
   ['food', 'water', 'ore', 'rareOre', 'volatiles', 'carbon'], ['metal', 'polymer', 'goods', 'parts', 'precision'],
-  ['alloy', 'composite', 'frame'], ['energy', 'fissionFuel', 'fusionFuel', 'propellant'],
+  ['alloy', 'composite', 'frame', 'antimatter', 'swarm'], ['energy', 'fissionFuel', 'fusionFuel', 'propellant'],
 ];
+/** 후반 자원은 기술을 얻거나 비축이 생긴 뒤에만 보인다 */
+const LATE: Partial<Record<ResourceId, string>> = { antimatter: 'energy20', swarm: 'space23' };
 export const logOpen = signal(false);
 export function resourceTip(id: ResourceId) {
   const all = scope.value === 'all' ? living() : [];
@@ -51,13 +58,14 @@ function resourceClass(id: ResourceId, c: Colony) {
 export function setPlaying(v: boolean) { if (!state().over) playing.value = v; }
 export function TopBar() {
   rev.value;
-  const s = state(), c = colony(), r = report(), crew = crewOf(s.missions, c.id), room = laborRoom(c, s.missions).balance;
+  const s = state(), c = colony(), r = report(), crew = crewOf(s.missions, c.id), room = laborRoom(s, c).balance;
   const list = scope.value === 'all' ? living() : [c], away = scope.value === 'all' ? inTransit(s) : { people: 0, drones: 0, androids: 0, full: 0 }, total = (f: (x: Colony) => number) => list.reduce((a, x) => a + f(x), 0);
   const mark = (id: ResourceId) => { const k = list.map((x) => resourceClass(id, x)); return (['bad', 'warn'] as const).find((x) => k.includes(x)) ?? (k.every((x) => x === 'full') ? 'full' : ''); };
   const machines = (m: { active: number; stored: number }) => m.active + m.stored;
   const labor = (k: 'human' | 'drone' | 'android', total: number) => `${num(r.labor.used[k] + crew[k])}/${num(total)}`;
   const warnings = s.log.filter((l) => l.kind === 'bad' || l.kind === 'warn').length;
-  return <header class="topbar">
+  const seen = (id: ResourceId) => !LATE[id] || has(s, LATE[id]!) || s.colonies.some((x) => x.stock[id] > 0);
+  return <header class={`topbar ${seen('antimatter') || seen('swarm') ? 'late' : ''}`}>
     <div class="clock">
       <Tip body={() => <div class="trace"><b>{s.startYear}년에 도착</b><Row name="도착 이후">{sinceText(s)}</Row></div>}><b>{dateText(s)}</b></Tip>
       <div class="speeds">
@@ -70,20 +78,24 @@ export function TopBar() {
       <span>깨어 있음 <b>{num((total((x) => x.people) + away.people) * 100)}</b></span><span>동면 <b>{num(total(sleepersOf) + away.full)}</b></span><span>드론 <b>{total((x) => machines(x.drones)) + away.drones}</b> · 안드 <b>{total((x) => machines(x.androids)) + away.androids}</b></span>
     </div>
     {GROUPS.map((g, i) => <div key={i} class="cell resources" onClick={() => { tab.value = 'resources'; }}>
-      {g.map((id) => { const net = total((x) => reportOf(x).after[id] - x.stock[id]); return <Tip key={id} class={mark(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(total((x) => x.stock[id]))}</b><small class={net < -0.05 ? 'neg' : ''}>{signed(net)}</small></Tip>; })}
+      {g.filter(seen).map((id) => { const net = total((x) => reportOf(x).after[id] - x.stock[id]); return <Tip key={id} class={mark(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(total((x) => x.stock[id]))}</b><small class={net < -0.05 ? 'neg' : ''}>{signed(net)}</small></Tip>; })}
     </div>)}
     <div class="cell balance" onClick={() => { tab.value = 'people'; }}>
-      <span>{c.name} 남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b>
-      <span>사람 <em>{labor('human', c.people)}</em> 드론 <em>{labor('drone', machines(c.drones))}</em> 안드 <em>{labor('android', machines(c.androids))}</em></span>
+      <div><span title={c.name}>남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b></div>
+      <div class="who"><span>사람 <em>{labor('human', c.people)}</em></span><span>드론 <em>{labor('drone', machines(c.drones))}</em></span><span>안드 <em>{labor('android', machines(c.androids))}</em></span></div>
     </div>
-    <div class="cell people">
+    <div class="cell people" onClick={() => { tab.value = 'research'; }}>
+      {(() => { const income = incomeOf(s, labsNow(s)), none = FIELDS.filter((f) => !s.research.queue[f].length).length; return <Tip body={() => <div class="trace"><b>🔬 연구 (매달)</b>{FIELDS.map((f) => { const p = progressOf(s, f, income); return <Row key={f} name={`${FIELD_NAME[f]} +${num(income.total[f])}`}>{p ? `${p.name} ${pct(p.share)}` : <span class="warn">대상 없음</span>}</Row>; })}</div>}>🔬 연구 <b class={none ? 'warn' : ''}>{num(FIELDS.reduce((a, f) => a + income.total[f], 0))}</b><br /><small class="muted">기술 {s.research.done.length}/{TECHS.length}</small></Tip>; })()}
+    </div>
+    <SocialCell />
+    <div class="cell people ratios">
       <Tip body={() => <div class="trace"><b>편의 비율</b><Row name="총 편의">{num(r.comfort)}</Row><Row name="주민">{c.people}단위</Row><Row name="1.00 이상이면 충분">{r.comfortRatio?.toFixed(2) ?? '-'}</Row></div>}>편의 <b class={(r.comfortRatio ?? 1) < 1 ? 'warn' : ''}>{r.comfortRatio?.toFixed(2) ?? '-'}</b></Tip>
       <Tip body={() => <div class="trace"><b>거주 비율</b><Row name="총 거주">{num(r.housing)}</Row><Row name="주민">{c.people}단위</Row></div>}>거주 <b class={(r.housingRatio ?? 1) < 1 ? 'warn' : ''}>{r.housingRatio?.toFixed(2) ?? '-'}</b></Tip>
       <Tip body={() => <div class="trace"><b>천체 과열</b><Row name="들어오는 열">{num(r.heatIn)}</Row><Row name="방열소">{num(r.radiated)}</Row><Row name="쌓인 열">{num(s.heat[siteOf(s, c).heatKey] ?? 0)}</Row></div>}>과열 <b class={r.heatLoss ? 'bad' : ''}>{pct(r.overheat)}</b></Tip>
     </div>
     <div class="menu">
       <button title="지난 알림" onClick={() => { logOpen.value = !logOpen.value; }}>🔔 {warnings}</button>
-      <button title="메뉴" onClick={openMenu}>☰ 메뉴</button>
+      <button title="메뉴" onClick={openMenu}>☰<span> 메뉴</span></button>
     </div>
   </header>;
 }

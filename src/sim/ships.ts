@@ -1,9 +1,10 @@
-import { RULES, entries, facilityDef } from './data';
-
+import { RULES, defOf, entries } from './data';
+import { factor } from './effects';
 import { bodyOf } from './explore';
 import { running } from './labor';
-import { controlFactor, isLowG, landSpeed, liftSpeed, tierOf, tripParts, type Port, type Way } from './site';
-import { legsOf, shipDays } from './travel';
+import { controlFactor, isLowG, isShip, landSpeed, liftSpeed, tierOf, tripParts, type Port, type Way } from './site';
+import { elevatorAt } from './mega';
+import { hubOf, legsOf, shipDays } from './travel';
 import { getWorld, surfaceOf } from './world';
 import type { Amounts, Colony, GameState, Ship } from './types';
 
@@ -20,10 +21,12 @@ export function shuttleFuel(state: GameState, body: string, way: Way, slots: num
   for (let left = slots; left > 1e-9; left -= S.capacity) sum += tripParts(state, body, way, Math.min(left, S.capacity), pad).total;
   return Math.ceil(sum);
 }
-export const voyageDays = (state: GameState, tier: number, a: string, b: string) => (a === b ? 0 : Math.ceil(shipDays(getWorld(state.world).system, bodyOf(state, a), bodyOf(state, b)) * C.tiers[tier - 1].time));
+/** 천체계 사이를 오가는 시간 (수송 일정 최적화) */
+export const travelFactor = (state: GameState, a: string, b: string) => (hubOf(bodyOf(state, a)) === hubOf(bodyOf(state, b)) ? 1 : factor(state, 'travel'));
+export const voyageDays = (state: GameState, tier: number, a: string, b: string) => (a === b ? 0 : Math.ceil(shipDays(getWorld(state.world).system, bodyOf(state, a), bodyOf(state, b)) * C.tiers[tier - 1].time * travelFactor(state, a, b)));
 /** 배 한 번의 추진제와 그 근거. driven = 질량 발사대가 떠오르기를 맡은 칸 */
 export function voyageFuel(state: GameState, tier: number, a: Port, b: Port, slots: number, driven = 0) {
-  const T = C.tiers[tier - 1], hull = T.slots * C.hull, save = controlFactor(state, a.body.id), k = S.scale / T.exhaust * save;
+  const T = C.tiers[tier - 1], hull = T.slots * C.hull, save = controlFactor(state, a.body.id) * factor(state, 'fuel.voyage'), k = S.scale / T.exhaust * save;
   const legs = legsOf(getWorld(state.world).system, a.body, b.body, b.ground ? landSpeed(b.body) : 0, a.ground ? liftSpeed(a.body) : 0);
   const amount = legs.reduce((v, [, dv], i) => v + (hull + slots - (i === 0 && a.ground ? driven : 0)) * dv * k, 0);
   return { hull, legs, exhaust: T.exhaust, save, amount: a.body.id === b.body.id && !legs.length ? 0 : Math.ceil(amount) };
@@ -75,7 +78,7 @@ export function joinFuel(state: GameState, ship: Ship, a: Port) {
 /** 놀고 있는 배를 고르는 순서: 출발 거점에 있는 배, 빨리 올 수 있는 배, 큰 배 */
 export function idleShips(state: GameState, a: Port | null): Ship[] {
   const days = (x: Ship) => (a ? voyageDays(state, x.tier, x.body, a.body.id) : 0), here = (x: Ship) => (a && x.at === a.dock ? 0 : 1);
-  return state.ships.filter((x) => x.mission === null && x.at !== null && !state.missions.some((m) => m.kind === 'scrap' && m.ship === x.id)).sort((x, y) => here(x) - here(y) || days(x) - days(y) || y.tier - x.tier || x.no - y.no);
+  return state.ships.filter((x) => x.mission === null && x.at !== null && !x.repair && !state.missions.some((m) => m.kind === 'scrap' && m.ship === x.id)).sort((x, y) => here(x) - here(y) || days(x) - days(y) || y.tier - x.tier || x.no - y.no);
 }
 /** 한 번에 다 실을 수 있는 가장 적은 척수. 출발 거점의 배만 세고, 없으면 한 척 */
 export function wantShips(state: GameState, a: Port | null, slots: number) {
@@ -88,11 +91,15 @@ export function wantShips(state: GameState, a: Port | null, slots: number) {
 // ───────────────────────── 질량 발사대 (4.4)
 /** 이번 달에 남은 발사 용량과 한 칸에 드는 에너지. 에너지가 가장 적게 드는 발사대의 자리로 센다 */
 export function driverOf(state: GameState, c: Colony) {
-  const D = RULES.space.driver, list = c.facilities.filter((f) => running(f) && facilityDef(f.type).launches);
-  if (c.kind !== 'surface' || c.abandoned || !list.length) return null;
-  const s = surfaceOf(state, c.bodyId), body = s.body, all = list.reduce((a, f) => a + facilityDef(f.type).launches!, 0);
+  const D = RULES.space.driver, list = c.facilities.filter((f) => running(f) && defOf(f).launches);
+  const lift = c.abandoned || c.habitat || isShip(c) ? null : elevatorAt(state, c.bodyId);
+  if (c.abandoned || c.kind !== 'surface' && !lift || !list.length && !lift) return null;
+  const up = lift ? { slots: lift.slots, per: RULES.elevator.energy * liftSpeed(bodyOf(state, c.bodyId)) } : null;
+  if (!list.length || c.kind !== 'surface') return { all: up!.slots, room: Math.max(0, up!.slots - (c.launched ?? 0)), speed: liftSpeed(bodyOf(state, c.bodyId)), place: 1, high: 1, per: up!.per, people: lift!.people, lift: up };
+  const s = surfaceOf(state, c.bodyId), body = s.body, all = list.reduce((a, f) => a + defOf(f).launches!, 0);
   const spots = list.map((f) => ({ place: 1 - D.equator * Math.cos(s.lat[Math.floor(f.tile / s.w)]), high: s.elev[f.tile] >= 2 ? 1 - D.high : 1 })), best = spots.reduce((p, x) => (x.place * x.high < p.place * p.high ? x : p));
-  return { all, room: Math.max(0, all - (c.launched ?? 0)), speed: liftSpeed(body), ...best, per: D.energy * liftSpeed(body) * best.place * best.high, people: isLowG(body) };
+  const per = D.energy * liftSpeed(body) * best.place * best.high * list.reduce((a, f) => a + RULES.tiers.launchEnergy[(f.tier ?? 1) - 1] * defOf(f).launches!, 0) / all, sum = all + (up?.slots ?? 0);
+  return { all: sum, room: Math.max(0, sum - (c.launched ?? 0)), speed: liftSpeed(body), ...best, per: (per * all + (up ? up.per * up.slots : 0)) / sum, people: isLowG(body) || !!lift?.people, lift: up };
 }
 /** 화물 가운데 발사대로 올릴 칸과 에너지 */
 export function drivenBy(state: GameState, c: Colony, goods: number, people: number, keep = 0) {
@@ -102,5 +109,5 @@ export function drivenBy(state: GameState, c: Colony, goods: number, people: num
   return { slots, energy: slots * d.per };
 }
 /** 남는 배 건조·해체 */
-export const yards = (c: Colony) => c.facilities.filter((f) => f.type === 'shipyard' && running(f)).length;
+export const yards = (c: Colony, tier = 1) => c.facilities.filter((f) => f.type === 'shipyard' && running(f) && (f.tier ?? 1) >= tier).length;
 export const scrapRefund = (ship: Ship): Amounts => Object.fromEntries(entries(tierOf(ship).cost).map(([r, v]) => [r, v * C.scrapRefund]));

@@ -5,7 +5,7 @@ import type { Amounts, Crew, GameState } from '../sim/types';
 
 export const num = (v: number) => (Math.abs(v) < 10 && Math.abs(v % 1) > 0.049 ? v.toFixed(1) : Math.round(v).toLocaleString());
 export const signed = (v: number) => (Math.abs(v) < 0.05 ? '0' : (v > 0 ? '+' : '−') + num(Math.abs(v)));
-export const signedInt = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v)}`;
+export const signedInt = (v: number) => `${v < 0 ? '−' : ''}${Math.round(Math.abs(v))}`;
 export const times = (v: number) => `×${v.toFixed(2)}`;
 export const pct = (v: number) => `${Math.round(v * 100)}%`;
 /** 효율의 글자색: 90~110% 흰색, 넘으면 녹색, 못 미치면 빨강. 화면에 보이는 자릿수로 가른다 */

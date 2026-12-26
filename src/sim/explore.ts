@@ -1,5 +1,8 @@
 import { FEATURES, METRICS, TYPES, clamp, distances, drawBonus, featureChance, hasLife, hash32, isHidden, layer, richVein, rng, type Body, type FeatureId, type Surface } from '../world';
 import { RULES, entries } from './data';
+import { factor } from './effects';
+import { remember } from './society';
+import { study } from './research';
 import { controlFactor, inSpace, liftSpeed } from './site';
 import { addLog, random } from './state';
 import { bodyIn, legsOf, probeDays, probeFuel } from './travel';
@@ -124,7 +127,7 @@ export function reveal(state: GameState, id: string, tiles: Iterable<number>, co
   e.tiles = [...e.tiles, ...fresh];
   const opened = new Set(fresh), out = judgeBody(state, b);
   for (const c of secretsOf(state.world, id).tiles) {
-    if (!opened.has(c.tiles[0]) || c.roll >= c.chance) continue;
+    if (!opened.has(c.tiles[0]) || c.roll >= c.chance * factor(state, 'survey.find')) continue;
     // 이미 조사한 칸은 바뀌지 않는다
     const list = c.tiles.map((t, k) => [t, c.bonus[k]]).filter(([t]) => !before.has(t));
     out.push({ kind: c.kind, tiles: list.map((x) => x[0]), bonus: list.map((x) => x[1]) });
@@ -135,6 +138,9 @@ export function reveal(state: GameState, id: string, tiles: Iterable<number>, co
 function announce(state: GameState, b: Body, list: Found[], colonyId?: number) {
   const e = state.explored[b.id];
   if (list.length) e.found = [...e.found, ...list];
+  if (list.length && state.colonies.length) study(state, 'space', RULES.research.explore.found * list.length);
+  if (list.length) state.society.year.finds++;
+  if (list.some((f) => f.kind === 'life') && !state.society.seen.includes('life')) { state.society.seen.push('life'); remember(state, 'life'); }
   for (const f of list) addLog(state, f.kind === 'unstable' ? 'warn' : 'good', `발견! ${b.name}: ${FOUND[f.kind].name}. ${foundText(b, f)}`, colonyId, undefined, true);
 }
 export const LIFE_WORDS = '놀랍게도,';
@@ -156,12 +162,13 @@ export function probeOrder(options: WorldOptions): Body[] {
 }
 export const baseWidth = (departure: string) => X.widths[(X.widthStart as Record<string, number>)[departure]];
 /** 스쳐 지나간 탐사선(1단계)과 추가 탐사선(2단계)의 결과 */
-export function arriveExplored(state: GameState) {
+export function arriveExplored(state: GameState, send = true) {
   const width = baseWidth(state.departure), all = bodiesOf(state), home = all.find((b) => b.inHz), roll = random(state);
   for (const b of all) state.explored[b.id] = { stage: 1, width, tiles: [], found: [] };
   let sum = 0;
   const missed = X.missed.find(([p]) => roll < (sum += p))?.[1] ?? 0, risky = all.filter((b) => b !== home && (!home || b.parent !== home.id));
   for (let i = 0; i < missed && risky.length; i++) state.explored[risky.splice(Math.floor(random(state) * risky.length), 1)[0].id].stage = 0;
+  if (!send) return;
   const probes = (X.voyageProbes as Record<string, number>)[state.departure];
   for (const b of probeOrder(state.world).filter((x) => stageOf(state, x.id) === 1).slice(0, probes)) finishOrbit(state, b.id, width);
 }
@@ -191,7 +198,7 @@ export function planSurvey(state: GameState, how: SurveyHow, id: string, tile: n
   let cost: Amounts = {}, radius = 0, tiles: number[] = [], distance = 0;
   if (tile !== null && b.cols && (land || how === 'field')) { radius = X[land ? 'lander' : 'field'].radius; tiles = [...distances(surfaceOf(state, id), [tile], radius).keys()]; }
   if (how === 'orbiter' || land) {
-    cost = { ...Object.fromEntries(entries(X[land ? 'lander' : 'orbiter'].cost).map(([r, v]) => [r, v * (land ? hard : 1)])), propellant: fuel.amount };
+    cost = { ...Object.fromEntries(entries(X[land ? 'lander' : 'orbiter'].cost).map(([r, v]) => [r, Math.ceil(v * (land ? hard : 1) * factor(state, 'survey.cost'))])), propellant: Math.ceil(fuel.amount * factor(state, 'survey.cost')) };
     legs.push(['탐사선 조립', X.assembly], ['이동', from.id === id ? 1 : probeDays(sys, from, b)], ['조사', land ? X.lander.months * DAYS : scanDays(b)]);
   } else if (how === 'field') {
     cost = { parts: X.field.cost.parts * hard };
@@ -233,8 +240,8 @@ export function surveyDay(state: GameState, m: SurveyMission): boolean {
   m.progress = Math.min(1, past / all);
   if (m.days < m.legs[m.at][1]) return false;
   if (surveying()) {
-    if (m.how === 'scan' || m.how === 'orbiter') { finishOrbit(state, m.target, m.width, m.colonyId); addLog(state, 'good', `${b.name} 궤도 탐사를 마침. ${b.cols ? '타일 지도가 공개됨' : '대기와 자원을 확인함'}`, m.colonyId); }
-    else { const n = reveal(state, m.target, distances(surfaceOf(state, m.target), [m.tile!], m.radius).keys(), m.colonyId); addLog(state, 'good', `${b.name} 지상 조사를 마침. ${n}칸을 새로 밝힘`, m.colonyId, m.target === state.bodyId ? m.tile! : undefined); }
+    if (m.how === 'scan' || m.how === 'orbiter') { finishOrbit(state, m.target, m.width, m.colonyId); study(state, 'space', RULES.research.explore.orbit); addLog(state, 'good', `${b.name} 궤도 탐사를 마침. ${b.cols ? '타일 지도가 공개됨' : '대기와 자원을 확인함'}`, m.colonyId, undefined, 'work'); }
+    else { const n = reveal(state, m.target, distances(surfaceOf(state, m.target), [m.tile!], m.radius).keys(), m.colonyId); study(state, 'space', RULES.research.explore.ground); addLog(state, 'good', `${b.name} 지상 조사를 마침. ${n}칸을 새로 밝힘`, m.colonyId, m.target === state.bodyId ? m.tile! : undefined); }
   }
   m.at++; m.days = 0;
   return m.at >= m.legs.length;

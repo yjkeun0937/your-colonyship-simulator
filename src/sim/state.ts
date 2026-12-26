@@ -3,13 +3,18 @@ import { abandonProblem, settleLabor } from './missions';
 import { inRange, shipCells, siteOf } from './site';
 import { arriveExplored, baseWidth, bodyOf, reveal, scanDays, stageOf } from './explore';
 import { homeBody, surfaceOf } from './world';
+import { countOf, gradeOf, isMachine, loadTiles, powerOf, recommended, supplies, type Load, type Rush } from './departure';
 import { distances, hash32, layer } from '../world';
 import { noCrew } from './labor';
-import type { Amounts, Colony, Facility, GameState, LogKind, WorldOptions } from './types';
+import { neighbours } from './stars';
+import { newPolicies } from './policy';
+import { newSociety, startMorale } from './society';
+import { newResearch, openTier } from './research';
+import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, Topic, Why, WorldOptions } from './types';
 
-export const SAVE_VERSION = 4;
-export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false) {
-  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}) });
+export const SAVE_VERSION = 10;
+export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop: Topic | boolean = false, why?: Why) {
+  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop: stop === true ? 'event' as const : stop } : {}), ...(why ? { why } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
 }
 export function random(state: GameState): number {
@@ -52,7 +57,7 @@ export const makeFacility = (state: GameState, type: string, tile: number, paid:
 const emptyColony = (state: GameState, kind: Colony['kind'], name: string, bodyId = state.bodyId): Colony => ({
   id: state.nextId++, kind, name, bodyId, facilities: [], stock: emptyStock(), people: 0, peopleGrowth: 0,
   drones: { active: 0, stored: 0, growth: 0 }, androids: { active: 0, stored: 0, growth: 0 },
-  reserve: {}, wasteHeat: 0, upkeep: { drone: 1, android: 1 }, shortages: {}, forecast: [], alerts: {}, autoThaw: 0, history: [],
+  reserve: {}, wasteHeat: 0, upkeep: { drone: 1, android: 1 }, shortages: {}, forecast: [], alerts: {}, autoThaw: 0, history: [], morale: startMorale(false), losses: [],
 });
 /** 항성계까지의 거리(광년) */
 export function distanceOf(options: WorldOptions): number {
@@ -61,28 +66,41 @@ export function distanceOf(options: WorldOptions): number {
 }
 export const arrivalYear = (options: WorldOptions, departure: string) => Number(departure) + Math.floor(distanceOf(options) / START.years[departure].speed);
 /** 개척선이 항성계에 도착한 직후 (3.2, 8.6). 짐은 연도별 추천 적재로 정해져 있다. arriving이면 머무를 궤도를 고를 때까지 기다린다 (13.22) */
-export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false): GameState {
-  const body = homeBody(options), year = START.years[departure];
+export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false, rules: Partial<GameOptions> = {}, trip: { load?: Load; rush?: Rush; crew?: boolean; probes?: boolean } = {}): GameState {
+  const body = homeBody(options), year = START.years[departure], load = trip.load ?? recommended(departure), rush = trip.rush ?? 0, sum = supplies(departure, load);
   const state: GameState = {
-    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {},
-    deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
+    options: { fatal: true, shuffle: false, ...rules }, policy: newPolicies(), society: newSociety(options.seed ?? 7, !!rush), link: null, research: newResearch(departure), modifiers: [], rev: 0, coming: [], cards: {}, milestones: [], boarded: countOf(load, 'sleep') * facilityDef('sleep').podRoom!, voyage: null, hidden: [], rush, grade: gradeOf(options, departure, rush, load).index,
+    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {}, megas: [], beams: [], swarm: 0, stars: neighbours(options), watch: [], farProbes: [], arks: [],
+    deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false, luck: 0, record: { people: 0, energy: 0, colonies: 0, disasters: 0, ships: 0 },
   };
   const ship = emptyColony(state, 'ship', shipName);
-  ship.hull = { steps: 0, removed: [], added: [] };
+  ship.hull = { steps: 0, removed: [], added: [], power: powerOf(departure, countOf(load, 'sleep')) };
+  ship.morale = startMorale(!!rush);
+  const mine = new Set(loadTiles(departure));
   shipCells(departure).forEach((cell, tile) => {
-    if (!cell.first) return;
-    const f = makeFacility(state, cell.first, tile, facilityDef(cell.first).cost), def = facilityDef(cell.first);
+    const type = mine.has(tile) ? load[tile]?.type : cell.first;
+    if (!type) return;
+    if (isMachine(type)) { ship[type].stored += START.load[type]; return; }
+    const f = makeFacility(state, type, tile, facilityDef(type).cost), def = facilityDef(type);
+    if (mine.has(tile) && !def.pool && !f.pods) f.brought = true;
     if (f.pods) f.pods.full = def.podRoom!;
+    if (!def.unique && openTier(state, f.type, true) > 1) f.tier = openTier(state, f.type, true);
     f.idle = !def.unique && !def.fixed && !def.pool && !f.pods; // 설치해 온 시설은 쉬는 상태로 도착한다
     ship.facilities.push(f);
   });
-  for (const [r, v] of entries(year.stock)) ship.stock[r] = v;
-  ship.drones.stored = year.drones; ship.androids.stored = year.androids;
+  for (const part of [sum.basic, sum.extra]) for (const [r, v] of entries(part)) ship.stock[r] += v;
+  if (trip.crew) wakeCrew(ship);
   state.colonies.push(ship);
   settleLabor(state, ship);
-  arriveExplored(state);
+  arriveExplored(state, trip.probes !== false);
   if (!arriving) chooseOrbit(state, body.id);
   return state;
+}
+/** 승무원을 깨운 채 도착한다 (3.1) */
+function wakeCrew(ship: Colony) {
+  let left = START.crew * 100;
+  ship.people = START.crew;
+  for (const f of ship.facilities) if (f.pods && left) { const n = Math.min(left, f.pods.full); f.pods.full -= n; f.pods.empty += n; left -= n; }
 }
 export function orbitProblem(state: GameState, id: string): string | null {
   const b = bodyOf(state, id);
@@ -102,7 +120,7 @@ export function foundColony(state: GameState, tile: number, paid: Amounts, body 
   const orbit = where === 'orbit', c = emptyColony(state, where, `${bodyOf(state, body).name} ${orbit ? '우주 거점' : '거점'}`, body);
   if (orbit) c.rings = 1;
   c.facilities.push(makeFacility(state, orbit ? 'control' : 'base', tile, paid));
-  state.colonies.push(c);
+  state.colonies.push(c); state.home ??= body;
   if (orbit) return c;
   reveal(state, c.bodyId, distances(surfaceOf(state, c.bodyId), [tile], RULES.explore.baseRadius).keys(), c.id);
   return c;

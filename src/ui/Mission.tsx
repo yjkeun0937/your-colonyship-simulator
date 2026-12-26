@@ -1,6 +1,6 @@
 import { featureName, tileName } from '../world';
 import { RULES, entries, facilityDef, resource } from '../sim/data';
-import { buildDays, cancelMission, cancelRefund, canCancel, colonyOf, dismantleRefund, isLocal, missionCost, missionCrew, missionDays, moveToTop, pauseMission, reserveOf, setInvest } from '../sim/missions';
+import { cancelMission, cancelRefund, canCancel, colonyOf, dismantleRefund, isLocal, missionCost, missionCrew, missionDays, moveToTop, pauseMission, reserveOf, setInvest } from '../sim/missions';
 import { cancelExpeditionRefund, cargoSlots, emptyCargo, holdRounds, isSimple } from '../sim/transport';
 import { inSpace, nameIn } from '../sim/site';
 import { shipOf } from '../sim/ships';
@@ -14,6 +14,7 @@ import { shipStatus } from './Ships';
 import { Bar, Calc, Row } from './bits';
 import { amounts, crewText, num, toward } from './format';
 import type { Work } from './MapView';
+import { megaName, megaOf, stageNow } from '../sim/mega';
 
 export const cargoText = (c: Cargo) => [c.people && `사람 ${c.people}단위`, c.drones && `드론 ${c.drones}`, c.androids && `안드로이드 ${c.androids}`, c.full && `찬 포드 ${num(c.full)}`, c.empty && `빈 포드 ${num(c.empty)}`, entries(c.goods).length && amounts(c.goods)].filter(Boolean).join(', ') || '빈 배';
 export const placeName = (g: GameState, to: number | null) => (to === null ? '새 거점' : colonyOf(g, to).name);
@@ -23,11 +24,15 @@ export function missionName(g: GameState, m: Mission): string {
   if (m.kind === 'transport') return m.colonyId === m.to ? '되돌아오는 화물' : m.rounds && !cargoSlots(m.base) && !cargoSlots(m.cargo) && isSimple(m.order) ? `${toward(placeName(g, m.to))} 배 이동` : `${toward(placeName(g, m.to))} ${isSimple(m.order) ? '수송' : '반복 수송'}`;
   if (m.kind === 'expedition') return m.items[0]?.repair ? `${placeName(g, m.to)} 재건` : m.fresh ? `${bodyOf(g, m.body).name} ${m.where === 'orbit' ? '우주 거점 세우기' : '새 거점 열기'}` : `${placeName(g, m.to)}에 시설 ${m.items.length}개 건설`;
   if (m.kind === 'survey') return `${bodyOf(g, m.target).name} ${m.how === 'scan' || m.how === 'orbiter' ? '궤도 탐사' : m.how === 'field' ? '현지 조사' : '지상 조사'}`;
+  if (m.kind === 'swarm') return `스웜 ${m.batch}구획 발사${m.times === 1 ? '' : m.times ? ` (${m.times}번 남음)` : ' (계속)'}`;
+  if (m.kind === 'mega') { const x = megaOf(g, m.mega); return `${megaName(g, x)}: ${stageNow(x)!.name}`; }
   if (m.kind === 'dismantle') return m.step ? `개척선 ${m.step}단계 해체` : '둘레 방어벽 떼기';
-  if (m.kind === 'frame') return `골조 ${m.cells}칸 넓히기`;
+  if (m.kind === 'frame') return m.mend ? '개척선 선체 수리' : `골조 ${m.cells}칸 넓히기`;
   if (m.kind === 'shipbuild') return `${RULES.cargoShip.tiers[m.tier - 1].name} 건조`;
   if (m.kind === 'scrap') return `${shipOf(g, m.ship).name} 해체`;
-  return `${nameIn(c, m.type)} ${{ build: '건설', demolish: '철거', move: '옮겨 짓기', repair: '복구' }[m.kind]}`;
+  if (m.kind === 'refit') return `${shipOf(g, m.ship).name} 개조 (${RULES.cargoShip.tiers[m.tier - 1].name})`;
+  if (m.kind === 'upgrade') return `${nameIn(c, m.type)} T${m.tier}로 올리기`;
+  return `${nameIn(c, m)} ${{ build: '건설', demolish: '철거', move: '옮겨 짓기', repair: '복구' }[m.kind]}`;
 }
 export const tileText = (g: GameState, c: Colony | null, tile: number) => (!c || inSpace(c) ? cellText(g, c, tile) : (() => { const s = surfaceOf(g, c.bodyId); return `${tileName(s, tile)}${s.feature[tile] ? ` · ${featureName(s, tile)}` : ''}`; })());
 const status = (m: Mission) => ('late' in m && m.late ? `지반 +${Math.ceil(m.late.left)}일` : m.status === 'paused' ? '중지' : m.status === 'waiting' ? '대기' : `${Math.floor(m.progress * 100)}%`);
@@ -51,6 +56,7 @@ export const missionAt = (g: GameState, c: Colony | null, tile: number, body = c
 export function showMission(m: Mission) {
   if (m.kind === 'survey') { if (m.tile === null) showBody(m.target); else { goTo('surface', m.target); pickedTile.value = m.tile; tab.value = 'map'; } return; }
   if (m.kind === 'shipbuild' || m.kind === 'scrap') { tab.value = 'ships'; return; }
+  if (m.kind === 'mega') { tab.value = 'mega'; return; }
   const tile = m.kind === 'expedition' ? m.items[0].tile : m.kind === 'dismantle' ? m.tiles[0] : 'tile' in m ? m.tile : null;
   if (m.kind !== 'expedition' || m.to !== null) visitColony(colonyOf(state(), m.kind === 'expedition' ? m.to! : m.colonyId)); else if (m.where === 'orbit') planOrbit(m.body); else goTo('surface', m.body);
   pickedTile.value = tile; tab.value = 'map';
@@ -71,7 +77,7 @@ export function InvestButtons({ days, value, onPick }: { days: (n: number) => nu
   return <div class="choices">{[1, 2, 3].map((n) => <button key={n} class={value === n ? 'on' : ''} onClick={() => onPick(n)}>{n}배 {Math.round(days(n))}일</button>)}</div>;
 }
 export function MissionInfo({ m }: { m: Mission }) {
-  const g = state(), local = isLocal(m), days = missionDays(m);
+  const g = state(), local = isLocal(m), days = missionDays(state(), m);
   const late = m.kind === 'build' || m.kind === 'move' ? m.late : undefined, left = late ? Math.ceil(late.left) : Math.ceil(days * (1 - m.progress));
   const stage = m.status === 'paused' ? '일시 중지' : m.status === 'waiting' ? '대기' : late ? `지반 공사, ${left}일 남음` : m.kind === 'survey' ? <Calc title="남은 기간" rows={m.legs.map(([n, d], i) => [n, i < m.at ? '마침' : i === m.at ? `${d - m.days}일 남음` : `${d}일`])} total={`${left}일`}>{m.legs[m.at]?.[0]}, {left}일 남음</Calc> : local || m.kind === 'thaw' ? <Calc title="남은 기간" rows={[...(local ? [[`관리력 ${missionCrew(m) / m.invest}일 때 기간`, `${num(days * m.invest ** RULES.construction.investPower)}일`], [`투입 ${m.invest}배`, `÷ ${(m.invest ** RULES.construction.investPower).toFixed(2)}`]] as [string, string][] : [['기간', `${num(days)}일`] as [string, string]]), ['진행한 만큼', `${Math.floor(m.progress * 100)}%`]]} total={`${left}일`}>진행 중, {left}일 남음</Calc>
     : m.kind === 'expedition' && m.items.some((x) => x.progress > 0) ? '공사 중' : '나르는 중';
@@ -95,13 +101,14 @@ export function MissionInfo({ m }: { m: Mission }) {
       {m.status === 'waiting' && <ShortButton m={m} />}
       {m.kind === 'transport' && !isSimple(m.order) && !m.ending && <button onClick={() => act((s) => holdRounds(s, m))}>{m.hold ? '다음 회차 다시 보내기' : '다음 회차 보류'}</button>}
       {local && m.status !== 'waiting' && <button onClick={() => act((s) => pauseMission(s, m.id))}>{m.status === 'paused' ? '다시 시작' : '일시 중지'}</button>}
+      {m.kind === 'mega' && <button onClick={() => { tab.value = 'mega'; }}>거대 미션 보기</button>}
       {canCancel(m) && !(m.kind === 'transport' && m.colonyId === m.to) && <button class="danger" onClick={() => askCancel(m)}>취소</button>}
     </div></section>;
 }
 /** 반복 수송의 규칙과 다음 회차 */
 function OrderInfo({ m }: { m: Extract<Mission, { kind: 'transport' }> }) {
   const o = m.order, levels = entries(o.levels).map(([r, v]) => `${resource[r].name} ${num(v)}`).join(', ');
-  return <><Row name="방식">{o.mode === 'fixed' ? `한 번에 ${num(cargoSlots(m.base))}칸` : o.mode === 'fill' ? `도착지를 ${levels} 이상으로` : `출발지를 ${levels} 이하로`}{o.keep ? ', 계속 유지' : ''}</Row>
+  return <><Row name="방식">{o.mode === 'fixed' ? `한 번에 ${num(cargoSlots(m.base))}칸` : o.site !== undefined ? '건설 사이트의 자재 채우기' : o.mode === 'fill' ? `도착지를 ${levels} 이상으로` : `출발지를 ${levels} 이하로`}{o.keep ? ', 계속 유지' : ''}</Row>
     <Row name="보낸 횟수">{m.rounds}{o.mode === 'fixed' && o.times ? ` / ${o.times}` : ''}회{o.every === 'months' ? `, ${o.months}개월마다` : ''}</Row>
     {o.when.map((c, i) => <Row key={i} name={i ? '' : '출발 조건'}>{condText(c)}</Row>)}{o.until && <Row name="끝내는 조건">{condText(o.until)}</Row>}
     {m.ending ? <p class="muted">보낸 화물이 도착하면 끝납니다.</p> : m.missing.length > 0 && <p class="warn">다음 회차가 기다림: {m.missing.join(', ')}</p>}</>;
@@ -109,7 +116,7 @@ function OrderInfo({ m }: { m: Extract<Mission, { kind: 'transport' }> }) {
 /** 모자란 자원 보내기 (4.2): 다른 거점에서 모자란 만큼만 싣는 수송을 채워서 연다 */
 function ShortButton({ m }: { m: Mission }) {
   const g = state(), c = colonyOf(g, m.colonyId), other = nearest(c.bodyId, c.id);
-  if (!other || c.abandoned || m.paidUp || (m.kind !== 'build' && m.kind !== 'move' && m.kind !== 'repair' && m.kind !== 'frame' && m.kind !== 'shipbuild')) return null;
+  if (!other || c.abandoned || m.paidUp || (m.kind !== 'build' && m.kind !== 'move' && m.kind !== 'repair' && m.kind !== 'swarm' && m.kind !== 'frame' && m.kind !== 'shipbuild')) return null;
   const want = shortGoods(c, m);
   return entries(want).length ? <button onClick={() => openTransport(other.id, c.id, { goods: want })}>모자란 자원 보내기</button> : null;
 }
@@ -118,4 +125,3 @@ function shortGoods(c: Colony, m: Mission): Amounts {
   for (const [r, v] of entries(missionCost(state(), m))) { const lack = Math.ceil(v + reserveOf(state(), c, r) - c.stock[r]); if (lack > 0 && r !== 'energy') out[r] = lack; }
   return out;
 }
-export const buildTime = (type: string) => (n: number) => buildDays(type, n);

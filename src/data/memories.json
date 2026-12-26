@@ -1,0 +1,554 @@
+{
+ "good1": {
+  "name": "재해를 잘 막음",
+  "effects": [
+   [
+    "none",
+    0,
+    2,
+    "flat"
+   ]
+  ],
+  "chain": "good"
+ },
+ "good2": {
+  "name": "연속으로 잘 막음",
+  "effects": [
+   [
+    "morale",
+    3,
+    3
+   ],
+   [
+    "cohesion",
+    4,
+    3
+   ],
+   [
+    "legit",
+    3,
+    3
+   ]
+  ],
+  "chain": "good"
+ },
+ "good3": {
+  "name": "재해에 강한 공동체",
+  "effects": [
+   [
+    "morale",
+    5,
+    5
+   ],
+   [
+    "cohesion",
+    6,
+    5
+   ],
+   [
+    "legit",
+    4,
+    5
+   ]
+  ],
+  "marks": {
+   "venture": 4
+  },
+  "chain": "good"
+ },
+ "bad1": {
+  "name": "재해 피해",
+  "effects": [
+   [
+    "morale",
+    -2,
+    2,
+    "flat"
+   ]
+  ],
+  "chain": "bad"
+ },
+ "bad2": {
+  "name": "잇따른 재해",
+  "effects": [
+   [
+    "morale",
+    -4,
+    3,
+    "flat"
+   ],
+   [
+    "legit",
+    -4,
+    3,
+    "flat"
+   ]
+  ],
+  "chain": "bad"
+ },
+ "bad3": {
+  "name": "저주받은 땅",
+  "effects": [
+   [
+    "morale",
+    -6,
+    5
+   ],
+   [
+    "polar",
+    5,
+    5
+   ]
+  ],
+  "marks": {
+   "expand": -6
+  },
+  "chain": "bad"
+ },
+ "age2": {
+  "name": "새 시대 (T2)",
+  "effects": [
+   [
+    "legit",
+    3,
+    5
+   ],
+   [
+    "morale",
+    4,
+    3
+   ]
+  ]
+ },
+ "age3": {
+  "name": "새 시대 (T3)",
+  "effects": [
+   [
+    "legit",
+    3,
+    5
+   ],
+   [
+    "morale",
+    4,
+    3
+   ]
+  ]
+ },
+ "life": {
+  "name": "우리만이 아니다",
+  "effects": [
+   [
+    "morale",
+    3,
+    5
+   ],
+   [
+    "polar",
+    8,
+    5
+   ]
+  ],
+  "marks": {
+   "venture": 6
+  }
+ },
+ "news1": {
+  "name": "지구의 좋은 소식",
+  "effects": [
+   [
+    "morale",
+    3,
+    2
+   ],
+   [
+    "cohesion",
+    2,
+    2
+   ],
+   [
+    "legit",
+    2,
+    2
+   ]
+  ]
+ },
+ "news2": {
+  "name": "지구의 나쁜 소식",
+  "effects": [
+   [
+    "morale",
+    -4,
+    2
+   ],
+   [
+    "legit",
+    -2,
+    2
+   ]
+  ]
+ },
+ "voice": {
+  "name": "다시 이어진 목소리",
+  "effects": [
+   [
+    "morale",
+    4,
+    2
+   ],
+   [
+    "legit",
+    2,
+    2
+   ]
+  ]
+ },
+ "cry": {
+  "name": "첫 울음소리",
+  "effects": [
+   [
+    "morale",
+    5,
+    3
+   ],
+   [
+    "cohesion",
+    4,
+    10
+   ]
+  ]
+ },
+ "natives": {
+  "name": "이곳의 세대",
+  "effects": [
+   [
+    "cohesion",
+    5,
+    20
+   ]
+  ]
+ },
+ "awake": {
+  "name": "모두 깨어난 날",
+  "effects": [
+   [
+    "morale",
+    3,
+    2
+   ]
+  ]
+ },
+ "crowd": {
+  "name": "인구 이정표",
+  "effects": [
+   [
+    "morale",
+    3,
+    2
+   ]
+  ]
+ },
+ "loose": {
+  "name": "느슨해진 공동체",
+  "effects": [
+   [
+    "cohesion",
+    -2,
+    10
+   ]
+  ]
+ },
+ "lostShip": {
+  "name": "잃어버린 배",
+  "effects": [
+   [
+    "morale",
+    -3,
+    3
+   ],
+   [
+    "cohesion",
+    2,
+    3
+   ]
+  ]
+ },
+ "elevator": {
+  "name": "하늘로 가는 길",
+  "effects": [
+   [
+    "morale",
+    3,
+    30
+   ],
+   [
+    "cohesion",
+    2,
+    30
+   ]
+  ]
+ },
+ "habitat": {
+  "name": "새 하늘 아래",
+  "effects": [
+   [
+    "morale",
+    3,
+    20
+   ]
+  ]
+ },
+ "probe": {
+  "name": "먼 별의 소식",
+  "effects": [
+   [
+    "morale",
+    3,
+    5
+   ]
+  ]
+ },
+ "leavers": {
+  "name": "떠난 이들",
+  "effects": [
+   [
+    "cohesion",
+    -2,
+    20
+   ],
+   [
+    "morale",
+    3,
+    20
+   ]
+  ]
+ },
+ "asleep": {
+  "name": "다시 깨어 있는 모습을 보지 못하고 떠나보냄",
+  "effects": [
+   [
+    "legit",
+    -12,
+    10
+   ],
+   [
+    "morale",
+    -12,
+    10
+   ]
+  ]
+ },
+ "winter": {
+  "name": "함께 넘긴 겨울",
+  "effects": [
+   [
+    "cohesion",
+    5,
+    5
+   ]
+  ]
+ },
+ "mourn": {
+  "name": "추모",
+  "effects": [
+   [
+    "cohesion",
+    3,
+    30
+   ]
+  ]
+ },
+ "grief": {
+  "name": "깊은 슬픔",
+  "effects": [
+   [
+    "morale",
+    -4,
+    2
+   ]
+  ]
+ },
+ "blame": {
+  "name": "누구의 탓인가",
+  "effects": [
+   [
+    "polar",
+    3,
+    3
+   ]
+  ]
+ },
+ "dark": {
+  "name": "어둠 속의 겨울",
+  "effects": [
+   [
+    "morale",
+    -2,
+    2
+   ]
+  ]
+ },
+ "shift1": {
+  "name": "함께 버틴 교대",
+  "effects": [
+   [
+    "cohesion",
+    3,
+    5
+   ]
+  ]
+ },
+ "shift2": {
+  "name": "지친 사람들",
+  "effects": [
+   [
+    "morale",
+    -3,
+    3
+   ]
+  ]
+ },
+ "shift3": {
+  "name": "끝나지 않던 교대",
+  "effects": [
+   [
+    "morale",
+    -5,
+    5
+   ],
+   [
+    "legit",
+    -3,
+    5
+   ]
+  ]
+ },
+ "citizens": {
+  "name": "시민의 활약",
+  "effects": [
+   [
+    "morale",
+    4,
+    5
+   ],
+   [
+    "cohesion",
+    5,
+    5
+   ],
+   [
+    "legit",
+    -2,
+    5
+   ]
+  ]
+ },
+ "hero": {
+  "name": "영웅의 선물",
+  "effects": [
+   [
+    "cohesion",
+    12,
+    10
+   ],
+   [
+    "legit",
+    -6,
+    10
+   ]
+  ]
+ },
+ "leader": {
+  "name": "참 리더",
+  "effects": [
+   [
+    "cohesion",
+    4,
+    30
+   ],
+   [
+    "legit",
+    6,
+    30
+   ]
+  ]
+ },
+ "inept": {
+  "name": "무능한 지도부",
+  "effects": [
+   [
+    "legit",
+    -8,
+    10
+   ],
+   [
+    "polar",
+    5,
+    10
+   ]
+  ]
+ },
+ "mutual": {
+  "name": "서로 돕기",
+  "effects": [
+   [
+    "cohesion",
+    6,
+    5
+   ],
+   [
+    "polar",
+    -3,
+    5
+   ]
+  ]
+ },
+ "fault": {
+  "name": "책임 공방",
+  "effects": [
+   [
+    "polar",
+    6,
+    5
+   ],
+   [
+    "cohesion",
+    -4,
+    5
+   ],
+   [
+    "legit",
+    -3,
+    5
+   ]
+  ]
+ },
+ "machine": {
+  "name": "기계의 판단",
+  "effects": [
+   [
+    "morale",
+    2,
+    5
+   ],
+   [
+    "legit",
+    -2,
+    5
+   ]
+  ],
+  "marks": {
+   "ai": 6
+  }
+ },
+ "comet": {
+  "name": "밤하늘의 혜성",
+  "effects": [
+   [
+    "morale",
+    2,
+    1
+   ]
+  ]
+ }
+}
