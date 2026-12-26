@@ -71,16 +71,21 @@ export function costAt(site: Site, tile: number, def: FacilityDef): Amounts {
 /** 지표에서 궤도까지의 Δv (km/s). 궤도 속도에 대기와 중력 손실을 더한다 */
 export const liftSpeed = (b: Body) => 7.9 * b.gravity + (b.gravity > 0.3 ? 1.5 : 0.7) * (b.atm === 'none' ? 0.8 : 1);
 /** 그 거점의 거점 기지와 이착륙장 타일 가운데 가장 높은 발사 효율 */
-export function launchEfficiency(state: GameState, colony: Colony | null): number {
+export function launchEfficiency(state: GameState, colony: Colony | null, trace?: TraceRow[]): number {
   if (!colony || isShip(colony)) return 1;
   const s = surfaceOf(state.world, colony.bodyId);
-  return Math.max(0.1, ...colony.facilities.filter((f) => facilityDef(f.type).shuttles).map((f) => calc(s, f.tile, 'launch') ?? 1));
+  let best = 0.1, at = -1;
+  for (const f of colony.facilities) if (facilityDef(f.type).shuttles) { const v = calc(s, f.tile, 'launch') ?? 1; if (v > best) { best = v; at = f.tile; } }
+  if (trace && at >= 0) calc(s, at, 'launch', trace);
+  return best;
 }
 /** 셔틀 한 번에 드는 추진제 = (화물 + 선체) × Δv ÷ 분사 속도 × 규모 계수. 한쪽은 빈 채로 다닌다. */
-export function tripPropellant(state: GameState, up: boolean, slots: number, pad: Colony | null): number {
+export function tripParts(state: GameState, up: boolean, slots: number, pad: Colony | null) {
   const S = RULES.shuttle, body = getWorld(state.world).system.bodies.find((b) => b.id === state.bodyId)!;
   const lift = liftSpeed(body), land = body.atm === 'none' ? lift : lift * S.aerobrake, hull = S.capacity * S.hull;
-  const ups = (hull + (up ? slots : 0)) * lift / launchEfficiency(state, pad), downs = (hull + (up ? 0 : slots)) * land;
-  return (ups + downs) / S.exhaust * S.scale;
+  const efficiency = launchEfficiency(state, pad), k = S.scale / S.exhaust;
+  const ups = (hull + (up ? slots : 0)) * lift / efficiency * k, downs = (hull + (up ? 0 : slots)) * land * k;
+  return { hull, lift, land, efficiency, ups, downs, total: ups + downs };
 }
+export const tripPropellant = (state: GameState, up: boolean, slots: number, pad: Colony | null) => tripParts(state, up, slots, pad).total;
 export const inRange = (range: number[], roll: number) => range[0] + (range[1] - range[0]) * clamp(roll, 0, 1);

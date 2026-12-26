@@ -6,8 +6,8 @@ import { isShip, nameIn, shipCells } from '../sim/site';
 import { surfaceOf } from '../sim/world';
 import type { Amounts, Cargo, Colony, GameState, Mission } from '../sim/types';
 import { act, dialog, openTransport, pickedTile, place, shipColony, state, tab } from '../app/store';
-import { Bar, Row } from './bits';
-import { amounts, crewText, num } from './format';
+import { Bar, Calc, Row } from './bits';
+import { amounts, crewText, num, toward } from './format';
 import type { Work } from './MapView';
 
 export const cargoText = (c: Cargo) => [c.people && `사람 ${c.people}단위`, c.drones && `드론 ${c.drones}`, c.androids && `안드로이드 ${c.androids}`, c.full && `찬 포드 ${num(c.full)}`, c.empty && `빈 포드 ${num(c.empty)}`, entries(c.goods).length && amounts(c.goods)].filter(Boolean).join(', ') || '빈 셔틀';
@@ -15,7 +15,7 @@ export const placeName = (g: GameState, to: number | null) => (to === null ? '�
 export function missionName(g: GameState, m: Mission): string {
   const c = colonyOf(g, m.colonyId);
   if (m.kind === 'thaw') return `동면 인원 ${num(m.people)}명 깨우기`;
-  if (m.kind === 'transport') return `${placeName(g, m.to)}로 수송`;
+  if (m.kind === 'transport') return `${toward(placeName(g, m.to))} 수송`;
   if (m.kind === 'expedition') return m.items[0]?.repair ? `${placeName(g, m.to)} 재건` : m.fresh ? '새 거점 열기' : `${placeName(g, m.to)}에 시설 ${m.items.length}개 건설`;
   if (m.kind === 'dismantle') return m.step ? `개척선 ${m.step}단계 해체` : '둘레 방어벽 떼기';
   return `${nameIn(c, m.type)} ${{ build: '건설', demolish: '철거', move: '옮겨 짓기', repair: '복구' }[m.kind]}`;
@@ -58,7 +58,8 @@ export function InvestButtons({ days, value, onPick }: { days: (n: number) => nu
 }
 export function MissionInfo({ m }: { m: Mission }) {
   const g = state(), local = isLocal(m), days = missionDays(m);
-  const stage = m.status === 'paused' ? '일시 중지' : m.status === 'waiting' ? '대기' : local || m.kind === 'thaw' ? `진행 중, ${Math.ceil(days * (1 - m.progress))}일 남음`
+  const left = Math.ceil(days * (1 - m.progress));
+  const stage = m.status === 'paused' ? '일시 중지' : m.status === 'waiting' ? '대기' : local || m.kind === 'thaw' ? <Calc title="남은 기간" rows={[...(local ? [[`관리력 ${missionCrew(m) / m.invest}일 때 기간`, `${num(days * m.invest ** RULES.construction.investPower)}일`], [`투입 ${m.invest}배`, `÷ ${(m.invest ** RULES.construction.investPower).toFixed(2)}`]] as [string, string][] : [['기간', `${num(days)}일`] as [string, string]]), ['진행한 만큼', `${Math.floor(m.progress * 100)}%`]]} total={`${left}일`}>진행 중, {left}일 남음</Calc>
     : m.kind === 'expedition' && m.items.some((x) => x.progress > 0) ? '공사 중' : '나르는 중';
   return <section><h3>{missionName(g, m)}</h3>
     <Row name="상태">{stage}</Row>

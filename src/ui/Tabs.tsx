@@ -1,12 +1,12 @@
 import { signal } from '@preact/signals';
-import { FACILITIES, RESOURCES, RULES } from '../sim/data';
-import { crewOf, laborRoom } from '../sim/labor';
+import { FACILITIES, RESOURCES, RULES, resource } from '../sim/data';
+import { aiLabor, crewOf, crewSize, laborRoom } from '../sim/labor';
 import { missionDays, orderThaw, reserveOf, setIdle, sleepersOf, thawCost } from '../sim/missions';
 import { monthsLeft } from '../sim/tick';
-import { isShip, nameIn } from '../sim/site';
+import { isShip, nameIn, siteOf } from '../sim/site';
 import type { Mission, ResourceId } from '../sim/types';
 import { act, buildMode, colony, draft, landColony, openDesign, openTransport, pickedTile, place, report, rev, shipColony, state, tab } from '../app/store';
-import { Bar, Costs, Row, Tip, Trace } from './bits';
+import { Bar, Calc, Costs, Row, Step, Tip, Trace } from './bits';
 import { CATEGORY } from './MapView';
 import { facilityTip } from './MapTab';
 import { MissionInfo, showMission } from './Mission';
@@ -34,28 +34,31 @@ export function PeopleTab() {
   rev.value;
   const g = state(), c = colony(), r = report(), crew = crewOf(g.missions, c.id), room = laborRoom(c, g.missions);
   const asleep = sleepersOf(c), units = Math.max(1, Math.min(wake.value, Math.ceil(asleep / 100))), people = Math.min(units * 100, asleep), other = isShip(c) ? landColony() : shipColony(), cost = thawCost(people);
+  const env = siteOf(g, c).env, L = RULES.labor;
+  const made = (k: 'housing' | 'comfort'): [string, string][] => FACILITIES.flatMap((d) => { const list = c.facilities.filter((f) => f.type === d.id), v = list.reduce((a, f) => a + (r.results.get(f.id)?.[k] ?? 0), 0); return v ? [[`${nameIn(c, d.id)}${list.length > 1 ? ` ×${list.length}` : ''}`, `+${num(v)}`] as [string, string]] : []; });
   const machine = (kind: 'drones' | 'androids', name: string, use: string) => { const m = c[kind], busy = crew[kind === 'drones' ? 'drone' : 'android']; return <section class="card"><h3>{name}</h3>
     <Row name="가동 / 보관">{m.active} / {m.stored}</Row><Row name="일하는 중">{num(r.labor.used[kind === 'drones' ? 'drone' : 'android'])}, 공사 {busy}</Row><Row name="차오름"><Bar value={m.growth} /> {m.growth.toFixed(2)} ({signed(r.growth[kind])}/월)</Row>
     <p class="muted">1단위 유지비: {use}. 할 일이 없으면 자동으로 보관해 유지비를 쓰지 않고, 필요하면 바로 켭니다.</p></section>; };
   return <div class="page cards">
     <section class="card"><h3>주민</h3>
       <Row name="깨어 있음">{c.people}단위 ({num(c.people * 100)}명)</Row>
-      <Row name="거주">{num(r.housing)} (비율 {r.housingRatio?.toFixed(2) ?? '-'})</Row><Row name="편의">{num(r.comfort)} (비율 {r.comfortRatio?.toFixed(2) ?? '-'})</Row>
+      <Row name="거주"><Calc title="거주" rows={made('housing')} total={num(r.housing)} note={`비율 = 거주 ÷ 주민 ${c.people}단위`}>{num(r.housing)} (비율 {r.housingRatio?.toFixed(2) ?? '-'})</Calc></Row>
+      <Row name="편의"><Calc title="편의" rows={[...made('comfort'), ...(r.idlePeople ? [[`쉬는 사람 ${num(r.idlePeople)} × ${RULES.people.idleComfort}`, `+${num(r.idlePeople * RULES.people.idleComfort)}`] as [string, string]] : []), ...(r.heatLoss ? [['과열', `×${(1 - r.heatLoss).toFixed(2)}`] as [string, string]] : [])]} total={num(r.comfort)} note={`비율 = 편의 ÷ (주민 ${c.people}단위 × 환경 ${env.toFixed(2)})`}>{num(r.comfort)} (비율 {r.comfortRatio?.toFixed(2) ?? '-'})</Calc></Row>
       <Row name="차오름"><Bar value={Math.abs(c.peopleGrowth)} kind={c.peopleGrowth < 0 ? 'bad' : ''} /> <Tip body={() => <Trace title="다음 달 차오름" rows={r.growthRows.map((x) => x)} total={signed2(r.growth.people)} unit=" " />}>{c.peopleGrowth.toFixed(2)} ({signed2(r.growth.people)}/월)</Tip></Row>
       <Row name="일하는 중">{num(r.labor.used.human)}, 공사 {crew.human}, 쉬는 사람 {num(r.idlePeople)}</Row>
-      <Row name="지형 외 요인">×{r.lifeFactor.toFixed(2)}</Row>
+      <Row name="지형 외 요인"><Calc title="지형 외 요인" rows={[[`사기 ${L.stageOneMorale}`, `×${(1 + L.moraleFactor * (L.stageOneMorale - 50)).toFixed(2)}`], ['편의 부족', `−${(L.lifeComfort * (1 - Math.min(1, r.comfortRatio ?? 1))).toFixed(2)}`], ['소비재 부족', `−${(L.lifeGoods * r.life.goods).toFixed(2)}`]]} total={`×${r.lifeFactor.toFixed(2)}`} note="사람이 일하는 시설의 산출에 곱합니다.">×{r.lifeFactor.toFixed(2)}</Calc></Row>
       <p class="muted">차오름이 1이 되면 1단위(100명)가 늘고 −1이 되면 줄어듭니다.</p>
       <button disabled={!other || !c.people} title={other ? '' : '아직 지표 거점이 없음'} onClick={() => openTransport(c.id, other!.id, { people: Math.min(c.people, 5) })}>{isShip(c) ? '지표로 사람 내려보내기' : '개척선으로 사람 보내기'}</button></section>
     <section class="card"><h3>동면 인원 깨우기</h3>
       <Row name={`${c.name}의 동면 인원`}>{num(asleep)}명</Row>
-      <div class="stepper"><button onClick={() => { wake.value = Math.max(1, units - 1); }}>−</button><b>{num(people)}명</b><button onClick={() => { wake.value = units + 1; }}>+</button><button onClick={() => { wake.value = units + 5; }}>+5</button></div>
+      <div class="stepper"><Step label="깨울 단위" value={units} min={1} max={Math.max(1, Math.ceil(asleep / 100))} onChange={(n) => { wake.value = n; }} /><b>{num(people)}명</b></div>
       <Row name="기간">{RULES.thaw.months}개월</Row><h4>먼저 드는 자원 <small>현재량/필요량</small></h4><Costs cost={cost} stock={c.stock} keep={(x) => reserveOf(g, c, x)} /><Row name="해동 사고">약 {pct(g.accident)}</Row>
       {c.people + people / 100 > r.housing && <p class="warn">깨우면 거주가 {num(c.people + people / 100 - r.housing)}단위 모자랍니다.</p>}
       <button class="main" disabled={!people} onClick={() => act((s, x) => orderThaw(s, x, people))}>깨우기</button>
-      <h4>자동으로 깨우기</h4><div class="stepper"><button aria-label="자동 해동 줄이기" onClick={() => act((_, x) => { x.autoThaw = Math.max(0, x.autoThaw - 1); })}>−</button><b>{c.autoThaw ? `매달 ${num(c.autoThaw * 100)}명까지` : '끔'}</b><button aria-label="자동 해동 늘리기" onClick={() => act((_, x) => { x.autoThaw++; })}>+</button></div>
+      <h4>자동으로 깨우기</h4><div class="stepper"><Step label="매달 깨울 단위" value={c.autoThaw} max={Math.max(c.autoThaw, Math.ceil(asleep / 100))} onChange={(n) => act((_, x) => { x.autoThaw = n; })} /><b>{c.autoThaw ? `매달 ${num(c.autoThaw * 100)}명까지` : '끔'}</b></div>
       <p class="muted">매달 1일, 거주에 빈자리가 있고 식량과 물이 넉넉할 때만 깨웁니다.</p></section>
     {machine('drones', '드론', '에너지 1, 금속 1, 부품 1')}{machine('androids', '안드로이드', '에너지 1, 중합체 1, 정밀부품 1')}
-    <section class="card"><h3>관리력</h3><Row name="시설이 필요한 양">{r.labor.need}</Row><Row name="시설에 배치됨">{num(r.labor.used.ai + r.labor.used.drone + r.labor.used.android + r.labor.used.human)} ({crewText(r.labor.used)})</Row><Row name="공사에 묶임">{crewText(crew)}</Row><Row name="남는 관리력"><b class={room.balance < 0 ? 'bad' : room.balance > 0 ? 'pos' : ''}>{signedInt(room.balance)}</b> ({balanceText(room.balance)})</Row>
+    <section class="card"><h3>관리력</h3><Row name="시설이 필요한 양">{r.labor.need}</Row><Row name="시설에 배치됨">{num(r.labor.used.ai + r.labor.used.drone + r.labor.used.android + r.labor.used.human)} ({crewText(r.labor.used)})</Row><Row name="공사에 묶임">{crewText(crew)}</Row><Row name="남는 관리력"><Calc title="남는 관리력" rows={[['메인 AI', num(aiLabor(c))], ['사람', num(c.people)], ['드론', num(c.drones.active + c.drones.stored)], ['안드로이드', num(c.androids.active + c.androids.stored)], ['시설이 필요한 양', `−${num(r.labor.need)}`], ['공사에 묶임', `−${num(crewSize(crew))}`]]} total={signedInt(room.balance)}><b class={room.balance < 0 ? 'bad' : room.balance > 0 ? 'pos' : ''}>{signedInt(room.balance)}</b></Calc> ({balanceText(room.balance)})</Row>
       <Row name="그중 안드+ 일을 할 수 있는 몫"><span class={room.android < 0 ? 'bad' : ''}>{signedInt(room.android)}</span></Row><Row name="그중 사람 일을 할 수 있는 몫"><span class={room.human < 0 ? 'bad' : ''}>{signedInt(room.human)}</span></Row>
       <p class="muted">사람을 먼저 배치하고, 모자라는 자리를 드론과 안드로이드가 채웁니다. 보관 중인 기계도 바로 켤 수 있으므로 남는 관리력에 들어갑니다.</p></section>
   </div>;
@@ -68,12 +71,13 @@ function Spark({ id }: { id: ResourceId }) {
 export function ResourcesTab() {
   rev.value;
   const c = colony(), r = report();
+  const flow = (id: ResourceId, sign: 1 | -1) => { const v = num((sign > 0 ? r.produced : r.consumed)[id]); return <Calc title={`${resource[id].name} ${sign > 0 ? '생산' : '소비'}`} rows={r.lines.filter((l) => l.resource === id && l.amount * sign > 0).map((l) => [`${l.label}${l.count > 1 ? ` ×${l.count}` : ''}`, num(Math.abs(l.amount))])} total={v}>{v}</Calc>; };
   return <div class="page"><table><thead><tr><th>자원</th><th>비축 / 상한</th><th></th><th>생산</th><th>소비</th><th>다음 달 변동</th><th>바닥날 때까지</th><th>최근 5년</th><th>보호량</th></tr></thead><tbody>
     {RESOURCES.map((x) => { const net = r.after[x.id] - c.stock[x.id], left = monthsLeft(c.stock[x.id], net); return <tr key={x.id}>
       <td><Tip body={() => hereTip(x.id)}>{x.icon} {x.name}</Tip></td><td class={c.stock[x.id] >= r.caps[x.id] - 0.5 ? 'full' : ''}>{num(c.stock[x.id])} / {num(r.caps[x.id])}</td><td><Bar value={c.stock[x.id] / (r.caps[x.id] || 1)} /></td>
-      <td>{num(r.produced[x.id])}</td><td>{num(r.consumed[x.id])}</td><td class={net < -0.05 ? 'neg' : net > 0.05 ? 'pos' : ''}>{signed(net)}</td>
-      <td class={left !== null && left < 12 ? 'warn' : ''}>{left === null ? '-' : left > 1200 ? '100년 넘게' : `${Math.floor(left)}개월`}</td><td><Spark id={x.id} /></td>
-      <td><input class="reserve" type="number" min={0} aria-label={`${x.name} 보호량`} value={Math.round(reserveOf(state(), c, x.id))} onChange={(e) => { const v = Math.max(0, Number(e.currentTarget.value) || 0); act((_, k) => { k.reserve[x.id] = v; }); }} /></td></tr>; })}
+      <td>{flow(x.id, 1)}</td><td>{flow(x.id, -1)}</td><td class={net < -0.05 ? 'neg' : net > 0.05 ? 'pos' : ''}><Tip class="calc" body={() => hereTip(x.id)}>{signed(net)}</Tip></td>
+      <td class={left !== null && left < 12 ? 'warn' : ''}>{left === null ? '-' : <Calc title="바닥날 때까지" rows={[['비축', num(c.stock[x.id])], ['매달 줄어드는 양', num(-net)]]} total={`${num(Math.floor(left))}개월`}>{left > 1200 ? '100년 넘게' : `${Math.floor(left)}개월`}</Calc>}</td><td><Spark id={x.id} /></td>
+      <td><Step label={`${x.name} 보호량`} value={Math.round(reserveOf(state(), c, x.id))} onChange={(n) => act((_, k) => { k.reserve[x.id] = n; })} /></td></tr>; })}
   </tbody></table><p class="muted">보호량은 공사와 깨우기가 가져가지 못하는 양입니다. 시설의 매달 소비에는 걸리지 않습니다.</p></div>;
 }
 /** 미션 목록 (13.15): 시작 거점마다 묶고, 진행 중과 대기를 나눈다 */

@@ -40,8 +40,10 @@ export function ration(party: Party, days: number, ratio: number, env: number): 
 export interface ExpeditionDraft {
   from: number; to: number | null; items: { type: string; tile: number; repair?: boolean }[]; party: Party; ration: number; shuttles: number; partyBack: boolean; goodsBack: boolean;
 }
+/** 추진제를 쓰는 묶음 하나 */
+export interface Fuel { label: string; up: boolean; slots: number; amount: number }
 export interface ExpeditionPlan {
-  items: { cost: Amounts; arrive: number; done: number }[]; supplies: Amounts; cost: Amounts; propellant: number; slots: number; trips: number; lastArrival: number; days: number;
+  items: { cost: Amounts; arrive: number; done: number }[]; supplies: Amounts; cost: Amounts; propellant: number; fuel: Fuel[]; slots: number; trips: number; lastArrival: number; days: number;
 }
 /** 하루치 공사. 자재가 온 시설마다 기준 관리력을 넣고 남는 관리력은 위에서부터 3배까지 더한다 (4.6) */
 function workDay(items: SiteItem[], ready: (i: number) => boolean, labor: number, baseFirst: boolean): number[] {
@@ -77,10 +79,12 @@ export function planExpedition(state: GameState, d: ExpeditionDraft): Expedition
     if (same) break;
   }
   const slots = partySlots(d.party) + goodsSlots(supplies) + costs.reduce((a, c) => a + goodsSlots(c), 0);
-  let propellant = propellantFor(state, false, slots, target);
-  if (d.partyBack) propellant += propellantFor(state, true, partySlots(d.party) + goodsSlots(ration(d.party, S.days, 1, site.env)), target);
-  if (d.goodsBack && fresh) propellant += propellantFor(state, true, goodsSlots(supplies) * Math.max(0, 1 - 1 / d.ration), target);
-  return { items: costs.map((cost, i) => ({ cost, arrive: arrive[i], done: done[i] })), supplies, cost: sumAmounts(supplies, ...costs), propellant, slots, trips: trips(slots), lastArrival: arrivalDay(slots, n), days };
+  const fuel: Fuel[] = [];
+  const burn = (label: string, up: boolean, n: number) => { const amount = propellantFor(state, up, n, target); fuel.push({ label, up, slots: n, amount }); return amount; };
+  let propellant = burn('내려보내는 화물', false, slots);
+  if (d.partyBack) propellant += burn('돌아오는 인원', true, partySlots(d.party) + goodsSlots(ration(d.party, S.days, 1, site.env)));
+  if (d.goodsBack && fresh) propellant += burn('가져오는 물자', true, goodsSlots(supplies) * Math.max(0, 1 - 1 / d.ration));
+  return { items: costs.map((cost, i) => ({ cost, arrive: arrive[i], done: done[i] })), supplies, cost: sumAmounts(supplies, ...costs), propellant, fuel, slots, trips: trips(slots), lastArrival: arrivalDay(slots, n), days };
 }
 export function expeditionProblem(state: GameState, d: ExpeditionDraft): string | null {
   const land = surfaceColony(state), target = d.to === null ? null : colonyOf(state, d.to), fresh = !target || !!target.abandoned;
