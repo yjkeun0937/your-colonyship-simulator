@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import { countOf, loadTiles, putProblem, recommended, type Load, type Luck, type Rush, type Trip } from '../sim/departure';
+import { SCORE } from '../sim/data';
 import type { WorldOptions } from '../sim/types';
 
 /** 새 게임을 정하는 동안의 값. 적재는 연도마다 따로 기억한다 (3.2 마지막 적재 불러오기) */
@@ -16,6 +17,8 @@ export const crew = signal(false);
 export const fatal = signal(true);
 export const confirmBack = signal(false);
 export const shuffled = signal(false);
+/** 점수가 나오는 해 (도착 뒤 몇 년). 0이면 없음 */
+export const goal = signal(SCORE.years);
 
 const KEY = 'colonyship.load', read = <T,>(key: string, or: T): T => { try { return JSON.parse(localStorage.getItem(key) ?? '') as T; } catch { return or; } };
 const write = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 저장할 수 없는 환경이면 이번 판에서만 쓴다 */ } };
@@ -34,5 +37,5 @@ export interface Named { name: string; year: string; load: Load }
 export const named = signal<Named[]>(read<Named[]>(`${KEY}s`, []));
 export function keepLoad(name: string) { named.value = [...named.value.filter((x) => x.name !== name || x.year !== departure.value), { name, year: departure.value, load: load.value }]; write(`${KEY}s`, named.value); }
 export function dropLoad(n: Named) { named.value = named.value.filter((x) => x !== n); write(`${KEY}s`, named.value); }
-export const trip = (): Trip => ({ world: world.value, departure: departure.value, shipName: shipName.value.trim() || '개척선', load: load.value, rush: rush.value, luck: luck.value, crew: crew.value, veil: secret.value !== 'open', rules: { fatal: fatal.value, confirm: confirmBack.value, shuffle: shuffled.value } });
+export const trip = (): Trip => ({ world: world.value, departure: departure.value, shipName: shipName.value.trim() || '개척선', load: load.value, rush: rush.value, luck: luck.value, crew: crew.value, veil: secret.value !== 'open', rules: { fatal: fatal.value, confirm: confirmBack.value, goal: goal.value, shuffle: shuffled.value } });
 export const beginTrip = () => { pickYear(departure.value); };

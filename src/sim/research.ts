@@ -155,7 +155,7 @@ function finish(state: GameState, id: string) {
   r.queue[f] = r.queue[f].filter((x) => x !== id);
   if (s && r.again[f] && !capped(state, s)) r.queue[f].unshift(id);
   const t = techById.get(id);
-  addLog(state, 'good', `${FIELD_NAME[f]} 연구 완료: ${name}. ${t?.text ?? s!.text}`);
+  addLog(state, 'good', `${FIELD_NAME[f]} 연구 완료: ${name}. ${t?.text ?? s!.text}`, undefined, undefined, 'research');
 }
 /** 그 분야의 지금 대상에 연구를 쌓는다. ratio가 거짓이면 쌓임 비율을 쓰지 않는다. 쌓지 못한 양을 돌려준다 */
 export function study(state: GameState, f: Field, amount: number, plain = false): number {
@@ -188,7 +188,7 @@ export function researchMonth(state: GameState, labs: number) {
     if (r.queue[f].length) continue;
     const pick = r.auto ? nextPick(state, f) : null;
     if (pick) r.queue[f] = [pick];
-    if (lost >= 0.5) addLog(state, 'warn', `${FIELD_NAME[f]} 연구 ${Math.round(lost)}이 버려짐${pick ? `. 자동으로 고름: ${nameOfResearch(state, pick)}` : ''}`, undefined, undefined, !pick);
+    if (lost >= 0.5) addLog(state, 'warn', `${FIELD_NAME[f]} 연구 ${Math.round(lost)}이 버려짐${pick ? `. 자동으로 고름: ${nameOfResearch(state, pick)}` : ''}`, undefined, undefined, !pick && 'research');
   }
 }
 /** 이 기술을 끝내면 열리는 것의 이름 */

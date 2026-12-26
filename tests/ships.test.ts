@@ -12,7 +12,8 @@ import type { Colony, GameState, Order, ResourceId } from '../src/sim/types';
 import { surveyAll } from './ground';
 
 const keiron = { preset: 'keiron', seed: 7 } as never;
-const run = (s: GameState, days: number, stop?: () => boolean) => { let i = 0; for (; i < days && !stop?.(); i++) { advanceDay(s); sane(s); } return i; };
+/** 시험에서는 깨어 있는 사람이 없어도 결말(1.2)로 끝나지 않게 한다 */
+const run = (s: GameState, days: number, stop?: () => boolean) => { let i = 0; for (; i < days && !stop?.(); i++) { delete s.record.alone; advanceDay(s); sane(s); } return i; };
 /** 매일 지켜야 하는 것: 배가 두 미션에 묶이지 않고, 비축이 음수가 되지 않는다 */
 function sane(s: GameState) {
   for (const x of s.ships) {

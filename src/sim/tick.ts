@@ -1,7 +1,7 @@
 import { RULES, resource } from './data';
 import { computeMonth, type MonthReport } from './economy';
 import { foresee } from './forecast';
-import { missionsDay, orderThaw, settleGrowth, sleepersOf, startWaiting } from './missions';
+import { missionsDay, orderThaw, settleGrowth, startWaiting } from './missions';
 import { beamOrder, sendBeams, startBeams } from './beam';
 import { dropModifiers } from './effects';
 import { starsMonth } from './stars';
@@ -10,7 +10,7 @@ import { researchMonth } from './research';
 import { societyMonth } from './society';
 import { siteOf } from './site';
 import { addLog, binomial, fallStations } from './state';
-import { aboard } from './transport';
+import { endMonth } from './score';
 import type { Colony, GameState, ResourceId } from './types';
 
 const { daysPerMonth, monthsPerYear } = RULES.time;
@@ -40,7 +40,7 @@ function monthOf(state: GameState, colony: Colony) {
     if (v <= 0) continue;
     const months = (colony.shortages[id] ?? 0) + 1;
     now[id] = months;
-    if (months % RULES.economy.reminderMonths === 1) addLog(state, id === 'goods' ? 'warn' : 'bad', `${resource[id].name} 부족 ${Math.round(v * 100)}%`, colony.id, undefined, true);
+    if (months % RULES.economy.reminderMonths === 1) addLog(state, id === 'goods' ? 'warn' : 'bad', `${resource[id].name} 부족 ${Math.round(v * 100)}%`, colony.id, undefined, 'lack');
   }
   colony.shortages = now;
   // 동면 포드: 노화와 정전 (8.6)
@@ -50,7 +50,7 @@ function monthOf(state: GameState, colony: Colony) {
     f.pods.full -= n; f.pods.empty += n; lost += n;
   }
   state.deaths += lost;
-  if (lost && r.podShort > 0) addLog(state, 'bad', `포드에 보낼 에너지가 모자라 동면 인원 ${lost}명을 잃음`, colony.id, undefined, true);
+  if (lost && r.podShort > 0) addLog(state, 'bad', `포드에 보낼 에너지가 모자라 동면 인원 ${lost}명을 잃음`, colony.id, undefined, 'lack');
   colony.history.push({ day: state.day, stock: { ...colony.stock }, people: colony.people });
   if (colony.history.length > 120) colony.history.shift();
   return r;
@@ -60,7 +60,7 @@ function forecast(state: GameState, colony: Colony) {
   const r = computeMonth(state, colony);
   const soon = LIFE.filter((id) => !colony.alerts[id]).filter((id) => (id === 'energy' ? r.shortage.energy ?? 0 : r.life[id as 'food' | 'water' | 'goods']) > 0);
   const fresh = soon.filter((id) => !colony.shortages[id] && !colony.forecast.includes(id));
-  if (fresh.length) addLog(state, 'warn', `다음 달 부족 예고: ${fresh.map((id) => resource[id].name).join(', ')}`, colony.id, undefined, true);
+  if (fresh.length) addLog(state, 'warn', `다음 달 부족 예고: ${fresh.map((id) => resource[id].name).join(', ')}`, colony.id, undefined, 'lack');
   colony.forecast = soon;
 }
 /** 반복 해동 (8.6): 거주와 식량이 될 때만 매달 1일에 새로 건다 */
@@ -101,9 +101,7 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
   if (!watch) starsMonth(state);
   for (const c of state.colonies) if (!c.abandoned) { thawAgain(state, c); startWaiting(state, c.id); }
   if (!watch) { foresee(state); for (const c of state.colonies) if (!c.abandoned) forecast(state, c); }
-  const alive = state.colonies.reduce((a, c) => a + c.people + sleepersOf(c), 0)
-    + state.missions.reduce((a, m) => a + (m.kind === 'thaw' ? m.people : m.kind === 'transport' ? aboard(m).people + aboard(m).full : m.kind === 'expedition' ? m.party.people : 0), 0);
-  if (alive === 0) { state.over = true; addLog(state, 'bad', '살아 있는 사람이 없음'); }
+  if (!watch) endMonth(state, [...reports.values()].reduce((x, r) => x + (r.produced.energy ?? 0), 0));
 }
 /** 지금 변화가 이어지면 몇 달 뒤 바닥나는지. 줄지 않으면 null */
 export function monthsLeft(stock: number, net: number) { return net < -1e-6 ? stock / -net : null; }

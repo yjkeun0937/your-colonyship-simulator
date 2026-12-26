@@ -593,7 +593,7 @@ export function haulDay(state: GameState): boolean {
     if (m.kind === 'transport') {
       const all = cargoSlots(m.cargo), here = cargoSlots(aboard(m));
       m.progress = all ? Math.max(0, Math.min(1, 1 - here / all)) : m.runs[0] ? 1 - m.runs[0].left / m.runs[0].days : m.rounds ? 1 : 0;
-      if (here <= EPS && landed && isSimple(m.order) && all) addLog(state, 'good', `${colonyOf(state, m.to).name}에 화물이 모두 도착함`, m.to);
+      if (here <= EPS && landed && isSimple(m.order) && all) addLog(state, 'good', `${colonyOf(state, m.to).name}에 화물이 모두 도착함`, m.to, undefined, 'work');
       nextRound(state, m);
       if (m.via === 'ship' && moveShips(state, m)) changed = true;
       if (!moreRounds(m) && cargoSlots(m.left) <= EPS && !m.flights.length && !m.runs.length && !m.ships.length) { over.push(m); refuel(state, m); }
@@ -641,7 +641,7 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
       addLog(state, 'good', `${c.name}을 다시 엶`, c.id, x.tile);
     } else if (d.unique) {
       const c = foundColony(state, x.tile, x.used ?? x.cost, m.body, m.where); m.to = c.id; c.morale = colonyOf(state, m.colonyId).morale; state.society.year.finds++;
-      addLog(state, 'good', `${c.name}이 세워짐`, c.id, x.tile);
+      addLog(state, 'good', `${c.name}이 세워짐`, c.id, x.tile, 'work');
     } else {
       const c = colonyOf(state, m.to!);
       c.facilities.push({ id: state.nextId++, type: x.type, tier: x.tier, tile: x.tile, idle: false, demolishing: false, paid: x.used ?? x.cost, ...(d.podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
@@ -654,7 +654,7 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
   if (state.options.confirm && (m.partyBack || m.goodsBack) && !m.asked) { if (!m.ask) { m.ask = true; addLog(state, 'info', `${colonyOf(state, m.to!).name}의 공사가 끝남. 돌아갈지 확인이 필요함`, m.to!, undefined, true); } return false; }
   settleParty(state, m, sumAmounts(m.supplies, m.spare));
   releaseAll(state, m); refuel(state, m);
-  addLog(state, 'good', `${colonyOf(state, m.to!).name}의 공사 묶음이 모두 끝남`, m.to!);
+  addLog(state, 'good', `${colonyOf(state, m.to!).name}의 공사 묶음이 모두 끝남`, m.to!, undefined, 'work');
   return true;
 }
 /** 복귀 확인 창의 답 (4.2). 돌아가지 않으면 모두 목표 거점에 남는다 */

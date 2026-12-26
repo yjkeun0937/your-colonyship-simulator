@@ -489,39 +489,39 @@ export function missionsDay(state: GameState) {
       state.swarm += m.batch;
       if (first) { milestone(state, 'swarm', '다이슨 스웜의 첫 구획'); addLog(state, 'good', '첫 스웜 구획이 항성 궤도에 자리 잡음. 다이슨 스웜이 생김', colony.id, m.tile, true); }
       if (m.times !== 1) state.missions.push({ ...m, id: state.nextId++, status: 'waiting', progress: 0, paid: {}, paidUp: false, crew: noCrew(), missing: [], times: m.times ? m.times - 1 : 0 });
-      else addLog(state, 'info', `스웜 발사를 마침. 다이슨 스웜 ${state.swarm.toLocaleString()}구획`, colony.id, m.tile);
+      else addLog(state, 'info', `스웜 발사를 마침. 다이슨 스웜 ${state.swarm.toLocaleString()}구획`, colony.id, m.tile, 'work');
     } else if (m.kind === 'build') {
       colony.facilities.push({ id: state.nextId++, type: m.type, tier: m.tier, tile: m.tile, idle: false, demolishing: false, paid: m.paid, ...(defOf(m).podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
-      addLog(state, 'good', `${nameIn(colony, m)} 완공`, colony.id, m.tile);
+      addLog(state, 'good', `${nameIn(colony, m)} 완공`, colony.id, m.tile, 'work');
     } else if (m.kind === 'move' || m.kind === 'repair') {
       const f = colony.facilities.find((x) => x.id === m.facilityId)!;
       f.tile = m.tile; f.demolishing = false; f.broken = false;
-      addLog(state, 'good', `${nameIn(colony, m)} ${m.kind === 'move' ? '옮겨 짓기' : '복구'} 완료`, colony.id, m.tile);
+      addLog(state, 'good', `${nameIn(colony, m)} ${m.kind === 'move' ? '옮겨 짓기' : '복구'} 완료`, colony.id, m.tile, 'work');
     } else if (m.kind === 'upgrade') {
       const f = colony.facilities.find((x) => x.id === m.facilityId)!;
       f.tier = m.tier; f.demolishing = false; f.paid = sumAmounts(f.paid, m.paid);
-      addLog(state, 'good', `${nameIn(colony, m)} (T${m.tier})로 올림`, colony.id, m.tile);
+      addLog(state, 'good', `${nameIn(colony, m)} (T${m.tier})로 올림`, colony.id, m.tile, 'work');
     } else if (m.kind === 'refit') {
       const ship = shipOf(state, m.ship), old = state.missions.find((x) => x.id === m.back);
       ship.tier = m.tier; ship.mission = null;
-      addLog(state, 'good', `${ship.name} 개조 완료: ${RULES.cargoShip.tiers[m.tier - 1].name}`, colony.id);
+      addLog(state, 'good', `${ship.name} 개조 완료: ${RULES.cargoShip.tiers[m.tier - 1].name}`, colony.id, undefined, 'work');
       if (old?.kind === 'transport') { old.picked.push(ship.id); old.want = old.picked.length; rejoin(state, old, ship); }
     } else if (m.kind === 'dismantle') {
       const hull = colony.hull!, back = dismantleRefund(state, m.tiles);
       hull.removed.push(...m.tiles);
       if (m.step) hull.steps = m.step;
       addGoods(state, colony, back, '저장 상한을 넘어');
-      addLog(state, 'good', m.step ? `개척선 ${m.step}단계 해체 완료` : '둘레 방어벽 한 칸을 뗌', colony.id);
+      addLog(state, 'good', m.step ? `개척선 ${m.step}단계 해체 완료` : '둘레 방어벽 한 칸을 뗌', colony.id, undefined, 'work');
     } else if (m.kind === 'frame' && m.mend) {
       delete colony.hull!.broken; delete state.weakShield; state.rev++;
-      addLog(state, 'good', `${colony.name}의 상한 칸과 방어벽을 고침`, colony.id);
+      addLog(state, 'good', `${colony.name}의 상한 칸과 방어벽을 고침`, colony.id, undefined, 'work');
     } else if (m.kind === 'frame') {
       if (isShip(colony)) colony.hull!.added.push(...nextHullCells(state, colony)); else colony.rings!++;
-      addLog(state, 'good', `${colony.name}의 골조를 ${m.cells}칸 넓힘`, colony.id);
+      addLog(state, 'good', `${colony.name}의 골조를 ${m.cells}칸 넓힘`, colony.id, undefined, 'work');
     } else if (m.kind === 'shipbuild') {
       const no = ++state.shipCount;
       state.ships.push({ id: state.nextId++, no, name: `화물선 ${no}호`, tier: m.tier, body: colony.bodyId, at: colony.id, mission: null });
-      addLog(state, 'good', `화물선 ${no}호(${RULES.cargoShip.tiers[m.tier - 1].name}) 건조 완료`, colony.id);
+      addLog(state, 'good', `화물선 ${no}호(${RULES.cargoShip.tiers[m.tier - 1].name}) 건조 완료`, colony.id, undefined, 'work');
     } else if (m.kind === 'scrap') {
       const ship = shipOf(state, m.ship);
       state.ships = state.ships.filter((x) => x !== ship);
@@ -538,7 +538,7 @@ export function missionsDay(state: GameState) {
       mixMorale(colony, (m.people - lost) / 100, meanMorale(state));
       colony.peopleGrowth += (m.people - lost) / 100;
       settleGrowth(colony);
-      addLog(state, lost ? 'warn' : 'good', `${(m.people - lost).toLocaleString()}명이 깨어남${lost ? `, ${lost}명은 깨어나지 못함` : ''}`, colony.id);
+      addLog(state, lost ? 'warn' : 'good', `${(m.people - lost).toLocaleString()}명이 깨어남${lost ? `, ${lost}명은 깨어나지 못함` : ''}`, colony.id, undefined, 'work');
     }
   }
   // 비축과 일손은 완공, 화물 도착, 매달 1일에만 달라지므로 그날에만 대기 미션을 살핀다

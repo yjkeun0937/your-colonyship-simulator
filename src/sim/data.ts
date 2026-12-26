@@ -4,6 +4,7 @@ import rulesJson from '../data/rules.json';
 import startJson from '../data/start.json';
 import techsJson from '../data/techs.json';
 import megaJson from '../data/mega.json';
+import scoreJson from '../data/score.json';
 import type { Amounts, AxisName, FacilityDef, Field, MegaId, ResourceDef, ResourceId } from './types';
 
 export const RESOURCES = resourcesJson as ResourceDef[];
@@ -15,6 +16,7 @@ export interface TechDef { id: string; field: Field; stage: number; name: string
 /** 아직 만들지 않은 시설을 여는 줄은 뺀다 */
 export const TECHS = (techsJson as unknown as TechDef[]).map((t) => (t.unlock ? { ...t, unlock: t.unlock.filter(([id]) => FACILITIES.some((f) => f.id === id)) } : t));
 export const RULES = rulesJson;
+export const SCORE = scoreJson;
 export interface MegaStage { name: string; months: number; cost: Amounts; crew: number; star?: [string, string] }
 export interface MegaDef { id: MegaId; name: string; icon: string; where: 'orbit' | 'megayard' | 'tile'; needs?: MegaId; size: 'big' | 'small'; axes: Partial<Record<AxisName, number>>; many?: boolean; text: string; stages: MegaStage[] }
 export const MEGA = megaJson as unknown as { prep: MegaStage; ark: { cargo: Amounts; sizes: { name: string; units: number; k: number }[] }; share: number[]; list: MegaDef[] };

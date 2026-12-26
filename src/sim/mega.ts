@@ -171,8 +171,8 @@ export function finishStage(state: GameState, x: MegaMission) {
   const m = megaOf(state, x.mega), def = megaDef(m.kind), host = colonyOf(state, m.host), stage = stageNow(m)!, name = megaName(state, m), s = m.step;
   const add = (c: Colony, type: string, tile: number) => { const f = makeFacility(state, type, tile, {}); c.facilities.push(f); return f; };
   m.step++; m.stock = {}; state.rev++;
-  addLog(state, 'good', `${name}: ${stage.name} 완료`, host.id);
-  milestone(state, `mega${m.id}.${s}`, `${name}: ${stage.star?.[0] ?? stage.name}`);
+  addLog(state, 'good', `${name}: ${stage.name} 완료`, host.id, undefined, 'work');
+  if (stage.star || s === def.stages.length) milestone(state, `mega${m.id}.${s}`, `${name}: ${stage.star?.[0] ?? stage.name}`);
   if (stage.star) state.scene = { title: stage.star[0], text: stage.star[1], icon: def.icon };
   const body = bodyOf(state, m.body).name;
   if (m.kind === 'elevator' && s === 4) { const c = surfaceColony(state, m.body); if (c) add(c, 'anchor', !tileTaken(state, c, m.tile!) ? m.tile! : anchorTile(state, m.body) ?? m.tile!); m.facility = add(host, 'elevator', -1).id; }

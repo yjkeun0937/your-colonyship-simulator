@@ -67,7 +67,7 @@ export function foresee(state: GameState) {
       if ((!old || again) && !c.shortages[x.resource]) news.push(`${resource[x.resource].name} ${Math.max(1, Math.round((x.day - state.day) / DAYS))}개월 뒤`);
     }
     c.alerts = next;
-    if (news.length) addLog(state, 'warn', `${c.name} 부족 예보: ${news.join(', ')}`, c.id, undefined, true);
+    if (news.length) addLog(state, 'warn', `${c.name} 부족 예보: ${news.join(', ')}`, c.id, undefined, 'lack');
   }
 }
 /** 예보에서 앞으로 모자랄 양. 보충 미션을 미리 채우는 데 쓴다 */

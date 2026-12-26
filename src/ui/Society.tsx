@@ -1,6 +1,8 @@
+import { scoreOf } from '../sim/score';
+import { ScoreCard } from './Ending';
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { RESOURCES, RULES } from '../sim/data';
+import { SCORE, RESOURCES, RULES } from '../sim/data';
 import { FIELDS, FIELD_NAME, amountOf, effectText, factor } from '../sim/effects';
 import type { MonthReport } from '../sim/economy';
 import { crewOf, fullSupply, laborRoom } from '../sim/labor';
@@ -62,9 +64,9 @@ export function SocialCell() {
 }
 
 // ───────────────────────── 통계 (13.9)
-type Stat = 'social' | 'people' | 'research' | 'resources' | 'labor' | 'haul' | 'modifiers';
+type Stat = 'score' | 'social' | 'people' | 'research' | 'resources' | 'labor' | 'haul' | 'modifiers';
 export const statTab = signal<Stat>('social');
-const STATS: [Stat, string][] = [['social', '사회'], ['people', '인구'], ['research', '연구'], ['resources', '자원'], ['labor', '관리력'], ['haul', '수송'], ['modifiers', '모디파이어']];
+const STATS: [Stat, string][] = [['score', '점수'], ['social', '사회'], ['people', '인구'], ['research', '연구'], ['resources', '자원'], ['labor', '관리력'], ['haul', '수송'], ['modifiers', '모디파이어']];
 export interface Line { name: string; color: string; values: number[] }
 const hoverAt = signal<{ id: string; i: number } | null>(null);
 /** 시간에 따른 꺾은선. 마우스를 올리면 그때의 값이 나온다 */
@@ -131,8 +133,12 @@ function ModifierStat() {
       return <tbody key={t}><tr class="pick" onClick={flip}><td>{open ? '▾' : '▸'}</td><td><b>{effectText(mine[0], v)}</b></td><td class="muted">{mine.length}개</td><td colSpan={4} class="muted">{mine.length > wide.length ? `거점에만 걸린 것 ${mine.length - wide.length}개 따로` : ''}</td></tr>
         {open && mine.map((m) => <tr key={m.id}><td /><td /><td>{m.name}</td><td>{m.source}</td><td>{g.colonies.find((c) => c.id === m.colonyId)?.name ?? '전체'}</td><td><Tip body={() => <div>처음 크기 {effectText(m, m.value)}. {m.days === null ? '사라지지 않음' : DECAY[m.decay]}</div>}>{effectText(m, amountOf(m, g.day))}</Tip></td><td>{leftText(g, m)}</td></tr>)}</tbody>; })}</table> : <p class="muted">걸려 있는 모디파이어가 없습니다.</p>}</>;
 }
+function ScoreStat() {
+  const g = state(), r = scoreOf(g), goal = g.options.goal ?? SCORE.years;
+  return <><p class="muted">지금 끝내면 나오는 점수입니다. {goal && !g.end ? `점수 연도는 ${g.startYear + goal}년입니다.` : ''}</p><div class="cards"><ScoreCard r={r} /><section class="card"><h3>{r.verdict}</h3><div class="tags">{r.tags.map((t) => <span key={t}>{t}</span>)}</div></section></div></>;
+}
 export function StatsTab() {
   rev.value;
-  const views: Record<Stat, () => ComponentChildren> = { social: SocialStat, people: PeopleStat, research: ResearchStat, resources: ResourceStat, labor: LaborStat, haul: HaulStat, modifiers: ModifierStat }, View = views[statTab.value];
+  const views: Record<Stat, () => ComponentChildren> = { score: ScoreStat, social: SocialStat, people: PeopleStat, research: ResearchStat, resources: ResourceStat, labor: LaborStat, haul: HaulStat, modifiers: ModifierStat }, View = views[statTab.value];
   return <div class="page stats"><div class="choices">{STATS.map(([k, n]) => <button key={k} class={statTab.value === k ? 'on' : ''} onClick={() => { statTab.value = k; }}>{n}</button>)}</div>{<View />}</div>;
 }

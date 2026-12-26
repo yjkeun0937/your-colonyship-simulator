@@ -10,11 +10,11 @@ import { neighbours } from './stars';
 import { newPolicies } from './policy';
 import { newSociety, startMorale } from './society';
 import { newResearch, openTier } from './research';
-import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, Why, WorldOptions } from './types';
+import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, Topic, Why, WorldOptions } from './types';
 
-export const SAVE_VERSION = 9;
-export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false, why?: Why) {
-  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}), ...(why ? { why } : {}) });
+export const SAVE_VERSION = 10;
+export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop: Topic | boolean = false, why?: Why) {
+  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop: stop === true ? 'event' as const : stop } : {}), ...(why ? { why } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
 }
 export function random(state: GameState): number {
@@ -71,7 +71,7 @@ export function newGame(options: WorldOptions, departure = '2070', shipName = '�
   const state: GameState = {
     options: { fatal: true, shuffle: false, ...rules }, policy: newPolicies(), society: newSociety(options.seed ?? 7, !!rush), link: null, research: newResearch(departure), modifiers: [], rev: 0, coming: [], cards: {}, milestones: [], boarded: countOf(load, 'sleep') * facilityDef('sleep').podRoom!, voyage: null, hidden: [], rush, grade: gradeOf(options, departure, rush, load).index,
     version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {}, megas: [], beams: [], swarm: 0, stars: neighbours(options), watch: [], farProbes: [], arks: [],
-    deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
+    deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false, luck: 0, record: { people: 0, energy: 0, colonies: 0, disasters: 0, ships: 0 },
   };
   const ship = emptyColony(state, 'ship', shipName);
   ship.hull = { steps: 0, removed: [], added: [], power: powerOf(departure, countOf(load, 'sleep')) };
@@ -120,7 +120,7 @@ export function foundColony(state: GameState, tile: number, paid: Amounts, body 
   const orbit = where === 'orbit', c = emptyColony(state, where, `${bodyOf(state, body).name} ${orbit ? '우주 거점' : '거점'}`, body);
   if (orbit) c.rings = 1;
   c.facilities.push(makeFacility(state, orbit ? 'control' : 'base', tile, paid));
-  state.colonies.push(c);
+  state.colonies.push(c); state.home ??= body;
   if (orbit) return c;
   reveal(state, c.bodyId, distances(surfaceOf(state, c.bodyId), [tile], RULES.explore.baseRadius).keys(), c.id);
   return c;

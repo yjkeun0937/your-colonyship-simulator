@@ -1,3 +1,4 @@
+import type { Result } from './score';
 import type { SystemOptions } from '../world';
 
 export type ResourceId =
@@ -141,7 +142,9 @@ export type LocalMission = SwarmMission | MegaMission | BuildMission | DemolishM
 export type Mission = LocalMission | ThawMission | TransportMission | ExpeditionMission | SurveyMission;
 
 export type LogKind = 'info' | 'good' | 'warn' | 'bad';
-export interface LogEntry { id: number; day: number; kind: LogKind; text: string; colonyId?: number; tile?: number; stop?: boolean; why?: Why }
+export interface LogEntry { id: number; day: number; kind: LogKind; text: string; colonyId?: number; tile?: number; stop?: Topic; why?: Why }
+/** 자동 정지 조건의 갈래 (13.11) */
+export type Topic = 'event' | 'lack' | 'work' | 'research';
 export type WorldOptions = SystemOptions;
 /** 탐사로 찾은 것 (5.13 발견 레이어). 타일 값 가운데 저장하는 것은 이것뿐이다 */
 export interface Found { kind: 'rich' | 'aquifer' | 'vein' | 'cavern' | 'unstable' | 'stable' | 'life'; metric?: string; tiles?: number[]; bonus?: number[] }
@@ -168,7 +171,8 @@ export interface Society {
   history: { day: number; people: number; asleep: number; morale: number; cohesion: number; legit: number; polar: number; research: number }[];
 }
 /** 새 게임에서 고르는 규칙 (3.1). fatal = 되돌릴 수 없는 손상 허용, shuffle = 단계 안에서 기술 순서 섞기 */
-export interface GameOptions { fatal: boolean; shuffle: boolean; /** 사건이 일어나지 않음 (시험용) */ calm?: boolean; /** 건설 묶음이 끝나 돌아올 때 확인 창을 띄움 (4.2) */ confirm?: boolean }
+export interface GameOptions { fatal: boolean; shuffle: boolean; /** 사건이 일어나지 않음 (시험용) */ calm?: boolean; /** 건설 묶음이 끝나 돌아올 때 확인 창을 띄움 (4.2) */ confirm?: boolean; /** 점수가 나오는 해 (도착 뒤 몇 년). 0이면 없음 */ goal?: number }
+export type EndId = 'wiped' | 'machines' | 'asleep' | 'year' | 'quit'
 /** 항해의 한 줄 (3.3). asleep = 잃은 동면 인원 */
 export interface VoyageLine { at: number; year: number; icon: string; name: string; text: string; effect: string; tone: 'good' | 'bad' | 'none' | 'unknown'; asleep: number; cells?: number[]; /** 선행 탐사 자료 */ good?: boolean }
 export interface Voyage { lines: VoyageLine[]; before: { stock: Record<ResourceId, number>; asleep: number; drones: number; androids: number }; /** 추가 탐사선 수 */ probes: number; sent: string[] | null; extra?: string; at: number; done: boolean; /** 항성계를 숨긴 채 떠남 */ veil: boolean; rate: number; weakLoad: Record<number, { type: string; goods?: Amounts }> }
@@ -199,4 +203,6 @@ export interface GameState {
   /** 천체마다 쌓인 폐열 */
   heat: Record<string, number>;
   deaths: number; accident: number; log: LogEntry[]; nextId: number; rng: number; over: boolean;
+  /** 처음 세운 거점의 천체 */ home?: string; /** 항해 이벤트 총점 */ luck: number; /** 최고 기록. alone = 깨어 있는 사람이 없어진 날 */ record: { people: number; energy: number; colonies: number; disasters: number; ships: number; alone?: number };
+  /** 결말 (1.2) */ end?: { kind: EndId; day: number; seen: boolean; result: Result };
 }

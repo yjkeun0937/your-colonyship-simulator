@@ -204,6 +204,7 @@ export function depart(trip: Trip, roll: number): GameState {
   for (const f of ship.facilities) if (f.pods) { const n = f.pods.full - binomial(state, f.pods.full, rate); f.pods.full -= n; f.pods.empty += n; lost += n; }
   const skip: Id[] = [...(before.drones ? [] : ['droneLoss' as const]), ...(ship.facilities.some((f) => f.type === 'womb') ? [] : ['womb' as const])];
   const spots = shuffle(state, [20, 30, 40, 50, 60, 70, 80]), drawn = drawEvents(state, trip.luck, skip).slice(0, 7).map((x, i) => ({ ...x, at: spots[i] })).sort((a, b) => a.at - b.at);
+  state.luck = drawn.reduce((a, x) => a + x.score, 0);
   line(10, '✋', '가속 정지', `순항 속도인 광속 ${pct(y.speed)}에 이르러 추진을 멈춤.`);
   for (const x of drawn) {
     const E = EVENTS[x.id], hidden = x.id === 'defect' || x.id === 'drift', was = asleep(ship), effect = apply(state, trip, x.id, x.u);
@@ -226,7 +227,6 @@ export function depart(trip: Trip, roll: number): GameState {
   }
   line(100, '🏁', '도착', '포드의 상태를 하나씩 확인함.', { effect: `포드마다 생존 ${pct(rate)}: ${num(lost)}명을 잃음. 동면 인원 ${num(asleep(ship))}명`, tone: lost ? 'bad' : 'good', asleep: lost });
   state.voyage = { lines, before, probes: (RULES.explore.voyageProbes as Record<string, number>)[state.departure], sent: null, at: 0, done: false, veil: !!trip.veil, rate, weakLoad: trip.load };
-  if (ship.people <= 0 && !asleep(ship)) state.over = true;
   return state;
 }
 export const asleep = (ship: Colony) => ship.facilities.reduce((a, f: Facility) => a + (f.pods?.full ?? 0), 0);

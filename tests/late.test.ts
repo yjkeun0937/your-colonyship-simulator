@@ -36,6 +36,7 @@ function build(s: GameState, kind: MegaId, host: Colony, until = 99, each?: () =
     for (const [r, v] of entries(siteLack(s, m))) m.stock[r] = (m.stock[r] ?? 0) + v;
     if (s.missions.some((x) => x.kind === 'mega' && x.status === 'waiting')) startWaiting(s, host.id);
     host.stock.energy = 500; host.stock.parts = 1000; host.stock.precision = 1000; host.stock.polymer = 1000;
+    delete s.record.alone; // 깨어 있는 사람이 없어도 결말로 끝나지 않게 한다
     each?.(); advanceDay(s);
   }
   if (m.finished === undefined && until > 90) throw new Error(`${kind} 단계 ${m.step}: ${s.missions.filter((x) => x.kind === 'mega').map((x) => `${x.status} ${x.missing}`)}`);

@@ -4,6 +4,7 @@ import { ATM } from '../world';
 import { entries, resource } from '../sim/data';
 import { alertGoods } from '../sim/forecast';
 import { bodyOf } from '../sim/explore';
+import { ENDS } from '../sim/score';
 import { fleet, freeShuttles, surfaceColony } from '../sim/transport';
 import { getWorld } from '../sim/world';
 import { act, canMap, clearPick, closeDesign, colonyIcon, design, dialog, goTo, hereColony, liveHere, loadGame, mapBody, moving, nearest, notice, openTransport, pickedBody, pickedFacility, pickedTile, place, playing, report, rev, screen, setGame, speed, state, tab, visitColony, type Tab } from '../app/store';
@@ -21,6 +22,8 @@ import { LoadScreen, escLoad } from './Load';
 import { VoyageScreen, voyageKey } from './Voyage';
 import { NewShip, Refit, ShipsTab, newShip, refit, shipCount, shipsTab } from './Ships';
 import { Chase, ReturnAsk, chase } from './Events';
+import { Ending } from './Ending';
+import { Settings, settingsOpen } from './Settings';
 import { Dialog, Menu, menuOpen, openMenu, pickImport } from './Menu';
 import { FacilitiesTab, MissionsTab, PeopleTab, ResourcesTab } from './Tabs';
 import { LogPanel, Toasts } from './Toasts';
@@ -31,11 +34,12 @@ const saved = signal<GameState | null>(null), saveNote = signal('');
 const lookSaved = () => loadGame().then((s) => { saved.value = s; }).catch((e: Error) => { saveNote.value = e.message; });
 function Title() {
   useEffect(() => { void lookSaved(); }, []);
-  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 9단계 시험판: 후반</p>
+  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 10단계 시험판: 점수와 결말, 설정</p>
     <div class="stack">
       {saved.value && <button class="main" onClick={() => setGame(saved.value!)}>이어서 하기 <small>{colonyLine(saved.value)}</small></button>}
       <button class={saved.value ? '' : 'main'} onClick={() => { screen.value = 'setup'; }}>새로 하기</button>
       <button onClick={() => void pickImport()}>파일에서 가져오기</button>
+      <button onClick={() => { settingsOpen.value = true; }}>설정과 단축키</button>
     </div>{saveNote.value && <p class="warn">{saveNote.value}</p>}
     <p class="muted">개척선에 짐을 싣고 다른 별로 떠나, 도착한 항성계에 정착합니다.</p></main>;
 }
@@ -67,18 +71,18 @@ function Game() {
     <Tip body={() => <div>대기 등급과 중력은 지표의 건설비, 유지비, 소비재와 편의 요구량에 영향을 줍니다.</div>}><span class="muted">{at === 'surface' ? `${ATM[body.atm].name} · ${body.gravity} G` : at === 'system' ? `${body.name}에 머묾` : `${body.name} 궤도`}</span></Tip>
     {TABS.map(([k, n]) => <button key={k} class={tab.value === k ? 'on' : ''} disabled={none && !wide(k)} title={none && !wide(k) ? (at === 'system' ? '거점을 고르면 볼 수 있음' : '아직 여기에 거점이 없음') : ''} onClick={() => { tab.value = k; }}>{n}{k === 'missions' && g.missions.length ? ` ${g.missions.length - waiting}/${waiting}` : ''}{k === 'ships' && g.ships.length ? ` ${shipCount()}` : ''}</button>)}
     <Tip body={() => <div>셔틀 한 대가 200칸을 싣고 편도 5일로 오갑니다.</div>}><span class="muted">셔틀 {freeShuttles(g, body.id)}/{fleet(g, body.id)}</span></Tip>
-    {lack.length > 0 && <span class="lack">부족: {lack.join(', ')}</span>}{g.over && <span class="lack">살아 있는 사람이 없어 게임이 끝났습니다.</span>}</nav><AlertBar />
+    {lack.length > 0 && <span class="lack">부족: {lack.join(', ')}</span>}{g.over && <span class="lack">{ENDS[g.end?.kind ?? 'quit'].name}: 끝난 게임입니다.</span>}</nav><AlertBar />
     <div class="main-row">{tab.value === 'policy' ? <PolicyTab /> : tab.value === 'mega' ? <MegaTab /> : tab.value === 'stats' ? <StatsTab /> : tab.value === 'research' ? <ResearchTab /> : tab.value === 'missions' ? <MissionsTab /> : tab.value === 'ships' ? <ShipsTab /> : tab.value === 'map' || none ? <MapTab /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}<Outline /></div>
     <LogPanel /><DesignWindow /><NewShip /><Refit /><SceneDialog /></div>;
 }
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
   if (e.key === 'Escape') {
-    if (dialog.value) dialog.value = null; else if (screen.value === 'game' && state().scene) act((x) => { x.scene = null; }); else if (chase.value) chase.value = null; else if (screen.value === 'load') escLoad(); else if (newShip.value) newShip.value = null; else if (refit.value) refit.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
+    if (dialog.value) dialog.value = null; else if (settingsOpen.value) settingsOpen.value = false; else if (screen.value === 'game' && state().scene) act((x) => { x.scene = null; }); else if (chase.value) chase.value = null; else if (screen.value === 'load') escLoad(); else if (newShip.value) newShip.value = null; else if (refit.value) refit.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
     else if (pickedFacility.value || moving.value !== null) clearPick(); else if (tab.value !== 'map') tab.value = 'map'; else if (place.value === 'system') pickedBody.value = null; else pickedTile.value = null;
     return;
   }
-  if (el.matches('input:not([type=range]):not([type=checkbox]), select') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || chase.value || menuOpen.value || design.value || newShip.value || refit.value) return;
+  if (el.matches('input:not([type=range]):not([type=checkbox]), select') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || chase.value || menuOpen.value || settingsOpen.value || (screen.value === 'game' && state().end?.seen === false) || design.value || newShip.value || refit.value) return;
   if (e.code === 'KeyF') { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { notice.value = { id: Date.now(), text: '여기서는 전체 화면을 쓸 수 없음' }; }); return; }
   if (screen.value === 'voyage') { voyageKey(e); return; }
   if (screen.value !== 'game') return;
@@ -105,5 +109,5 @@ export function App() {
   useEffect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const view = screen.value;
   useEffect(() => { hideTip(); if (view === 'title') void lookSaved(); }, [view, tab.value]);
-  return <>{view === 'title' ? <Title /> : view === 'setup' ? <Setup /> : view === 'load' ? <LoadScreen /> : view === 'voyage' ? <VoyageScreen /> : <Game />}<Menu /><Dialog /><Chase /><ReturnAsk /><Toasts /><TipLayer /></>;
+  return <>{view === 'title' ? <Title /> : view === 'setup' ? <Setup /> : view === 'load' ? <LoadScreen /> : view === 'voyage' ? <VoyageScreen /> : <Game />}<Ending /><Menu /><Settings /><Dialog /><Chase /><ReturnAsk /><Toasts /><TipLayer /></>;
 }

@@ -240,7 +240,7 @@ export function surveyDay(state: GameState, m: SurveyMission): boolean {
   m.progress = Math.min(1, past / all);
   if (m.days < m.legs[m.at][1]) return false;
   if (surveying()) {
-    if (m.how === 'scan' || m.how === 'orbiter') { finishOrbit(state, m.target, m.width, m.colonyId); study(state, 'space', RULES.research.explore.orbit); addLog(state, 'good', `${b.name} 궤도 탐사를 마침. ${b.cols ? '타일 지도가 공개됨' : '대기와 자원을 확인함'}`, m.colonyId); }
+    if (m.how === 'scan' || m.how === 'orbiter') { finishOrbit(state, m.target, m.width, m.colonyId); study(state, 'space', RULES.research.explore.orbit); addLog(state, 'good', `${b.name} 궤도 탐사를 마침. ${b.cols ? '타일 지도가 공개됨' : '대기와 자원을 확인함'}`, m.colonyId, undefined, 'work'); }
     else { const n = reveal(state, m.target, distances(surfaceOf(state, m.target), [m.tile!], m.radius).keys(), m.colonyId); study(state, 'space', RULES.research.explore.ground); addLog(state, 'good', `${b.name} 지상 조사를 마침. ${n}칸을 새로 밝힘`, m.colonyId, m.target === state.bodyId ? m.tile! : undefined); }
   }
   m.at++; m.days = 0;

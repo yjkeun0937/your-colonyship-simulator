@@ -3,7 +3,7 @@ import { START } from '../sim/data';
 import { countOf, gradeOf, type Luck, type Rush } from '../sim/departure';
 import { arrivalYear, distanceOf } from '../sim/state';
 import { getWorld } from '../sim/world';
-import { confirmBack, crew, departure, fatal, load, luck, newSeed, pickYear, rush, secret, shipName, shuffled, world, type Secret } from '../app/trip';
+import { confirmBack, crew, departure, fatal, goal, load, luck, newSeed, pickYear, rush, secret, shipName, shuffled, world, type Secret } from '../app/trip';
 import { screen } from '../app/store';
 import { Row, Tip } from './bits';
 import { num } from './format';
@@ -49,6 +49,7 @@ export function Setup() {
             <Row name="별">{star.name} ({star.type})</Row><Row name="플레어">{star.flare}</Row></> : <div class="buttons"><button onClick={() => roll(see)}>다시 만들기</button></div>}</>}</section>
         <section><Pick name="출발 상황" value={rush.value} list={RUSH} onPick={(v) => { rush.value = v; }} />{r && <p class="warn">동면 생존 ×{r.survival}, 모든 시설 산출 ×{r.out} (영구). 실은 자원이 상하고 사회가 불안하게 시작합니다.</p>}
           <Pick name="항해의 운" value={luck.value} list={LUCK} onPick={(v) => { luck.value = v; }} />
+          <Pick name="점수가 나오는 해" value={goal.value} list={[[200, '200년 뒤'], [300, '300년 뒤'], [400, '400년 뒤'], [0, '정하지 않음']]} onPick={(v) => { goal.value = v; }} /><p class="muted">점수가 나온 뒤에도 계속할 수 있습니다.</p>
           <Check on={crew.value} set={(v) => { crew.value = v; }} name="승무원을 깨워 도착" tip={`항해 99% 지점에서 승무원 ${START.crew}단위를 깨웁니다. 끄면 모두 동면한 채 도착하고 메인 AI가 꼭 필요한 시설만 돌립니다.`} />
           <Check on={fatal.value} set={(v) => { fatal.value = v; }} name="치명적 사건 허용" tip="끄면 화물선 소실처럼 되돌릴 수 없는 손상이 일어나지 않습니다. 게임 중에는 바꿀 수 없습니다." />
           <Check on={confirmBack.value} set={(v) => { confirmBack.value = v; }} name="복귀 확인" tip="건설 묶음이 끝나 인원과 자원이 돌아올 때 확인 창을 띄웁니다. 게임 중에도 메뉴에서 바꿀 수 있습니다." />

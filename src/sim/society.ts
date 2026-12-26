@@ -133,7 +133,7 @@ export function milestone(state: GameState, id: string, name: string) { if (!sta
 const once = (state: GameState, id: string, memory = id, name = MEMORIES[memory].name) => { if (state.society.seen.includes(id)) return; state.society.seen.push(id); milestone(state, id, name); remember(state, memory); };
 /** 큰 재해를 겪은 뒤. 잇따를수록 단계가 오른다 (12.2) */
 export function afterDisaster(state: GameState, harmed: boolean) {
-  const s = state.society; s.calm = state.day; s.year.disasters++;
+  const s = state.society; s.calm = state.day; s.year.disasters++; state.record.disasters++;
   if (harmed) { s.good = 0; s.bad = state.modifiers.some((m) => m.group === 'bad') ? Math.min(3, s.bad + 1) : 1; remember(state, `bad${s.bad}`); }
   else { s.bad = 0; s.good = state.modifiers.some((m) => m.group === 'good') ? Math.min(3, s.good + 1) : 1; remember(state, `good${s.good}`); }
 }
