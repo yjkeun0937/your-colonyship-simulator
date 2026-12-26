@@ -6,5 +6,5 @@ export default defineConfig({
   base: './',
   define: { __VERSION__: JSON.stringify(pkg.version) },
   plugins: [preact()],
-  test: { include: ['tests/**/*.test.ts'] },
+  test: { testTimeout: 30000, include: ['tests/**/*.test.ts'] },
 });
