@@ -8,6 +8,10 @@ export const signed = (v: number) => (Math.abs(v) < 0.05 ? '0' : (v > 0 ? '+' : 
 export const signedInt = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v)}`;
 export const times = (v: number) => `×${v.toFixed(2)}`;
 export const pct = (v: number) => `${Math.round(v * 100)}%`;
+/** 효율의 글자색: 90~110% 흰색, 넘으면 녹색, 못 미치면 빨강. 화면에 보이는 자릿수로 가른다 */
+export const gainTone = (v: number) => { const n = Math.round(v * 100); return n > 110 ? 'pos' : n < 90 ? 'bad' : 'even'; };
+/** 비용 배율의 글자색: ×0.9~×1.1 흰색, 넘으면 빨강, 못 미치면 녹색 */
+export const costTone = (v: number) => { const n = Math.round(v * 100); return n > 110 ? 'bad' : n < 90 ? 'pos' : 'even'; };
 export const amounts = (a: Amounts) => entries(a).filter(([, v]) => v > 0.04).map(([r, v]) => `${resource[r].name} ${num(v)}`).join(', ') || '없음';
 export function dateText(state: GameState, day = state.day) { const d = dateOf(state, day); return `${d.year}년 ${d.month}월 ${d.day}일`; }
 /** 도착한 날부터 지난 기간 */

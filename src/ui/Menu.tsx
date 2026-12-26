@@ -28,7 +28,7 @@ export function Menu() {
       <button onClick={() => { void autosave(); close(); screen.value = 'title'; }}>처음 화면으로</button>
       <button class="main" onClick={close}>계속하기</button>
     </div>
-    <p class="muted keys">스페이스 정지·재생 · 1~5 속도 · B 건설 모드 · M 미션 · Esc 닫기 · F 전체 화면</p>
+    <p class="muted keys">스페이스 정지·재생 · 1~5 속도 · M 미션 · Esc 닫기 · F 전체 화면</p>
   </div></div>;
 }
 export function Dialog() {
