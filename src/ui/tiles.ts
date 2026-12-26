@@ -4,11 +4,13 @@ import artUrl from '../assets/terrain.webp';
 import inkUrl from '../assets/pattern.png';
 
 /** 지형 타일 그림. 그림은 tools/tiles/make.py가 만들고, 여기서는 고르고 그리기만 한다 */
-interface Tile { art: number; variants: number; ink: number; color: string }
+interface Tile { art: number; variants: number; ink: number; small: number; color: string }
 const TILES = index.tiles as Record<string, Record<string, Tile>>;
 const { width: TW, height: TH, columns: COLS } = index;
-/** art = 그림, black·white = 히트맵용 선 무늬 */
-type Sheet = 'art' | 'black' | 'white';
+/** art = 그림, ink = 히트맵용 선 무늬 */
+type Sheet = 'art' | 'ink';
+/** 화면에서 이 폭(픽셀)보다 작은 타일에는 더 굵고 단순한 선 무늬를 쓴다 */
+const SMALL = 46;
 /** 크기를 반씩 줄인 그림들. 멀리서 볼 때 자글거리지 않게 한다 */
 const sheets: Partial<Record<Sheet, HTMLCanvasElement[]>> = {};
 const waiting = new Set<() => void>();
@@ -38,20 +40,17 @@ function shrink(first: HTMLCanvasElement) {
   }
   return list;
 }
-function load(url: string, names: Sheet[]) {
+function load(url: string, name: Sheet) {
   const image = new Image();
   image.onload = () => {
-    for (const name of names) {
-      const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
-      c.width = image.width; c.height = image.height; ctx.drawImage(image, 0, 0);
-      if (name === 'black') { ctx.globalCompositeOperation = 'source-in'; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, c.width, c.height); }
-      sheets[name] = shrink(c);
-    }
+    const c = document.createElement('canvas');
+    c.width = image.width; c.height = image.height; c.getContext('2d')!.drawImage(image, 0, 0);
+    sheets[name] = shrink(c);
     for (const f of waiting) f();
   };
   image.src = url;
 }
-if (typeof Image !== 'undefined') { load(artUrl, ['art']); load(inkUrl, ['black', 'white']); }
+if (typeof Image !== 'undefined') { load(artUrl, 'art'); load(inkUrl, 'ink'); }
 /** 그림을 다 읽으면 부른다. 돌려준 함수를 부르면 그만 기다린다 */
 export function onTilesReady(f: () => void) { waiting.add(f); return () => { waiting.delete(f); }; }
 
@@ -59,7 +58,7 @@ export function onTilesReady(f: () => void) { waiting.add(f); return () => { wai
 export function drawTile(ctx: CanvasRenderingContext2D, s: Surface, i: number, sheet: Sheet, cx: number, cy: number, W: number, dpr: number) {
   const list = sheets[sheet];
   if (!list) return false;
-  const t = tileOf(s, i), n = sheet === 'art' ? t.art + (Math.imul(i + 1, 2654435761) >>> 16) % t.variants : t.ink;
+  const t = tileOf(s, i), n = sheet === 'art' ? t.art + (Math.imul(i + 1, 2654435761) >>> 16) % t.variants : W * dpr < SMALL ? t.small : t.ink;
   const level = Math.max(0, Math.min(list.length - 1, Math.floor(Math.log2(TW / (W * dpr)) + 0.25))), k = 1 / 2 ** level, h = W * TH / TW;
   ctx.drawImage(list[level], (n % COLS) * TW * k, Math.floor(n / COLS) * TH * k, TW * k, TH * k, cx - W / 2, cy - h / 2, W, h);
   return true;
