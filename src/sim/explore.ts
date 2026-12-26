@@ -162,12 +162,13 @@ export function probeOrder(options: WorldOptions): Body[] {
 }
 export const baseWidth = (departure: string) => X.widths[(X.widthStart as Record<string, number>)[departure]];
 /** 스쳐 지나간 탐사선(1단계)과 추가 탐사선(2단계)의 결과 */
-export function arriveExplored(state: GameState) {
+export function arriveExplored(state: GameState, send = true) {
   const width = baseWidth(state.departure), all = bodiesOf(state), home = all.find((b) => b.inHz), roll = random(state);
   for (const b of all) state.explored[b.id] = { stage: 1, width, tiles: [], found: [] };
   let sum = 0;
   const missed = X.missed.find(([p]) => roll < (sum += p))?.[1] ?? 0, risky = all.filter((b) => b !== home && (!home || b.parent !== home.id));
   for (let i = 0; i < missed && risky.length; i++) state.explored[risky.splice(Math.floor(random(state) * risky.length), 1)[0].id].stage = 0;
+  if (!send) return;
   const probes = (X.voyageProbes as Record<string, number>)[state.departure];
   for (const b of probeOrder(state.world).filter((x) => stageOf(state, x.id) === 1).slice(0, probes)) finishOrbit(state, b.id, width);
 }

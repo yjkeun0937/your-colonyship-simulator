@@ -46,8 +46,8 @@ for (const t of TECHS) for (const [f, tier] of t.unlock ?? []) unlockedBy.set(`$
 /** 그 시설의 그 티어를 여는 기술. 개척선 전용 시설에는 없다 */
 export const techFor = (type: string, tier = 1) => unlockedBy.get(`${type}|${tier}`);
 export const techById = new Map(TECHS.map((t) => [t.id, t]));
-export interface Departure { speed: number; accident: number; reactor: string; drones: number; androids: number; stock: Amounts }
-export const START = startJson as unknown as { years: Record<string, Departure>; distance: { keiron: number; min: number; max: number } };
+export interface Departure { speed: number; accident: number; reactor: string; survival: number; sleep: [number, number]; spare: number; grade: number; basic: Amounts; holds: Amounts[]; machines: string[] }
+export const START = startJson as unknown as Omit<typeof startJson, 'years' | 'grade' | 'luck'> & { grade: { weights: Record<string, number>; cuts: number[]; flare: Record<string, number>; normal: number; air: Record<string, number>; resource: Record<string, number[]> }; luck: Record<string, [number, number]>; years: Record<string, Departure>; distance: { keiron: number; min: number; max: number } };
 
 export const entries = (a: Amounts) => Object.entries(a) as [ResourceId, number][];
 export const scale = (a: Amounts, k: number): Amounts => Object.fromEntries(entries(a).map(([r, v]) => [r, v * k]));

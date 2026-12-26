@@ -3,6 +3,7 @@ import { abandonProblem, settleLabor } from './missions';
 import { inRange, shipCells, siteOf } from './site';
 import { arriveExplored, baseWidth, bodyOf, reveal, scanDays, stageOf } from './explore';
 import { homeBody, surfaceOf } from './world';
+import { countOf, gradeOf, isMachine, loadTiles, powerOf, recommended, supplies, type Load, type Rush } from './departure';
 import { distances, hash32, layer } from '../world';
 import { noCrew } from './labor';
 import { newPolicies } from './policy';
@@ -10,7 +11,7 @@ import { newSociety, startMorale } from './society';
 import { newResearch, openTier } from './research';
 import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, Why, WorldOptions } from './types';
 
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false, why?: Why) {
   state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}), ...(why ? { why } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
@@ -64,30 +65,41 @@ export function distanceOf(options: WorldOptions): number {
 }
 export const arrivalYear = (options: WorldOptions, departure: string) => Number(departure) + Math.floor(distanceOf(options) / START.years[departure].speed);
 /** 개척선이 항성계에 도착한 직후 (3.2, 8.6). 짐은 연도별 추천 적재로 정해져 있다. arriving이면 머무를 궤도를 고를 때까지 기다린다 (13.22) */
-export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false, rules: Partial<GameOptions> = {}): GameState {
-  const body = homeBody(options), year = START.years[departure];
+export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false, rules: Partial<GameOptions> = {}, trip: { load?: Load; rush?: Rush; crew?: boolean; probes?: boolean } = {}): GameState {
+  const body = homeBody(options), year = START.years[departure], load = trip.load ?? recommended(departure), rush = trip.rush ?? 0, sum = supplies(departure, load);
   const state: GameState = {
-    options: { fatal: true, shuffle: false, ...rules }, policy: newPolicies(), society: newSociety(options.seed ?? 7, false), link: null, research: newResearch(departure), modifiers: [], rev: 0, coming: [], cards: {}, milestones: [],
+    options: { fatal: true, shuffle: false, ...rules }, policy: newPolicies(), society: newSociety(options.seed ?? 7, !!rush), link: null, research: newResearch(departure), modifiers: [], rev: 0, coming: [], cards: {}, milestones: [], boarded: countOf(load, 'sleep') * facilityDef('sleep').podRoom!, voyage: null, hidden: [], rush, grade: gradeOf(options, departure, rush, load).index,
     version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {},
     deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
   };
   const ship = emptyColony(state, 'ship', shipName);
-  ship.hull = { steps: 0, removed: [], added: [] };
+  ship.hull = { steps: 0, removed: [], added: [], power: powerOf(departure, countOf(load, 'sleep')) };
+  ship.morale = startMorale(!!rush);
+  const mine = new Set(loadTiles(departure));
   shipCells(departure).forEach((cell, tile) => {
-    if (!cell.first) return;
-    const f = makeFacility(state, cell.first, tile, facilityDef(cell.first).cost), def = facilityDef(cell.first);
+    const type = mine.has(tile) ? load[tile]?.type : cell.first;
+    if (!type) return;
+    if (isMachine(type)) { ship[type].stored += START.load[type]; return; }
+    const f = makeFacility(state, type, tile, facilityDef(type).cost), def = facilityDef(type);
+    if (mine.has(tile) && !def.pool && !f.pods) f.brought = true;
     if (f.pods) f.pods.full = def.podRoom!;
     if (!def.unique && openTier(state, f.type, true) > 1) f.tier = openTier(state, f.type, true);
     f.idle = !def.unique && !def.fixed && !def.pool && !f.pods; // 설치해 온 시설은 쉬는 상태로 도착한다
     ship.facilities.push(f);
   });
-  for (const [r, v] of entries(year.stock)) ship.stock[r] = v;
-  ship.drones.stored = year.drones; ship.androids.stored = year.androids;
+  for (const part of [sum.basic, sum.extra]) for (const [r, v] of entries(part)) ship.stock[r] += v;
+  if (trip.crew) wakeCrew(ship);
   state.colonies.push(ship);
   settleLabor(state, ship);
-  arriveExplored(state);
+  arriveExplored(state, trip.probes !== false);
   if (!arriving) chooseOrbit(state, body.id);
   return state;
+}
+/** 승무원을 깨운 채 도착한다 (3.1) */
+function wakeCrew(ship: Colony) {
+  let left = START.crew * 100;
+  ship.people = START.crew;
+  for (const f of ship.facilities) if (f.pods && left) { const n = Math.min(left, f.pods.full); f.pods.full -= n; f.pods.empty += n; left -= n; }
 }
 export function orbitProblem(state: GameState, id: string): string | null {
   const b = bodyOf(state, id);

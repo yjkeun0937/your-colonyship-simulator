@@ -17,7 +17,7 @@ test('id가 겹치지 않고 시작 시설과 자원이 있다', () => {
   expect(new Set(FACILITIES.map((d) => d.id)).size).toBe(FACILITIES.length);
   for (const [y, v] of Object.entries(START.years)) {
     for (const c of shipCells(y)) if (c.first) expect(facilityDef(c.first)).toBeDefined();
-    for (const [r] of entries(v.stock)) expect(resource[r]).toBeDefined();
+    for (const [r] of entries(v.basic)) expect(resource[r]).toBeDefined();
   }
 });
 test('시작 자원이 저장 상한 안에 있어 첫 달에 버려지지 않는다', () => {

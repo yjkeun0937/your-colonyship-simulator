@@ -245,9 +245,21 @@ export function orderDismantle(state: GameState, ship: Colony, step: number, til
 /** 골조 확장 등록 (4.5) */
 export function frameProblem(state: GameState, c: Colony): string | null {
   if (!inSpace(c)) return '우주 거점과 개척선만 넓힐 수 있음';
-  if (state.missions.some((m) => m.kind === 'frame' && m.colonyId === c.id)) return '이미 골조를 넓히고 있음';
+  if (state.missions.some((m) => m.kind === 'frame' && !m.mend && m.colonyId === c.id)) return '이미 골조를 넓히고 있음';
   if (isShip(c)) return c.hull!.added.length + RULES.space.hullFrame.cells > RULES.space.hullFrame.max ? `개척선에는 ${RULES.space.hullFrame.max}칸까지만 붙일 수 있음` : nextHullCells(state, c).length ? null : '붙일 자리가 없음';
   return c.rings! >= maxRings(state) ? (c.rings! >= 4 ? '가장 큰 크기임' : '연구 필요: 우주 거점 골조 확장') : null;
+}
+/** 항해 중에 상한 칸과 방어벽을 고치는 공사 (3.2, 3.3) */
+export function mendPlan(state: GameState, c: Colony) {
+  const M = RULES.ship.mend, cells = c.hull?.broken?.length ?? 0, shield = state.weakShield ? 1 : 0;
+  return { cells: cells + shield, days: cells * M.days + shield * M.shieldDays, cost: Object.fromEntries(entries(M.cell).map(([r, v]) => [r, v * cells + (M.shield as Amounts)[r]! * shield])) as Amounts };
+}
+export function orderMend(state: GameState, c: Colony, invest = 1): string | null {
+  const p = mendPlan(state, c);
+  if (!isShip(c) || !p.cells) return '고칠 것이 없음';
+  if (state.missions.some((m) => m.kind === 'frame' && m.mend)) return '이미 고치고 있음';
+  add(state, { kind: 'frame', colonyId: c.id, ...p, invest, mend: true });
+  return null;
 }
 export function orderFrame(state: GameState, c: Colony, invest = 1): string | null {
   const why = frameProblem(state, c);
@@ -470,6 +482,9 @@ export function missionsDay(state: GameState) {
       if (m.step) hull.steps = m.step;
       addGoods(state, colony, back, '저장 상한을 넘어');
       addLog(state, 'good', m.step ? `개척선 ${m.step}단계 해체 완료` : '둘레 방어벽 한 칸을 뗌', colony.id);
+    } else if (m.kind === 'frame' && m.mend) {
+      delete colony.hull!.broken; delete state.weakShield; state.rev++;
+      addLog(state, 'good', `${colony.name}의 상한 칸과 방어벽을 고침`, colony.id);
     } else if (m.kind === 'frame') {
       if (isShip(colony)) colony.hull!.added.push(...nextHullCells(state, colony)); else colony.rings!++;
       addLog(state, 'good', `${colony.name}의 골조를 ${m.cells}칸 넓힘`, colony.id);

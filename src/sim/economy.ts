@@ -108,7 +108,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   const support = factor(state, 'need.support'), wants = { food: factor(state, 'need.food', colony.id), water: factor(state, 'need.water', colony.id), goods: factor(state, 'need.goods', colony.id) * support };
   const gravityLeft = 1 - bonus(state, 'gravity'), lifeEnv = env / site.gravity * (1 + (site.gravity - 1) * gravityLeft), machines = factor(state, 'machine.upkeep');
   const units: Unit[] = colony.facilities.filter(running).map((f) => {
-    const def = defAt(defOf(f), site.body), stage = stageOf(f.type), field = fieldOf(f.type), outs = entries(def.outputs);
+    const def = defAt(defOf(f), site.body, colony), stage = stageOf(f.type), field = fieldOf(f.type), outs = entries(def.outputs);
     const level = outs.length && !def.unique ? Math.max(...outs.map(([r]) => resource[r].level)) : 9;
     const fixed: TraceRow[] = [];
     if (heatLoss) fixed.push(['과열', '×', 1 - heatLoss]);

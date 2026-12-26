@@ -150,7 +150,7 @@
    "composite",
    "fusionFuel"
   ],
-  "dismantleCrew": 5,
+  "mend": {"days": 20, "shieldDays": 120, "cell": {"metal": 30, "parts": 15}, "shield": {"metal": 300, "parts": 50}}, "dismantleCrew": 5,
   "dismantleDays": 30,
   "recover": {
    "engine": {

@@ -15,7 +15,7 @@ export const shipCells = (departure: string): ShipCell[] => ships[departure];
 export const hullCells = (state: GameState, ship: Colony): ShipCell[] => (ship.hull!.added.length ? [...shipCells(state.departure), ...ship.hull!.added.map(([x, y]): ShipCell => ({ x, y, kind: 'ext', first: '', step: 0 }))] : shipCells(state.departure));
 export const shipSteps = (departure: string) => Math.max(...shipCells(departure).map((c) => c.step));
 export function shipLeft(state: GameState, ship: Colony, kind?: CellKind) {
-  return hullCells(state, ship).filter((c, i) => (!kind || c.kind === kind) && !ship.hull!.removed.includes(i)).length;
+  return hullCells(state, ship).filter((c, i) => (!kind || c.kind === kind) && !ship.hull!.removed.includes(i) && !ship.hull!.broken?.includes(i)).length;
 }
 
 export const isShip = (c: Colony) => c.kind === 'ship';
@@ -110,7 +110,10 @@ export function siteOf(state: GameState, colony: Colony): Site {
 }
 const caught = new Map<string, FacilityDef>();
 /** 그 천체에서의 시설 값. 미행성 포획 시설은 소행성의 미행성이 자원과 양을 정한다 (5.1) */
-export function defAt(def: FacilityDef, body: Body): FacilityDef {
+export function defAt(def: FacilityDef, body: Body, c?: Colony | null): FacilityDef {
+  const hull = c?.hull, k = hull?.power ?? 1;
+  if (hull && k !== 1 && def.place === 'ship' && def.category === '에너지') { const by = (a: Amounts) => Object.fromEntries(entries(a).map(([r, v]) => [r, v * k])) as Amounts; return { ...def, outputs: by(def.outputs), inputs: by(def.inputs), heat: (def.heat ?? 0) * k }; }
+  if (hull?.room && def.id === 'control') return { ...def, housing: def.housing! + hull.room };
   if (!def.capture || !body.swarm) return def;
   const key = `${def.name}|${body.swarm.density}|${body.swarm.trait}`, old = caught.get(key), id = RESOURCES.find((r) => r.name === SWARM_RESOURCE[body.swarm!.trait])!.id;
   if (old) return old;

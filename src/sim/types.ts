@@ -39,7 +39,7 @@ export interface FacilityDef {
 
 export interface Crew { ai: number; human: number; drone: number; android: number }
 /** 티어는 없으면 1 */
-export interface Facility { id: number; type: string; tier?: number; tile: number; idle: boolean; demolishing: boolean; paid: Amounts; broken?: boolean; pods?: { full: number; empty: number } }
+export interface Facility { id: number; type: string; tier?: number; tile: number; idle: boolean; demolishing: boolean; paid: Amounts; broken?: boolean; /** 지구에서 실어 온 설치 시설 */ brought?: boolean; pods?: { full: number; empty: number } }
 export interface Machines { active: number; stored: number; growth: number }
 export interface Colony {
   id: number; kind: 'surface' | 'ship' | 'orbit'; name: string; bodyId: string; facilities: Facility[]; stock: Record<ResourceId, number>;
@@ -58,7 +58,7 @@ export interface Colony {
   /** 버린 날과 해마다 오르는 시설 파손 확률 */
   abandoned?: { day: number; rate: number; /** 버린 우주 거점이 추락하는 날 (숨은 값) */ fall?: number } | null;
   /** 개척선: 끝낸 해체 단계 수와 없앤 칸, 새로 붙인 골조 */
-  hull?: { steps: number; removed: number[]; added: [number, number][] };
+  hull?: { steps: number; removed: number[]; added: [number, number][]; /** 항해 중에 상해 기능을 잃은 칸 */ broken?: number[]; /** 동력로의 크기 (기본 적재 = 1) */ power?: number; /** 덧붙인 거주 */ room?: number };
   /** 우주 거점: 가운데를 뺀 고리 수. 칸은 가운데부터 바깥으로 번호를 매긴다 (4.5) */
   rings?: number;
   /** 이번 달에 질량 발사대로 쏘아 올린 칸 */
@@ -116,10 +116,10 @@ export interface ExpeditionMission extends HaulBase {
   kind: 'expedition'; to: number | null; where: 'surface' | 'orbit'; /** 새 거점을 여는 미션. 인원은 실어 온 물자로 지낸다 */ fresh: boolean; items: SiteItem[]; party: { people: number; drones: number; androids: number };
   ration: number; supplies: Amounts;
   /** 떠난 칸과 도착한 칸. 인원과 물자, 그다음 시설 순서대로 싣는다 */
-  total: number; head: number; sent: number; landed: number; /** 정산하고 남은 지반 여유분 */ spare: Amounts; partyBack: boolean; goodsBack: boolean;
+  total: number; head: number; sent: number; landed: number; /** 정산하고 남은 지반 여유분 */ spare: Amounts; partyBack: boolean; goodsBack: boolean; /** 돌아가기 전에 확인을 기다림 */ ask?: boolean; asked?: boolean;
 }
 /** 우주 거점의 고리 하나 또는 개척선의 골조 두 칸을 더한다 (4.5) */
-export interface FrameMission extends MissionBase { kind: 'frame'; cells: number; days: number; cost: Amounts }
+export interface FrameMission extends MissionBase { kind: 'frame'; cells: number; days: number; cost: Amounts; /** 개척선의 상한 칸과 방어벽을 고친다 */ mend?: boolean }
 export interface ShipBuildMission extends MissionBase { kind: 'shipbuild'; tier: number }
 export interface ScrapMission extends MissionBase { kind: 'scrap'; ship: number; tier: number }
 /** 화물선 개조 (4.3). back = 끝나면 돌아갈 반복 수송 */
@@ -161,12 +161,16 @@ export interface Society {
   history: { day: number; people: number; asleep: number; morale: number; cohesion: number; legit: number; polar: number; research: number }[];
 }
 /** 새 게임에서 고르는 규칙 (3.1). fatal = 되돌릴 수 없는 손상 허용, shuffle = 단계 안에서 기술 순서 섞기 */
-export interface GameOptions { fatal: boolean; shuffle: boolean; /** 사건이 일어나지 않음 (시험용) */ calm?: boolean }
+export interface GameOptions { fatal: boolean; shuffle: boolean; /** 사건이 일어나지 않음 (시험용) */ calm?: boolean; /** 건설 묶음이 끝나 돌아올 때 확인 창을 띄움 (4.2) */ confirm?: boolean }
+/** 항해의 한 줄 (3.3). asleep = 잃은 동면 인원 */
+export interface VoyageLine { at: number; year: number; icon: string; name: string; text: string; effect: string; tone: 'good' | 'bad' | 'none' | 'unknown'; asleep: number; cells?: number[]; /** 선행 탐사 자료 */ good?: boolean }
+export interface Voyage { lines: VoyageLine[]; before: { stock: Record<ResourceId, number>; asleep: number; drones: number; androids: number }; /** 추가 탐사선 수 */ probes: number; sent: string[] | null; extra?: string; at: number; done: boolean; /** 항성계를 숨긴 채 떠남 */ veil: boolean; rate: number; weakLoad: Record<number, { type: string; goods?: Amounts }> }
 export interface GameState {
   options: GameOptions;
   policy: PolicyState; society: Society; /** 지구 링크. 통신 모듈이 없으면 null */ link: { silent: boolean; until: number; /** 자료를 요청한 분야 */ ask: Field | null } | null;
   coming: Coming[]; /** 후속 이벤트가 마지막으로 나온 날 */ cards: Record<string, number>; /** 이정표 (11.8) */ milestones: { id: string; name: string; day: number }[]; /** 항해 중에 방어벽이 상함 */ weakShield?: boolean;
   research: Research; modifiers: Modifier[]; /** 효과를 다시 셈할 때가 되면 오르는 수 */ rev: number;
+  /** 실제로 실은 동면 인원(명) */ boarded: number; voyage: Voyage | null; /** 도착 뒤에 드러날 이상 */ hidden: { kind: 'defect' | 'drift'; day: number; value: number }[]; rush: number; grade: number;
   version: number; world: WorldOptions; bodyId: string; departure: string; shipName: string; startYear: number; day: number; colonies: Colony[]; missions: Mission[]; ships: Ship[]; /** 지금까지 만든 화물선 수 */ shipCount: number; /** 추락한 우주 거점의 잔해가 막은 칸 */ debris: Record<string, number[]>;
   /** 머무를 궤도를 고르기 전. 날짜가 흐르지 않는다 */
   arriving: boolean;

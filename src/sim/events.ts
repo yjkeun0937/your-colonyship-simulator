@@ -1,6 +1,7 @@
 import { RULES, clamp, defOf, entries, facilityDef, resource } from './data';
 import { addModifier, bonus, factor, medicalOf } from './effects';
 import type { MonthReport } from './economy';
+import { reveals } from './departure';
 import { bodyOf } from './explore';
 import { cancelMission, colonyOf, isLocal, missionCrew, settleGrowth } from './missions';
 import { has, reached, study } from './research';
@@ -361,7 +362,7 @@ function earth(state: GameState) {
   if (band >= 2 && link.ask && random(state) < 0.5) { front(state, link.ask, '응답 자료'); return; }
   const kind = pickBy(state, Object.entries(L.odds), (x) => x[1])[0];
   if (kind === 'ready') {
-    const types = [...new Set(live(state).flatMap((c) => c.facilities.filter((f) => entries(defOf(f).outputs).length || defOf(f).research).map((f) => f.type)))];
+    const types = [...new Set(live(state).flatMap((c) => c.facilities.filter((f) => !defOf(f).unique && (entries(defOf(f).outputs).length || defOf(f).research)).map((f) => f.type)))];
     if (!types.length) return;
     const type = types[Math.floor(random(state) * types.length)], v = Math.round(span(state, L.ready) * 100) / 100;
     addModifier(state, { source: '지구 링크', name: `현지 최적화 자료: ${facilityDef(type).name}`, target: `out.${type}`, op: 'mul', value: v, days: null, decay: 'flat' });
@@ -386,6 +387,7 @@ function front(state: GameState, f: Field, name: string) {
 // ───────────────────────── 하루와 한 달
 /** 배의 수리와 포획, 예고된 사건 */
 export function eventsDay(state: GameState) {
+  if (state.hidden.length) reveals(state);
   for (const s of state.ships) {
     if (s.repair && --s.repair <= 0) { delete s.repair; delete s.stuck; addLog(state, 'info', `${s.name} 수리를 마침`, s.at ?? undefined); }
     if (!s.errand) continue;

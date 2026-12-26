@@ -4,16 +4,16 @@ import { computeMonth, type MonthReport } from '../sim/economy';
 import { lookAhead, type Shortfall } from '../sim/forecast';
 import { advanceDay } from '../sim/tick';
 import { settleLabor, spareLabor } from '../sim/missions';
-import { newGame } from '../sim/state';
+import { arrive, depart, type Trip } from '../sim/departure';
 import { emptyCargo, fleet, oneOrder, orderExpedition, surfaceColony, orbitColony, type ExpeditionDraft, type TransportDraft } from '../sim/transport';
 import { inSpace } from '../sim/site';
 import { voyageDays } from '../sim/ships';
-import type { Cargo, Colony, GameState, WorldOptions } from '../sim/types';
+import type { Cargo, Colony, GameState } from '../sim/types';
 import { LIFE_WORDS, bodiesOf, bodyOf, howFor, stageOf } from '../sim/explore';
 import { hasLife } from '../world';
 import { loadAuto, saveAuto } from './save';
 
-export type Screen = 'title' | 'setup' | 'game';
+export type Screen = 'title' | 'setup' | 'load' | 'voyage' | 'game';
 export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions' | 'ships' | 'research' | 'policy' | 'stats';
 export const screen = signal<Screen>('title');
 export const tab = signal<Tab>('map');
@@ -28,7 +28,7 @@ export const heatmap = signal<string>('terrain');
 export const showAll = signal(false);
 export const saveFailed = signal(false);
 export const pauseOnWarning = signal(true);
-export const dialog = signal<{ title: string; lines: string[]; ok: string; action: () => void; /** 알리기만 하는 창. 확인 버튼 하나만 있다 */ info?: boolean } | null>(null);
+export const dialog = signal<{ title: string; lines: string[]; ok: string; action: () => void; /** 알리기만 하는 창. 확인 버튼 하나만 있다 */ info?: boolean; /** 확인 버튼을 위험한 조작으로 칠하지 않는다 */ good?: boolean } | null>(null);
 
 let game: GameState | null = null;
 export const state = () => game!;
@@ -95,12 +95,15 @@ export function setGame(next: GameState) {
   game = next;
   for (const c of next.colonies) settleLabor(next, c);
   playing.value = false; tab.value = 'map'; stash.clear(); draftKey = ''; place.value = next.arriving ? 'system' : 'space'; spaceId.value = lastColony.value = next.colonies[0].id; mapBody.value = next.bodyId; pickedBody.value = null; survey.value = null; draft.value = null; haul.value = null; design.value = null; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
-  screen.value = 'game';
+  screen.value = next.voyage && !next.voyage.done ? 'voyage' : 'game';
   rev.value++;
 }
 const lifeText = (names: string[]) => [`${LIFE_WORDS} ${names.join(', ')}에서 생명체를 직접 확인하였습니다.`, '외계 생명체의 존재를 직접 확인한 첫 사례가 되었습니다.'];
-export function startGame(options: WorldOptions, departure: string, name: string) {
-  setGame(newGame(options, departure, name, true));
+/** 출발: 항해에서 일어날 일을 정하고 항해 화면을 연다 */
+export function launch(t: Trip) { setGame(depart(t, Math.floor(Math.random() * 4294967296))); void autosave(); }
+/** 항해를 마치고 머무를 궤도를 고르러 간다 */
+export function enterSystem() {
+  arrive(game!); setGame(game!);
   const alive = bodiesOf(game!).filter((b) => stageOf(game!, b.id) > 0 && hasLife(b)).map((b) => b.name);
   if (alive.length) dialog.value = { title: '생명 확인', lines: lifeText(alive), ok: '확인', info: true, action: () => {} };
   void autosave();

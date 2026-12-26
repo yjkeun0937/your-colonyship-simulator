@@ -10,7 +10,7 @@ export const CELL: Record<CellKind, { name: string; icon: string; color: string;
   engine: { name: '추진장치', icon: '🚀', color: '#5a3a2c', desc: '도착한 뒤에는 쓰지 않습니다. 해체하면 합금과 부품을 돌려받습니다.' },
   radiator: { name: '방열 모듈', icon: '♨', color: '#6b3a3f', desc: '매달 열 3을 우주로 내보냅니다.' },
   tank: { name: '연료 탱크', icon: '⛽', color: '#4c4a2c', desc: '추진제를 1,000까지 담습니다.' },
-  shield: { name: '방어벽', icon: '🛡', color: '#3d4754', desc: '우주 쓰레기와 소천체 충돌 피해를 줄입니다. 충돌 이벤트는 7단계에서 들어갑니다.' },
+  shield: { name: '방어벽', icon: '🛡', color: '#3d4754', desc: '우주 쓰레기와 소천체 충돌 피해를 줄입니다.' },
   strut: { name: '구조 골조', icon: '', color: '#2b333d', desc: '배를 잇는 골조입니다.' },
 };
 const W = 40, H = W * 0.866, R = W / Math.sqrt(3);
@@ -29,7 +29,7 @@ export function ShipView(p: { cells: ShipCell[]; colony: Colony | null; report?:
       const f = facilities.get(i), w = works.get(i), d = f && facilityDef(f.type), r = f && p.report?.results.get(f.id), dark = p.buildable !== null && !p.buildable(i), off = f && (f.idle || f.demolishing || f.broken);
       const label = w?.label ?? (f?.idle ? '쉬는 중' : f?.pods ? `${Math.round(f.pods.full / d!.podRoom! * 100)}%` : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '');
       return <g key={i} transform={`translate(${at[i].x} ${at[i].y})`} class="hex" opacity={dark ? 0.3 : 1} onClick={(e) => p.onPick(i, e.clientY)} onMouseMove={(e) => p.onHover(i, e.clientX, e.clientY)}>
-        <polygon points={HEX} fill={d ? CATEGORY[d.category] : CELL[c.kind].color} fill-opacity={d ? (off ? 0.22 : 0.6) : 1} stroke={i === p.selected ? '#fff' : w ? (w.wait ? '#ffb35c' : '#7ee0a8') : c.kind === 'ext' && !d ? '#2f8f77' : rings >= 2 && ringOf(i) === rings ? '#6d5aa8' : '#0b1119'} stroke-width={i === p.selected || w ? 2 : 1} stroke-dasharray={w?.wait ? '4 3' : undefined} />
+        <polygon points={HEX} fill={c0?.hull?.broken?.includes(i) ? '#7a2d2d' : d ? CATEGORY[d.category] : CELL[c.kind].color} fill-opacity={d ? (off ? 0.22 : 0.6) : 1} stroke={i === p.selected ? '#fff' : w ? (w.wait ? '#ffb35c' : '#7ee0a8') : c.kind === 'ext' && !d ? '#2f8f77' : rings >= 2 && ringOf(i) === rings ? '#6d5aa8' : '#0b1119'} stroke-width={i === p.selected || w ? 2 : 1} stroke-dasharray={w?.wait ? '4 3' : undefined} />
         <text y={label ? -2 : 1} font-size={d || w?.ghost ? 17 : 13} opacity={off || w?.ghost ? 0.45 : d ? 1 : 0.6}>{w?.ghost ? facilityDef(w.type).icon : d ? d.icon : CELL[c.kind].icon}</text>
         {label && <text y={12} font-size={8.5} class="label" fill={w ? (w.wait ? '#ffb35c' : '#7ee0a8') : '#dfe7ef'}>{label}</text>}
       </g>;

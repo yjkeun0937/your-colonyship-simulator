@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { METRICS, calc, featureName, tileName, FEATURES, type Surface, type TraceRow } from '../world';
 import { FACILITIES, RULES, defOf, entries, facilityDef, resource, techFor, topTier } from '../sim/data';
-import { frameProblem, orderFrame, buildDays, buildMissing, demolishRefund, dismantleRefund, facilityBusy, orderBuild, orderDemolish, orderDismantle, orderMove, orderRepair, orderUpgrade, keepsRunning, upgradeCost, upgradeDays, reserveCost, reserveOf, scrapPods, setIdle, spareLabor, tileProblem, tileTaken } from '../sim/missions';
+import { mendPlan, orderMend, frameProblem, orderFrame, buildDays, buildMissing, demolishRefund, dismantleRefund, facilityBusy, orderBuild, orderDemolish, orderDismantle, orderMove, orderRepair, orderUpgrade, keepsRunning, upgradeCost, upgradeDays, reserveCost, reserveOf, scrapPods, setIdle, spareLabor, tileProblem, tileTaken } from '../sim/missions';
 import { QUAKES, guardAt } from '../sim/events';
 import { FIELD_NAME, factorRows, fieldOf } from '../sim/effects';
 import { has, openTier, tierProblem } from '../sim/research';
@@ -288,6 +288,13 @@ function Frames({ c }: { c: Colony }) {
     {why ? <p class="warn">{why}</p> : <><Costs cost={p.cost} stock={c.stock} keep={(r) => reserveOf(g, c, r)} />{edge.length > 0 && <p class="warn">지금 가장 바깥에 있는 {[...new Set(edge.map((f) => nameIn(c, f.type)))].join(', ')} {edge.length}개는 안쪽이 되어 효율이 0이 됩니다.</p>}
       <Row name="공사 관리력">{p.crew * invest.value}</Row><InvestButtons days={days} value={invest.value} onPick={(n) => { invest.value = n; }} /><button class="wide" onClick={() => act((x) => orderFrame(x, c, invest.value))}>{isShip(c) ? '두 칸 붙이기' : '고리 넓히기'}</button></>}</section>;
 }
+/** 항해 중에 상한 칸과 방어벽 고치기 (3.3) */
+function Mend({ ship }: { ship: Colony }) {
+  const g = state(), p = mendPlan(g, ship), busy = g.missions.some((m) => m.kind === 'frame' && m.mend), hull = ship.hull?.broken ?? [];
+  if (!p.cells) return null;
+  return <section><h3>선체 수리</h3><p class="warn">{[...(hull.length ? [`상한 칸 ${hull.length}개 (${[...new Set(hull.map((i) => CELL[shipCells(g.departure)[i].kind].name))].join(', ')})`] : []), ...(g.weakShield ? ['방어벽이 깎여 충돌 피해를 절반만 막음'] : [])].join(', ')}</p>
+    {busy ? <p class="muted">고치는 중</p> : <><Costs cost={p.cost} stock={ship.stock} keep={(r) => reserveOf(g, ship, r)} /><Row name="기간">{p.days}일</Row><button class="wide" onClick={() => act((x) => orderMend(x, ship))}>모두 고치기</button></>}</section>;
+}
 /** 자재를 어디서 낼지 고르는 줄 */
 function Supplier({ c }: { c: Colony | null }) {
   const d = draft.value, from = source(true);
@@ -312,7 +319,7 @@ function SpaceTab() {
   const whole = cell && !facility && !c?.hull?.removed.includes(tile!), blocked = (t: string) => (i: number) => !problemAt(s, i, t, far && !mover);
   return <div class="maptab"><BuildPanel site={s} c={c}>
     {mover ? <MovePlan s={s} tile={tile} f={mover} /> : type ? <><Supplier c={live} /><Plan s={s} type={type} tile={tile !== null && !facility && !work && !item ? tile : null} far={far} /></>
-      : <><Supplier c={live} />{c?.abandoned && !opening ? <Ruin c={c} /> : <section><h3>{c ? '건설' : `${body.name} 우주 거점 세우기`}</h3><p class="muted">아래에서 모듈을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 고르고 {far ? '묶음에 담기' : '건설'} 버튼을 누르세요.</p>{!ship && <p class="muted">태양광과 방열 모듈은 가장 바깥 칸에만 지을 수 있습니다.</p>}</section>}{live && <Frames c={live} />}{live && ship && <Dismantle ship={live} />}</>}
+      : <><Supplier c={live} />{c?.abandoned && !opening ? <Ruin c={c} /> : <section><h3>{c ? '건설' : `${body.name} 우주 거점 세우기`}</h3><p class="muted">아래에서 모듈을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 고르고 {far ? '묶음에 담기' : '건설'} 버튼을 누르세요.</p>{!ship && <p class="muted">태양광과 방열 모듈은 가장 바깥 칸에만 지을 수 있습니다.</p>}</section>}{live && ship && <Mend ship={live} />}{live && <Frames c={live} />}{live && ship && <Dismantle ship={live} />}</>}
   </BuildPanel><div class="mapwrap">
     <ShipView cells={cells} colony={c} report={live ? reportOf(live) : undefined} works={[...worksOf(g, c, body.id, 'orbit'), ...ghosts]} selected={tile} buildable={type ? blocked(type) : mover ? blocked(mover.type) : null} onPick={pick} onHover={hover} />
     {tile !== null && (work || facility || whole) && <TileBox>

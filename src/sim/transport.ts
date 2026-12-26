@@ -642,11 +642,14 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
   m.progress = m.items.reduce((a, x) => a + x.progress, 0) / m.items.length;
   if (m.items.some((x) => !x.done)) return false;
   if (m.flights.length || m.runs.some((q) => q.stage !== 'stay')) return false;
+  if (state.options.confirm && (m.partyBack || m.goodsBack) && !m.asked) { if (!m.ask) { m.ask = true; addLog(state, 'info', `${colonyOf(state, m.to!).name}의 공사가 끝남. 돌아갈지 확인이 필요함`, m.to!, undefined, true); } return false; }
   settleParty(state, m, sumAmounts(m.supplies, m.spare));
   releaseAll(state, m); refuel(state, m);
   addLog(state, 'good', `${colonyOf(state, m.to!).name}의 공사 묶음이 모두 끝남`, m.to!);
   return true;
 }
+/** 복귀 확인 창의 답 (4.2). 돌아가지 않으면 모두 목표 거점에 남는다 */
+export function answerReturn(m: ExpeditionMission, go: boolean) { m.ask = false; m.asked = true; if (!go) m.partyBack = m.goodsBack = false; }
 /** 공사가 끝난 뒤의 인원과 남은 물자 (4.2 완료 뒤 처리). 돌아가는 사람이 먹을 몫은 남은 물자에서 챙긴다 */
 function settleParty(state: GameState, m: ExpeditionMission, goods: Amounts) {
   const stay = emptyCargo(), back = emptyCargo(), r = missionRoute(state, m);

@@ -3,8 +3,9 @@ import { RULES, resource } from '../sim/data';
 import { FIELDS, FIELD_NAME } from '../sim/effects';
 import { captureProblem, captureShips, hubName, linkOf, orderCapture, planCapture } from '../sim/events';
 import { tierOf } from '../sim/site';
-import type { Coming, Why } from '../sim/types';
-import { act, rev, state } from '../app/store';
+import { answerReturn } from '../sim/transport';
+import type { Coming, ExpeditionMission, Why } from '../sim/types';
+import { act, hasGame, rev, screen, state } from '../app/store';
 import { Bar, Row, Tip } from './bits';
 import { dateText, num } from './format';
 
@@ -24,6 +25,16 @@ export function Chase() {
     {p && <><Row name="가는 데 / 모두">{num(p.go)}일 / {num(p.days)}일</Row><Row name="추진제">{num(p.fuel)} <small class="muted">(운항 {num(p.move)}, 끌어오기 {num(p.pull)})</small></Row><Row name="받는 거점">{p.to?.name ?? '-'}</Row></>}
     {ships.length > 0 && why && <p class="warn">{why}</p>}
     <footer><button onClick={close}>닫기</button><button class="main" disabled={!!why} onClick={() => { act((s) => orderCapture(s, x.id, ship!.id)); close(); }}>포획선 보내기</button></footer></div></div>;
+}
+/** 복귀 확인 (4.2): 돌아오는 인원과 자원을 정한 대로 할지 묻는다 */
+export function ReturnAsk() {
+  rev.value;
+  if (!hasGame() || screen.value !== 'game') return null;
+  const g = state(), m = g.missions.find((x): x is ExpeditionMission => x.kind === 'expedition' && !!x.ask);
+  if (!m) return null;
+  const name = (id: number | null) => g.colonies.find((c) => c.id === id)?.name ?? '-', answer = (go: boolean) => act(() => answerReturn(m, go)), who = `사람 ${m.party.people} · 드론 ${m.party.drones} · 안드로이드 ${m.party.androids}단위`;
+  return <div class="shade"><div class="dialog" role="dialog" aria-label="복귀 확인"><h2>공사를 마쳤습니다</h2><Row name="목표 거점">{name(m.to)}</Row><Row name="출발 거점">{name(m.colonyId)}</Row><Row name="인원">{who} <b>{m.partyBack ? '돌아옴' : '남음'}</b></Row><Row name="남은 자원"><b>{m.goodsBack ? '돌아옴' : '남음'}</b></Row>
+    <p class="muted">복귀를 취소하면 인원과 자원이 모두 목표 거점에 남습니다. 이 확인은 메뉴에서 끌 수 있습니다.</p><footer><button onClick={() => answer(false)}>복귀 취소</button><button class="main" onClick={() => answer(true)}>정한 대로 복귀</button></footer></div></div>;
 }
 /** 지구 링크의 상태와 자료 요청 (11.7) */
 export function EarthLink() {

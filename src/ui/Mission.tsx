@@ -24,7 +24,7 @@ export function missionName(g: GameState, m: Mission): string {
   if (m.kind === 'expedition') return m.items[0]?.repair ? `${placeName(g, m.to)} 재건` : m.fresh ? `${bodyOf(g, m.body).name} ${m.where === 'orbit' ? '우주 거점 세우기' : '새 거점 열기'}` : `${placeName(g, m.to)}에 시설 ${m.items.length}개 건설`;
   if (m.kind === 'survey') return `${bodyOf(g, m.target).name} ${m.how === 'scan' || m.how === 'orbiter' ? '궤도 탐사' : m.how === 'field' ? '현지 조사' : '지상 조사'}`;
   if (m.kind === 'dismantle') return m.step ? `개척선 ${m.step}단계 해체` : '둘레 방어벽 떼기';
-  if (m.kind === 'frame') return `골조 ${m.cells}칸 넓히기`;
+  if (m.kind === 'frame') return m.mend ? '개척선 선체 수리' : `골조 ${m.cells}칸 넓히기`;
   if (m.kind === 'shipbuild') return `${RULES.cargoShip.tiers[m.tier - 1].name} 건조`;
   if (m.kind === 'scrap') return `${shipOf(g, m.ship).name} 해체`;
   if (m.kind === 'refit') return `${shipOf(g, m.ship).name} 개조 (${RULES.cargoShip.tiers[m.tier - 1].name})`;
