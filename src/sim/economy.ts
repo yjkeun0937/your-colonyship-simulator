@@ -1,7 +1,7 @@
 import { RESOURCES, RESOURCE_IDS, RULES, clamp, emptyStock, entries, facilityDef, resource } from './data';
 import { aiLabor, assignLabor, crewOf, running, stageOf, type LaborPlan } from './labor';
 import { isShip, nameIn, shipLeft, siteOf } from './site';
-import type { TraceRow } from '../world/generator.js';
+import type { TraceRow } from '../world';
 import type { Amounts, Colony, Facility, FacilityDef, GameState, ResourceId } from './types';
 
 /** 거점 한 달 계산 (기획 문서 6.6, 7.3, 8장, 9.4). 상태를 바꾸지 않는다. */

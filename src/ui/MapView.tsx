@@ -1,15 +1,19 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { METRICS, layer, type Surface } from '../world/generator.js';
+import { METRICS, layer, type Surface } from '../world';
 import { facilityDef } from '../sim/data';
 import { buildFactor, placeProblem } from '../sim/world';
 import type { Colony } from '../sim/types';
 import type { MonthReport } from '../sim/economy';
+import { ANOMALY, type Anomaly } from '../sim/explore';
+import { distances } from '../world';
 
 const COVER: Record<string, string> = {
   desert: '#8f7747', grass: '#5d7a3c', jungle: '#265c37', steppe: '#7b6b42', forest: '#38613a', cloud: '#2d594b', barrenHigh: '#6d6357', tundra: '#747a65', ice: '#b9c8cd',
-  regolith: '#6f6b66', rock: '#55514e', icefield: '#94a7b0', icecliff: '#6d8696', icecrack: '#5f7b80', lava: '#a03f25', basalt: '#3d3637', ash: '#5c5351',
+  regolith: '#6f6b66', rock: '#55514e', icefield: '#94a7b0', icecliff: '#6d8696', icecrack: '#5f7b80', drySand: '#b08d52', dryRock: '#8a6a4b', dryHigh: '#6f5644', frostSoil: '#7d7f86', shadeIce: '#9fb6c4', lavaSea: '#d9581f', lava: '#7c3a2a', basalt: '#3d3637', ash: '#5c5351',
 };
-const WATER: Record<string, string> = { lake: '#2f6f8c', near: '#205877', deep: '#143a57' };
+const WATER: Record<string, string> = { lake: '#2f6f8c', near: '#205877', deep: '#143a57', open: '#256a96' };
+/** 지도와 3D 천체가 함께 쓰는 타일 색 */
+export const tileColor = (s: Surface, i: number) => (s.water[i] ? (s.frozen[i] ? '#8fa8b3' : WATER[s.waterKind[i] ?? 'near']) : COVER[s.cover[i] ?? 'rock'] ?? '#555');
 export const CATEGORY: Record<string, string> = { 서비스: '#4d86c9', 에너지: '#c9a13a', 식량: '#5fa052', 채취: '#a8744a', 생산: '#7a68b8', 연구: '#3f9d9d', 특수: '#8a8f99' };
 /** 히트맵 구간: [이 값 미만, 색, 이름]. 이웃한 구간의 색상과 밝기가 뚜렷이 다르다. */
 type Band = [number, string, string];
@@ -35,13 +39,18 @@ export interface Work { tile: number; type: string; label: string; wait: boolean
 export interface MapProps {
   surface: Surface; colony?: Colony | null; works?: Work[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
   onPick: (tile: number, clientY: number) => void; onHover?: (tile: number | null, x: number, y: number) => void; focus: number; version: number;
+  /** 지상 조사한 칸. 없으면 조사 상태를 그리지 않는다 */ known?: Set<number>; signs?: Anomaly[]; /** 조사할 범위 */ zone?: Set<number> | null;
+  /** 정확히 모르는 효율의 범위 */ range?: (tile: number, metric: string, value: number) => [number, number] | null;
 }
+/** 이웃한 여섯 칸의 방향과, 그쪽 변의 두 꼭짓점 */
+const SIDES = [[1, 0, 1, 2], [0, -1, 0, 1], [-1, -1, 5, 0], [-1, 0, 4, 5], [-1, 1, 3, 4], [0, 1, 2, 3]];
+const SIGN_COLOR: Record<string, string> = { 방사선: '#d7f05a', 중력: '#d59bff', 수분: '#7fd0ff' };
 export function MapView(p: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef({ x: 0, y: 0, size: 0, hover: -1, drag: null as null | { x: number; y: number; moved: boolean; button: number }, w: 0, h: 0 });
   const props = useRef(p);
   props.current = p;
-  const cache = useRef({ key: '', ok: null as Uint8Array | null, build: null as Float32Array | null });
+  const cache = useRef({ key: '', ok: null as Uint8Array | null, build: null as Float32Array | null, seen: '', values: null as Float32Array | null, zones: new Map<number, Set<number>>() });
   const queued = useRef(false);
 
   const draw = () => {
@@ -54,11 +63,18 @@ export function MapView(p: MapProps) {
     ctx.fillStyle = '#0b1119'; ctx.fillRect(0, 0, v.w, v.h);
     const W = v.size, H = W * 0.866, R = W / Math.sqrt(3);
     const def = q.facility ? facilityDef(q.facility) : null, metric = shownMetric(q.heat, q.facility);
-    if (cache.current.key !== `${s.body.id}|${s.body.seed}|${q.facility}`) {
-      cache.current = { key: `${s.body.id}|${s.body.seed}|${q.facility}`, ok: def ? Uint8Array.from({ length: s.N }, (_, i) => (placeProblem(s, i, def) ? 0 : 1)) : null, build: Float32Array.from({ length: s.N }, (_, i) => buildFactor(s, i)) };
+    const key = `${s.body.id}|${s.body.seed}|${q.facility}|${q.known?.size}`;
+    if (cache.current.key !== key) {
+      cache.current = { seen: '', values: null, zones: new Map(), key, ok: def ? Uint8Array.from({ length: s.N }, (_, i) => (placeProblem(s, i, def) ? 0 : 1)) : null, build: Float32Array.from({ length: s.N }, (_, i) => buildFactor(s, i, undefined, def ?? undefined)) };
     }
     const ok = cache.current.ok, factor = cache.current.build!;
-    const values = metric === 'build' && def ? factor : metric ? layer(s, metric) : null, bands = metric ? bandsOf(metric) : [];
+    let values = metric === 'build' && def ? factor : metric ? layer(s, metric) : null;
+    if (values && metric && q.range) {
+      // 범위로만 아는 칸은 범위의 가운데 값으로 칠한다. 참값이 색으로 드러나지 않게 한다
+      if (cache.current.seen !== metric) { const raw = values, range = q.range; cache.current.seen = metric; cache.current.values = Float32Array.from(raw, (v, i) => { const r = range(i, metric, v); return r ? Math.sqrt(r[0] * r[1]) : v; }); }
+      values = cache.current.values!;
+    }
+    const bands = metric ? bandsOf(metric) : [];
     const facilities = new Map(q.colony?.facilities.map((f) => [f.tile, f]));
     const works = new Map(q.works?.map((m) => [m.tile, m]));
     const path = (cx: number, cy: number, k: number) => {
@@ -77,7 +93,7 @@ export function MapView(p: MapProps) {
         const cx = (x + shift) * W - v.x + v.w / 2, cy = y * H - v.y + v.h / 2;
         const f = facilities.get(i), m = works.get(i), val = values ? values[i] : NaN;
         const blocked = ok !== null && !ok[i];
-        let color = s.water[i] ? (s.frozen[i] ? '#8fa8b3' : WATER[s.waterKind[i] ?? 'near']) : COVER[s.cover[i] ?? 'rock'] ?? '#555';
+        let color = tileColor(s, i);
         if (blocked) color = s.water[i] ? '#101b27' : '#19212b';
         else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (s.water[i] ? '#101b27' : '#19212b') : colorOf(bands, val);
         path(cx, cy, 0.95);
@@ -111,10 +127,28 @@ export function MapView(p: MapProps) {
             const both = def !== null && metric !== 'build' && W > 44;
             ctx.fillStyle = LIGHT.has(color) ? '#10161d' : '#fff';
             ctx.font = `700 ${Math.round(W * 0.24)}px system-ui,sans-serif`;
-            ctx.fillText(metric === 'temp' ? `${Math.round(val)}°` : metric === 'build' ? `×${val.toFixed(2)}` : `${Math.round(val * 100)}%`, cx, cy - (both ? W * 0.09 : 0));
+            const span = metric && q.range?.(i, metric, layer(s, metric)[i]);
+            if (span) ctx.font = `700 ${Math.round(W * 0.2)}px system-ui,sans-serif`;
+            ctx.fillText(span ? `${Math.round(span[0] * 100)}~${Math.round(span[1] * 100)}` : metric === 'temp' ? `${Math.round(val)}°` : metric === 'build' ? `×${val.toFixed(2)}` : `${Math.round(val * 100)}%`, cx, cy - (both ? W * 0.09 : 0));
             if (both) { ctx.font = `500 ${Math.round(W * 0.18)}px system-ui,sans-serif`; ctx.fillText(`건설 ×${factor[i].toFixed(2)}`, cx, cy + W * 0.17); }
           }
           if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.6, W * 0.1), 0, 7); ctx.fillStyle = '#ffe9a8'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.stroke(); }
+        }
+        const edge = (inside: (i: number) => boolean, color: string, width: number, dash: number[] = []) => {
+          if (!inside(i)) return;
+          for (const [dx, dy, a, b] of SIDES) {
+            const ny = y + dy, nx = x + (dy ? dx + (y % 2 ? 1 : 0) : dx);
+            if (ny >= 0 && ny < s.h && inside(ny * s.w + ((nx % s.w) + s.w) % s.w)) continue;
+            top.push(() => { ctx.beginPath(); for (const k of [a, b]) { const t = Math.PI / 3 * k - Math.PI / 2; ctx.lineTo(cx + R * 0.98 * Math.cos(t), cy + R * 0.98 * Math.sin(t)); } ctx.setLineDash(dash); ctx.lineWidth = width; ctx.strokeStyle = color; ctx.stroke(); ctx.setLineDash([]); });
+          }
+        };
+        if (q.known?.size && q.known.size < s.N) edge((j) => q.known!.has(j), '#ffffffb0', 1.5);
+        if (q.zone) { edge((j) => q.zone!.has(j), '#6fe0ff', 2.5); if (q.zone.has(i)) { path(cx, cy, 0.95); ctx.fillStyle = 'rgba(111,224,255,.16)'; ctx.fill(); } }
+        for (const a of q.signs ?? []) {
+          let z = cache.current.zones.get(a.tile);
+          if (!z) cache.current.zones.set(a.tile, z = new Set(distances(s, [a.tile], 2).keys()));
+          edge((j) => z.has(j), SIGN_COLOR[a.kind], 2, [5, 4]);
+          if (a.tile === i) top.push(() => { ctx.font = `${Math.round(Math.max(13, W * 0.42))}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = SIGN_COLOR[a.kind]; ctx.strokeStyle = '#000a'; ctx.lineWidth = 3; ctx.strokeText(ANOMALY[a.kind].icon, cx, cy); ctx.fillText(ANOMALY[a.kind].icon, cx, cy); });
         }
         if (i === v.hover || i === q.selected) top.push(() => { path(cx, cy, 0.98); ctx.lineWidth = i === q.selected ? 3 : 1.5; ctx.strokeStyle = i === q.selected ? '#fff' : 'rgba(255,255,255,.6)'; ctx.stroke(); });
       }

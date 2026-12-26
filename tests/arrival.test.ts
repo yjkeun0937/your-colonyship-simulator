@@ -8,6 +8,7 @@ import { abandonColony, newGame } from '../src/sim/state';
 import { advanceDay } from '../src/sim/tick';
 import { emptyCargo, fleet, orderExpedition, orderTransport, planExpedition, planTransport, surfaceColony } from '../src/sim/transport';
 import type { Colony, GameState, ResourceId } from '../src/sim/types';
+import { surveyAll } from './ground';
 import { bestTile, firstBundle } from './autoplay';
 
 const keiron = { preset: 'keiron' };
@@ -36,7 +37,7 @@ test('출발 연도마다 도착한 배가 스스로 버틴다', () => {
   }
 });
 test('건설 묶음을 보내면 계획한 날에 거점 기지와 시설이 선다', () => {
-  const s = newGame(keiron), d = firstBundle(s, ['base', 'solar', 'solar']), plan = planExpedition(s, d), before = { ...s.colonies[0].stock };
+  const s = surveyAll(newGame(keiron)), d = firstBundle(s, ['base', 'solar', 'solar']), plan = planExpedition(s, d), before = { ...s.colonies[0].stock };
   expect(plan.fuel.reduce((a, x) => a + x.amount, 0)).toBe(plan.propellant);
   expect(orderExpedition(s, d)).toBeNull();
   for (const [r, v] of Object.entries(plan.cost)) if (r !== 'propellant') expect(s.colonies[0].stock[r as ResourceId]).toBeCloseTo(before[r as ResourceId] - v!, 4);

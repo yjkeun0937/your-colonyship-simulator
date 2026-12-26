@@ -1,18 +1,20 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
-import { tileName, type TraceRow } from '../world/generator.js';
+import { tileName, type TraceRow } from '../world';
 import { RESOURCES, RULES, entries, facilityDef, resource } from '../sim/data';
-import { colonyOf, reserveOf, sleepersOf, spareLabor } from '../sim/missions';
+import { colonyOf, reserveCost, reserveOf, sleepersOf, spareLabor } from '../sim/missions';
 import { isShip, launchEfficiency, nameIn, siteOf, surfaceSite, tripParts } from '../sim/site';
-import { arrivalDay, expeditionMissing, expeditionProblem, fleet, freeShuttles, goodsSlots, orderExpedition, orderTransport, partyLabor, planExpedition, planTransport, ration, surfaceColony, transportMissing, transportProblem, type ExpeditionDraft, type Fuel, type TransportDraft } from '../sim/transport';
+import { arrivalDay, expeditionMissing, expeditionProblem, fleet, freeShuttles, goodsSlots, orderExpedition, orderTransport, partyLabor, planExpedition, planTransport, ration, sumAmounts, surfaceColony, transportMissing, transportProblem, type ExpeditionDraft, type Fuel, type TransportDraft } from '../sim/transport';
 import { surfaceOf } from '../sim/world';
+import { isSurveyed } from '../sim/explore';
 import type { Shortfall } from '../sim/forecast';
 import type { Amounts, Colony, ResourceId } from '../sim/types';
-import { act, closeDesign, design, draft, foretell, haul, place, reportOf, rev, state, tab } from '../app/store';
+import { act, closeDesign, design, draft, foretell, goTo, haul, reportOf, rev, state, survey, tab } from '../app/store';
 import { Calc, Row, Step, StepRow, Tip, Trace } from './bits';
 import { hereTip } from './TopBar';
-import { dateText, num, signed, times } from './format';
+import { SurveyDesign } from './Survey';
+import { amounts, dateText, num, signed, times } from './format';
 
 const days = (n: number) => (Number.isFinite(n) ? `${num(n)}일` : '-');
 type Rows = [ComponentChildren, ComponentChildren][];
@@ -51,10 +53,10 @@ const rationRows = (who: { people: number; drones: number; androids: number }, i
   return rows;
 };
 const FreeShuttles = () => { const g = state(); return <Calc title="셔틀" rows={g.colonies.filter((c) => !c.abandoned).flatMap((c) => c.facilities.filter((f) => facilityDef(f.type).shuttles && (facilityDef(f.type).unique || !f.idle && !f.demolishing && !f.broken)).map((f) => [`${c.name} ${nameIn(c, f.type)}`, `+${facilityDef(f.type).shuttles}`] as [string, string]))} total={`${fleet(g)}대, 운항 중 ${fleet(g) - freeShuttles(g)}대`}>{freeShuttles(g)} / {fleet(g)}</Calc>; };
-function Choice<T>({ options, value, onPick }: { options: [T, string][]; value: T; onPick: (v: T) => void }) {
+export function Choice<T>({ options, value, onPick }: { options: [T, string][]; value: T; onPick: (v: T) => void }) {
   return <span class="choices">{options.map(([v, n]) => <button key={n} class={v === value ? 'on' : ''} onClick={() => onPick(v)}>{n}</button>)}</span>;
 }
-function Frame({ title, sub, left, right, problem, missing, onOrder, ok }: { title: string; sub: string; left: ComponentChildren; right: ComponentChildren; problem: string | null; missing: string[]; onOrder: () => void; ok: string }) {
+export function Frame({ title, sub, left, right, problem, missing, onOrder, ok }: { title: string; sub: string; left: ComponentChildren; right: ComponentChildren; problem: string | null; missing: string[]; onOrder: () => void; ok: string }) {
   return <div class="shade design"><div class="window" role="dialog" aria-label={title}><header><h2>{title}</h2><span class="muted">{sub}</span><span class="paused">설계하는 동안 시간이 멈춥니다</span><button aria-label="닫기" onClick={closeDesign}>✕</button></header>
     <div class="body"><div class="left">{left}</div><aside>{right}
       <section class={`status ${problem ? 'bad' : missing.length ? 'warn' : 'good'}`}><b>{problem ? '만들 수 없습니다' : missing.length ? '대기로 등록합니다' : '지금 시작할 수 있습니다'}</b>
@@ -65,7 +67,7 @@ const forecastResult = signal<{ key: string; list: Shortfall[] } | null>(null);
 function Expedition() {
   rev.value;
   const g = state(), land = surfaceColony(g), raw = draft.value!, d: ExpeditionDraft = raw.to === null && land ? { ...raw, to: land.id } : raw;
-  const from = colonyOf(g, d.from), s = surfaceOf(g.world, g.bodyId), fresh = !land || !!land.abandoned, plan = planExpedition(g, d), problem = expeditionProblem(g, d), missing = problem ? [] : expeditionMissing(g, d, plan), spare = spareLabor(g, from);
+  const from = colonyOf(g, d.from), s = surfaceOf(g, g.bodyId), fresh = !land || !!land.abandoned, plan = planExpedition(g, d), problem = expeditionProblem(g, d), missing = problem ? [] : expeditionMissing(g, d, plan), spare = spareLabor(g, from);
   const set = (x: Partial<ExpeditionDraft>) => { draft.value = { ...d, ...x }; }, party = (x: Partial<ExpeditionDraft['party']>) => set({ party: { ...d.party, ...x } });
   const key = `${g.day}|${JSON.stringify(d)}`, ready = !problem && !missing.length;
   useEffect(() => {
@@ -76,9 +78,10 @@ function Expedition() {
   const list = forecastResult.value?.key === key ? forecastResult.value.list : null, built: Amounts = {};
   for (const x of plan.items) for (const [r, v] of entries(x.cost)) built[r] = (built[r] ?? 0) + v;
   const move = (i: number, by: number) => { const items = [...d.items], [x] = items.splice(i, 1); items.splice(i + by, 0, x); set({ items }); }, lock = fresh ? 1 : 0;
-  const more = () => { draft.value = d; closeDesign(); place.value = 'surface'; tab.value = 'map'; };
+  const more = () => { draft.value = d; closeDesign(); goTo('surface'); tab.value = 'map'; };
   const site = surfaceSite(s), ahead = (i: number) => goodsSlots(plan.supplies) + d.party.people * RULES.cargo.people + d.party.drones * RULES.cargo.drones + d.party.androids * RULES.cargo.androids + plan.items.slice(0, i + 1).reduce((a, x) => a + goodsSlots(x.cost), 0);
-  const costOf = (i: number) => { const x = d.items[i], def = facilityDef(x.type), k = site.factor(x.tile), v = num(goodsSlots(plan.items[i].cost)); return <Calc title={`${def.name} 자재`} rows={entries(plan.items[i].cost).map(([r, n]) => [`${resource[r].name} ${num(def.cost[r]!)} × ${times(k).slice(1)}${x.repair ? ` × 복구 ${RULES.construction.repairCost}` : ''}`, num(n)])} total={v}>{v}</Calc>; };
+  const extra = (i: number) => (d.items[i].repair ? {} : reserveCost(g, null, d.items[i].tile, d.items[i].type)), unknown = d.items.filter((x) => !isSurveyed(g, g.bodyId, x.tile)).length, spareGround = d.items.reduce<Amounts>((a, _, i) => sumAmounts(a, extra(i)), {});
+  const costOf = (i: number) => { const x = d.items[i], def = facilityDef(x.type), k = site.factor(x.tile, undefined, def), v = num(goodsSlots(plan.items[i].cost)); return <Calc title={`${def.name} 자재`} rows={entries(plan.items[i].cost).map(([r, n]) => [`${resource[r].name} ${num(def.cost[r]!)} × ${times(k).slice(1)}${x.repair ? ` × 복구 ${RULES.construction.repairCost}` : ''}`, num(n)])} total={v} note={entries(extra(i)).length ? `지반 여유분 포함 (${amounts(extra(i))}). 지상 조사를 하지 않은 칸이라 먼저 싣고, 남으면 돌려받습니다.` : undefined}>{v}</Calc>; };
   const doneOf = (i: number) => { const x = d.items[i], def = facilityDef(x.type), p = plan.items[i], base = def.days * (x.repair ? RULES.construction.repairTime : 1); return <Calc title={`${def.name} 완공`} rows={[['자재 도착', days(p.arrive)], ...(fresh && i ? [['거점 기지 완공 뒤 시작', days(plan.items[0].done)] as [string, string]] : []), [`관리력 ${def.crew}일 때 공사 기간`, days(base)], ['공사 인원', `${partyLabor(d.party)}단위`]]} total={days(p.done)} note="먼저 온 시설부터 인원을 나누고, 남는 인원은 위에서부터 3배까지 더 넣어 기간을 줄입니다.">{days(p.done)}</Calc>; };
   const order = () => { if (act((x) => orderExpedition(x, d))) { draft.value = null; closeDesign(); } };
   return <Frame title="건설 미션 설계" sub={fresh ? `${land ? '버려진 거점 재건' : '새 거점 열기'} · ${s.body.name}` : `${land!.name}에 짓기`} problem={problem} missing={missing} onOrder={order} ok="미션 만들기" left={<>
@@ -100,7 +103,7 @@ function Expedition() {
         {RESOURCES.filter((r) => (plan.cost[r.id] ?? 0) > 0).map(({ id, icon, name }) => <tr key={id}><td>{icon} {name}</td><td class="n">{num(built[id] ?? 0)}</td><td class="n">{plan.supplies[id] ? <Calc title={`${name} 소비`} rows={rationRows(d.party, id, fresh ? plan.days : RULES.shuttle.days, d.ration, site.env)} total={num(plan.supplies[id]!)}>{num(plan.supplies[id]!)}</Calc> : 0}</td><td class="n"><Calc title={`${name} 합계`} rows={[['건설', num(built[id] ?? 0)], ['이동·공사 중 소비', num(plan.supplies[id] ?? 0)]]} total={num(plan.cost[id]!)}><b>{num(plan.cost[id]!)}</b></Calc></td><td class={`n ${from.stock[id] - reserveOf(g, from, id) < plan.cost[id]! ? 'bad' : ''}`}>{num(from.stock[id])}</td><td class="n">{num(reserveOf(g, from, id))}</td></tr>)}</tbody></table></section>
   </>} right={<><section><h3>요약</h3><Row name="화물"><Cargo slots={plan.slots} rows={slotRows(built, plan.supplies, d.party, '이동·공사 중 소비')} /></Row><Row name="마지막 화물 도착"><Arrive slots={plan.slots} shuttles={d.shuttles} /></Row>{fresh && plan.items[0] && <Row name="거점 기지 완공"><b>{doneOf(0)}</b></Row>}<Row name="모두 완공"><Calc title="모두 완공" rows={d.items.map((x, i) => [facilityDef(x.type).name, days(plan.items[i].done)])} total={days(plan.days)} note="가장 늦게 끝나는 시설의 완공일입니다."><b>{days(plan.days)}</b></Calc></Row>
     <Row name="추진제"><FuelTip fuel={plan.fuel} pad={land ?? null} total={plan.propellant} have={from.stock.propellant} /></Row><Row name="놀고 있는 셔틀"><FreeShuttles /></Row></section>
-    <section class="check-list"><h3>확인할 것</h3>{fresh && !d.items.some((x) => facilityDef(x.type).category === '에너지') && <p class="warn">발전 시설이 없습니다. 거점 기지는 에너지를 조금만 냅니다.</p>}
+    <section class="check-list"><h3>확인할 것</h3>{unknown > 0 && <p class="warn">{unknown}칸은 지상 조사를 하지 않아 산출과 공사 기간이 예상과 다를 수 있습니다.{entries(spareGround).length ? ` 지반 여유분: ${amounts(spareGround)} (남으면 돌려받음)` : ''}</p>}{fresh && !d.items.some((x) => facilityDef(x.type).category === '에너지') && <p class="warn">발전 시설이 없습니다. 거점 기지는 에너지를 조금만 냅니다.</p>}
       {!ready ? <p class="muted">바로 시작할 수 있을 때 완공 뒤 {RULES.forecast.designMonths}개월을 미리 계산합니다.</p> : !list ? <p class="muted">완공 뒤를 계산하는 중입니다.</p> : list.length ? <>{list.map((x) => <p key={x.resource} class="warn">{resource[x.resource].name}: {dateText(g, x.day)}에 바닥날 것으로 예상됩니다.</p>)}<p class="muted">시작하면 부족 예보에서 보충을 보낼지 고를 수 있습니다.</p></> : <p class="pos">완공 뒤 {RULES.forecast.designMonths}개월 안에 바닥날 자원이 없습니다.</p>}</section></>} />;
 }
 /** 거점에 있는 양과 다음 달 증감. 상한에 닿으면 파랑 */
@@ -133,4 +136,4 @@ function Transport() {
       <Row name="발사 효율"><Tip class="calc" body={() => { const rows: TraceRow[] = []; launchEfficiency(g, isShip(to) ? from : to, rows); return <Trace title="가장 좋은 이착륙 타일의 발사 효율" rows={rows} total={times(plan.efficiency)} />; }}>{times(plan.efficiency)}</Tip></Row><Row name="놀고 있는 셔틀"><FreeShuttles /></Row>{entries(food).map(([r, v]) => <Row key={r} name={`이동 중 ${resource[r].name}`}><Calc title={`이동 중 ${resource[r].name}`} rows={rationRows(c, r, RULES.shuttle.days, 1, siteOf(g, from).env)} total={num(v)}>{num(v)}</Calc></Row>)}</section>
     <section class="check-list"><h3>확인할 것</h3>{entries(plan.over).map(([r, v]) => <p key={r} class="warn">{to.name}의 {resource[r].name} 저장 상한을 {num(v)} 넘습니다. 넘는 몫은 버려집니다. (지금 {num(to.stock[r])} + 화물 {num(c.goods[r] ?? 0)} − 상한 {num(reportOf(to).caps[r])})</p>)}{!entries(plan.over).length && <p class="pos">도착지 저장 상한을 넘지 않습니다.</p>}</section></>} />;
 }
-export const DesignWindow = () => (design.value === 'expedition' && draft.value ? <Expedition /> : design.value === 'transport' && haul.value ? <Transport /> : null);
+export const DesignWindow = () => (design.value === 'expedition' && draft.value ? <Expedition /> : design.value === 'transport' && haul.value ? <Transport /> : design.value === 'survey' && survey.value ? <SurveyDesign /> : null);

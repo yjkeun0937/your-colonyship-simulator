@@ -1,7 +1,7 @@
-import { ATM, calc, generateSurface, generateSystem, gravityBuild, isHabitable } from '../world/generator.js';
-import type { Body, StarSystem, Surface, TraceRow } from '../world/generator.js';
+import { ATM, calc, generateSurface, generateSystem, gravityBuild, isHabitable, isHidden } from '../world';
+import type { Body, StarSystem, Surface, TraceRow } from '../world';
 import { RULES, clamp, entries } from './data';
-import type { Amounts, Colony, FacilityDef, GameState, WorldOptions } from './types';
+import type { Amounts, Colony, Explored, FacilityDef, GameState, WorldOptions } from './types';
 
 interface World { system: StarSystem; surfaces: Map<string, Surface> }
 const worlds = new Map<string, World>();
@@ -9,10 +9,11 @@ const worlds = new Map<string, World>();
 export function getWorld(options: WorldOptions): World {
   const key = JSON.stringify(options);
   let world = worlds.get(key);
-  if (!world) worlds.set(key, world = { system: generateSystem(options.preset ? options : { ...options, hab: 'yes' }), surfaces: new Map() });
+  if (!world) worlds.set(key, world = { system: generateSystem(options), surfaces: new Map() });
   return world;
 }
-export function surfaceOf(options: WorldOptions, bodyId: string): Surface {
+/** seed로 만든 그대로의 표면. 숨은 지형까지 들어 있으므로 화면과 계획에는 surfaceOf를 쓴다 */
+export function rawSurface(options: WorldOptions, bodyId: string): Surface {
   const world = getWorld(options);
   let s = world.surfaces.get(bodyId);
   if (!s) {
@@ -22,13 +23,31 @@ export function surfaceOf(options: WorldOptions, bodyId: string): Surface {
   }
   return s;
 }
-export const colonySurface = (state: GameState, colony: Colony) => surfaceOf(state.world, colony.bodyId);
-/** 개척선이 머무는 곳: 거주 영역의 사람이 살 수 있는 행성 */
+const seen = new WeakMap<Explored, { tiles: number[]; found: Explored['found']; s: Surface }>();
+/** 지금 아는 표면: 조사하지 않은 칸의 지하 특이 지형은 빼고, 발견 레이어(5.13)를 덮는다. 시설이 있는 칸은 늘 조사된 칸이라 계산에도 그대로 쓴다 */
+export function surfaceOf(state: GameState, bodyId: string): Surface {
+  const e = state.explored[bodyId], old = seen.get(e);
+  if (old && old.tiles === e.tiles && old.found === e.found) return old.s;
+  const raw = rawSurface(state.world, bodyId), known = new Uint8Array(raw.N), s: Surface = { ...raw, feature: [...raw.feature] };
+  for (const i of e.tiles) known[i] = 1;
+  if (e.found.length) { s.bonus = raw.bonus.slice(); s.research = raw.research.slice(); }
+  for (const f of e.found) {
+    if (f.kind === 'rich') s.rich = { [f.metric!]: RULES.explore.finds.richBonus };
+    f.tiles?.forEach((t, k) => {
+      if (f.kind === 'life') { s.life = t; s.research[t] = f.bonus![k]; }
+      else { s.feature[t] = f.kind === 'vein' ? 'uranium' : f.kind as 'aquifer' | 'cavern'; s.bonus[t] = f.bonus![k]; s.research[t] = f.kind === 'cavern' ? 0.15 : 0; }
+    });
+  }
+  for (let i = 0; i < s.N; i++) if (!known[i] && isHidden(s.feature[i])) s.feature[i] = null;
+  seen.set(e, { tiles: e.tiles, found: e.found, s });
+  return s;
+}
+export const colonySurface = (state: GameState, colony: Colony) => surfaceOf(state, colony.bodyId);
+/** 머무르기를 추천하는 천체: 거주 영역의 사람이 살 수 있는 행성부터 */
 export function homeBody(options: WorldOptions): Body {
   const { bodies } = getWorld(options).system;
-  const body = bodies.find((b) => b.inHz && b.cols && isHabitable(b)) ?? bodies.find((b) => b.cols && isHabitable(b));
-  if (!body) throw new Error('사람이 살 수 있는 행성이 없음');
-  return body;
+  const land = bodies.filter((b) => b.cols && b.kind !== 'asteroid'), planets = land.filter((b) => b.kind === 'planet');
+  return land.find((b) => b.inHz && isHabitable(b)) ?? land.find(isHabitable) ?? planets.find((b) => b.gravity <= 1.5) ?? land[0];
 }
 
 /** 대기 등급 × 중력 보정 (5.14): 생활, 건설, 유지비에 함께 쓴다 */
@@ -56,7 +75,9 @@ export function hydroEnergy(s: Surface, tile: number) {
 /** 지을 수 없으면 이유, 지을 수 있으면 null (7.6) */
 export function placeProblem(s: Surface, tile: number, def: FacilityDef): string | null {
   if (def.place === 'ship') return '개척선에만 있는 시설';
+  if (s.cover[tile] === 'lavaSea') return '용암 바다에는 지을 수 없음';
   const wet = s.water[tile] === 1, { atm, gravity } = s.body;
+  if (s.waterKind[tile] === 'open' && def.id !== 'waterPump') return '드러난 바다에는 수자원 채취소만 지을 수 있음';
   if (def.place === 'water' && !wet) return '물 타일에만 지을 수 있음';
   if (wet && def.place !== 'water' && def.place !== 'any') return '물 타일에는 지을 수 없음';
   if (def.place === 'breath' && atm !== 'breathable' && atm !== 'mask') return '호흡 가능·마스크 대기에서만 지을 수 있음';
@@ -72,14 +93,18 @@ export function placeProblem(s: Surface, tile: number, def: FacilityDef): string
   return null;
 }
 /** 건설비 배율 = 지형 × 대기 등급 × 중력 */
-export function buildFactor(s: Surface, tile: number, trace?: TraceRow[]): number {
-  if (!s.water[tile]) return calc(s, tile, 'build', trace) ?? 1;
+export function buildFactor(s: Surface, tile: number, trace?: TraceRow[], def?: FacilityDef): number {
+  if (!s.water[tile]) {
+    const v = calc(s, tile, 'build', trace) ?? 1, k = def && def.crew >= 2 && s.feature[tile] === 'fault' ? 1 + RULES.explore.ground.fault : 1;
+    if (k > 1) trace?.push(['단층대 위의 대형 구조물', '×', k]);
+    return v * k;
+  }
   const v = environment(s.body);
   trace?.push(['대기 등급 × 중력', '', v]);
   return v;
 }
 export function buildCost(s: Surface, tile: number, def: FacilityDef): Amounts {
-  const k = buildFactor(s, tile);
+  const k = buildFactor(s, tile, undefined, def);
   return Object.fromEntries(entries(def.cost).map(([r, v]) => [r, Math.round(v * k)]));
 }
 
