@@ -14,6 +14,7 @@ import { MapTab } from './MapTab';
 import { Outline } from './Outline';
 import { SystemView, lookAt, spinning } from './SystemView';
 import { ResearchTab } from './Research';
+import { PolicyTab, StatsTab } from './Society';
 import { Setup } from './Setup';
 import { NewShip, Refit, ShipsTab, newShip, refit, shipCount, shipsTab } from './Ships';
 import { Dialog, Menu, menuOpen, openMenu, pickImport } from './Menu';
@@ -26,7 +27,7 @@ const saved = signal<GameState | null>(null), saveNote = signal('');
 const lookSaved = () => loadGame().then((s) => { saved.value = s; }).catch((e: Error) => { saveNote.value = e.message; });
 function Title() {
   useEffect(() => { void lookSaved(); }, []);
-  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 5단계 시험판: 연구와 티어</p>
+  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 6단계 시험판: 사회와 정책</p>
     <div class="stack">
       {saved.value && <button class="main" onClick={() => setGame(saved.value!)}>이어서 하기 <small>{colonyLine(saved.value)}</small></button>}
       <button class={saved.value ? '' : 'main'} onClick={() => { screen.value = 'setup'; }}>새로 하기</button>
@@ -35,7 +36,9 @@ function Title() {
     <p class="muted">개척선이 항성계에 도착한 때부터 시작합니다. 정책과 이벤트는 다음 단계에서 들어갑니다.</p></main>;
 }
 const colonyLine = (s: GameState) => `${s.startYear + Math.floor(s.day / 360)}년 · ${s.shipName}`;
-const TABS: [Tab, string][] = [['map', '지도'], ['facilities', '시설 관리'], ['people', '인구·관리력'], ['resources', '자원'], ['research', '연구 (R)'], ['missions', '미션 (M)'], ['ships', '우주선 (V)']];
+const TABS: [Tab, string][] = [['map', '지도'], ['facilities', '시설 관리'], ['people', '인구·관리력'], ['resources', '자원'], ['missions', '미션 (M)'], ['research', '연구 (R)'], ['ships', '우주선 (V)'], ['policy', '정책 (P)'], ['stats', '통계']];
+/** 거점을 가리지 않는 큰 창. Tab으로 넘긴다 (13.4) */
+const BIG: Tab[] = ['missions', 'research', 'ships', 'policy', 'stats'];
 /** 부족 예보 (6.6): 고를 때까지 남는다 */
 function AlertBar() {
   const g = state();
@@ -51,7 +54,7 @@ function AlertBar() {
 }
 function Game() {
   rev.value;
-  const g = state(), at = place.value, seen = hereColony(), body = bodyOf(g, at === 'system' ? g.bodyId : seen?.bodyId ?? mapBody.value), home = bodyOf(g, g.bodyId), r = report(), none = !liveHere(), wide = (k: Tab) => k === 'map' || k === 'missions' || k === 'ships' || k === 'research';
+  const g = state(), at = place.value, seen = hereColony(), body = bodyOf(g, at === 'system' ? g.bodyId : seen?.bodyId ?? mapBody.value), home = bodyOf(g, g.bodyId), r = report(), none = !liveHere(), wide = (k: Tab) => k === 'map' || BIG.includes(k);
   const closed = canMap(home.id) ? '' : home.cols ? '궤도 탐사를 마치면 지도가 나옴' : '표면이 없는 천체';
   if (g.arriving) return <div class="game"><header class="arrive-bar"><b>{g.startYear}년</b><span class="muted">{getWorld(g.world).system.star.name} 항성계 · 도착 · 멈춤</span><button onClick={openMenu}>☰ 메뉴</button></header><div class="main-row"><SystemView /></div></div>;
   const lack = Object.entries(r.shortage).map(([id, v]) => `${resource[id as keyof typeof resource].name} ${pct(v!)}`);
@@ -61,7 +64,7 @@ function Game() {
     {TABS.map(([k, n]) => <button key={k} class={tab.value === k ? 'on' : ''} disabled={none && !wide(k)} title={none && !wide(k) ? (at === 'system' ? '거점을 고르면 볼 수 있음' : '아직 여기에 거점이 없음') : ''} onClick={() => { tab.value = k; }}>{n}{k === 'missions' && g.missions.length ? ` ${g.missions.length - waiting}/${waiting}` : ''}{k === 'ships' && g.ships.length ? ` ${shipCount()}` : ''}</button>)}
     <Tip body={() => <div>셔틀 한 대가 200칸을 싣고 편도 5일로 오갑니다.</div>}><span class="muted">셔틀 {freeShuttles(g, body.id)}/{fleet(g, body.id)}</span></Tip>
     {lack.length > 0 && <span class="lack">부족: {lack.join(', ')}</span>}{g.over && <span class="lack">살아 있는 사람이 없어 게임이 끝났습니다.</span>}</nav><AlertBar />
-    <div class="main-row">{tab.value === 'research' ? <ResearchTab /> : tab.value === 'missions' ? <MissionsTab /> : tab.value === 'ships' ? <ShipsTab /> : tab.value === 'map' || none ? <MapTab /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}<Outline /></div>
+    <div class="main-row">{tab.value === 'policy' ? <PolicyTab /> : tab.value === 'stats' ? <StatsTab /> : tab.value === 'research' ? <ResearchTab /> : tab.value === 'missions' ? <MissionsTab /> : tab.value === 'ships' ? <ShipsTab /> : tab.value === 'map' || none ? <MapTab /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}<Outline /></div>
     <LogPanel /><DesignWindow /><NewShip /><Refit /></div>;
 }
 function onKey(e: KeyboardEvent) {
@@ -79,6 +82,13 @@ function onKey(e: KeyboardEvent) {
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'KeyO') spinning.value = !spinning.value;
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'Digit0') lookAt(null);
   else if (state().arriving) return;
+  else if (e.code === 'Tab') {
+    e.preventDefault();
+    const by = e.shiftKey ? -1 : 1, i = BIG.indexOf(tab.value);
+    if (i >= 0) tab.value = BIG[(i + by + BIG.length) % BIG.length];
+    else { const list = state().colonies.filter((c) => !c.abandoned), k = list.indexOf(liveHere() ?? list[0]); visitColony(list[(k + by + list.length) % list.length]); }
+  }
+  else if (e.code === 'KeyP') tab.value = tab.value === 'policy' ? 'map' : 'policy';
   else if (e.code === 'KeyR') tab.value = tab.value === 'research' ? 'map' : 'research';
   else if (e.code === 'KeyV') tab.value = tab.value === 'ships' ? 'map' : 'ships';
   else if (tab.value === 'ships' && e.code === 'KeyZ') shipsTab.value = 'ships';

@@ -7,7 +7,9 @@ import { abandonProblem, colonyOf, isLocal, missionDays } from '../sim/missions'
 import { abandonColony } from '../sim/state';
 import { fleet, freeShuttles, isHaul } from '../sim/transport';
 import { bodyOf } from '../sim/explore';
-import { FIELDS, FIELD_NAME } from '../sim/effects';
+import { FIELDS, FIELD_NAME, amountOf, effectText } from '../sim/effects';
+import { POLICIES, policyDef } from '../sim/policy';
+import { leftText, statTab } from './Society';
 import { incomeOf } from '../sim/research';
 import { IncomeTrace, labsNow, progressOf } from './Research';
 import { Picture, openShips, shipStatus } from './Ships';
@@ -83,6 +85,21 @@ function Studies() {
   return <Group id="research" title="연구" count={none ? <span class="warn">대상 없음 {none}</span> : `+${num(FIELDS.reduce((a, f) => a + income.total[f], 0))}/월`} tool={<button class="all" onClick={open}>연구 (R)</button>}>
     {FIELDS.map((f) => { const p = progressOf(g, f, income); return <button class="work" key={f} onClick={open}><Tip class="calc" body={() => <IncomeTrace g={g} f={f} income={income} />}>{FIELD_NAME[f]} {p ? <small>{p.name}</small> : <small class="warn">연구 대상 없음</small>}</Tip><small>{p ? isFinite(p.months) ? p.months < 24 ? `${Math.max(1, Math.ceil(p.months))}개월` : `${(p.months / 12).toFixed(1)}년` : '멈춤' : ''}</small>{p && <Bar value={p.share} kind="good" />}</button>; })}</Group>;
 }
+/** 기본이 아닌 정책과 시행을 기다리는 정책 */
+function Policies() {
+  const g = state(), wide = POLICIES.filter((p) => g.policy.all[p.id] !== p.base), open = () => { tab.value = 'policy'; }, own = g.colonies.filter((c) => !c.abandoned).flatMap((c) => Object.entries(g.policy.here[c.id] ?? {}).map(([id, o]) => ({ c, p: policyDef(id), o }))), text = (id: string, o: string | null) => (o ? policyDef(id).options.find((x) => x.id === o)!.name : '전역 정책');
+  return <Group id="policy" title="정책" count={wide.length + own.length || '기본'} tool={<button class="all" onClick={open}>정책 (P)</button>}>
+    {wide.map((p) => <button class="work" key={p.id} onClick={open}><Calc title={`${p.name}: ${text(p.id, g.policy.all[p.id])}`} rows={[]} note={p.options.find((o) => o.id === g.policy.all[p.id])!.text}>{p.name}</Calc><small>{text(p.id, g.policy.all[p.id])}</small></button>)}
+    {own.map(({ c, p, o }) => <button class="work" key={`${c.id}${p.id}`} onClick={open}><span>{p.name} <small>{c.name}</small></span><small>{text(p.id, o)}</small></button>)}
+    {g.policy.next.map((x) => <button class="work" key={`n${x.id}${x.colony}`} onClick={open}><span class="warn">{policyDef(x.id).name} → {text(x.id, x.option)}</span><small>{Math.ceil((x.day - g.day) / 30)}개월 뒤</small></button>)}</Group>;
+}
+/** 걸려 있는 모디파이어. 이름이 같은 것은 한 줄로 묶는다 */
+function Modifiers() {
+  const g = state(), list = g.modifiers.filter((m) => m.target !== 'none'), names = [...new Set(list.map((m) => m.name))];
+  if (!names.length) return null;
+  return <Group id="modifiers" title="모디파이어" count={names.length} tool={<button class="all" onClick={() => { tab.value = 'stats'; statTab.value = 'modifiers'; }}>목록</button>}>
+    {names.map((n) => { const mine = list.filter((m) => m.name === n), long = mine.reduce((a, m) => ((m.days === null ? Infinity : m.from + m.days) > (a.days === null ? Infinity : a.from + a.days) ? m : a)); return <button class="work" key={n} onClick={() => { tab.value = 'stats'; statTab.value = 'modifiers'; }}><Calc title={n} rows={mine.map((m) => [effectText(m, amountOf(m, g.day)), `${g.colonies.find((c) => c.id === m.colonyId)?.name ?? '전체'} · ${leftText(g, m)}`])}>{n}</Calc><small>{leftText(g, long)}</small>{long.days !== null && <Bar value={1 - (g.day - long.from) / long.days} />}</button>; })}</Group>;
+}
 function Surveys() {
   const g = state(), list = g.missions.filter((m) => m.kind === 'survey');
   return <Group id="surveys" title="탐사" count={list.length} tool={<button class="all" onClick={() => openSurvey()}>새 탐사</button>}>
@@ -92,5 +109,5 @@ function Surveys() {
 export function Outline() {
   rev.value;
   if (!outlineOpen.value) return <button class="outline-open" title="진행 요약 펴기" aria-label="진행 요약 펴기" onClick={() => { outlineOpen.value = true; }}>«</button>;
-  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies />{!state().arriving && <Studies />}<Ships /><Shuttles />{!state().arriving && <Surveys />}</aside>;
+  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies />{!state().arriving && <Studies />}<Ships /><Shuttles />{!state().arriving && <><Surveys /><Policies /><Modifiers /></>}</aside>;
 }

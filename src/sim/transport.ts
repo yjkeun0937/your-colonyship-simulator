@@ -1,5 +1,6 @@
 import { RULES, defOf, entries, facilityDef, resource } from './data';
 import { mightOf, noCrew, running } from './labor';
+import { meanMorale, mixMorale } from './society';
 import { tierProblem } from './research';
 import { clampStock, storageCaps } from './economy';
 import { costAt, inSpace, launchEfficiency, orbitSite, portAt, portOf, siteOf, surfaceSite, wayOf, type Port, type Site, type Way } from './site';
@@ -473,7 +474,7 @@ function sail(state: GameState, m: Haul): boolean {
     if (--q.left > 0) continue;
     const land = () => {
       landed = true;
-      if (m.kind === 'transport') { if (q.cargo && cargoSlots(q.cargo) > EPS) deliver(state, r.to!, eaten(m, q.cargo), '도착지 저장 상한을 넘어'); }
+      if (m.kind === 'transport') { if (q.cargo && cargoSlots(q.cargo) > EPS) deliver(state, r.to!, eaten(m, q.cargo), '도착지 저장 상한을 넘어', r.from.morale); }
       else { if (!m.landed) arrive(state, m); m.landed += q.slots; }
       m.runs = m.runs.filter((x) => x !== q);
     };
@@ -499,7 +500,8 @@ function arrive(state: GameState, m: ExpeditionMission) {
   if (m.to !== null && m.fresh) reopenColony(state, colonyOf(state, m.to));
   m.supplies = less(m.supplies, m.eat); m.eat = {};
 }
-export function deliver(state: GameState, to: Colony, cargo: Cargo, why = '저장 상한을 넘어') {
+export function deliver(state: GameState, to: Colony, cargo: Cargo, why = '저장 상한을 넘어', morale = meanMorale(state)) {
+  mixMorale(to, cargo.people, morale);
   to.people += cargo.people; to.drones.stored += cargo.drones; to.androids.stored += cargo.androids;
   let { full, empty } = cargo;
   for (const f of to.facilities.filter((x) => x.pods)) {
@@ -548,7 +550,7 @@ export function haulDay(state: GameState): boolean {
     let landed = false;
     for (const f of m.flights) if (--f.left === S.days) {
       landed = changed = true;
-      if (m.kind === 'transport') { deliver(state, colonyOf(state, m.to), eaten(m, f.cargo!), '도착지 저장 상한을 넘어'); f.cargo = null; }
+      if (m.kind === 'transport') { deliver(state, colonyOf(state, m.to), eaten(m, f.cargo!), '도착지 저장 상한을 넘어', colonyOf(state, m.colonyId).morale); f.cargo = null; }
       else { if (!m.landed) arrive(state, m); m.landed += f.slots; }
     }
     if (m.flights.some((f) => f.left <= 0)) { changed = true; m.flights = m.flights.filter((f) => f.left > 0); }
@@ -603,7 +605,7 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
       for (const f of c.facilities) if (d.unique && f.type === x.type) f.broken = false;
       addLog(state, 'good', `${c.name}을 다시 엶`, c.id, x.tile);
     } else if (d.unique) {
-      const c = foundColony(state, x.tile, x.used ?? x.cost, m.body, m.where); m.to = c.id;
+      const c = foundColony(state, x.tile, x.used ?? x.cost, m.body, m.where); m.to = c.id; c.morale = colonyOf(state, m.colonyId).morale; state.society.year.finds++;
       addLog(state, 'good', `${c.name}이 세워짐`, c.id, x.tile);
     } else {
       const c = colonyOf(state, m.to!);

@@ -1,0 +1,699 @@
+[
+ {
+  "id": "food",
+  "name": "식량",
+  "group": "생활",
+  "options": [
+   {
+    "id": "low",
+    "name": "배급제 (80%)",
+    "text": "주민의 식량 소비 −20%, 인구 증가 −10%",
+    "effects": [
+     [
+      "need.food",
+      0.8
+     ],
+     [
+      "birth",
+      0.9
+     ]
+    ],
+    "morale": -5,
+    "buffer": true
+   },
+   {
+    "id": "base",
+    "name": "기본 (100%)",
+    "text": ""
+   },
+   {
+    "id": "high",
+    "name": "풍족 (125%)",
+    "text": "주민의 식량 소비 +25%, 인구 증가 +10%",
+    "effects": [
+     [
+      "need.food",
+      1.25
+     ],
+     [
+      "birth",
+      1.1
+     ]
+    ],
+    "morale": 3,
+    "unless": "food"
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "goods",
+  "name": "소비재",
+  "group": "생활",
+  "options": [
+   {
+    "id": "low",
+    "name": "배급 (80%)",
+    "text": "주민의 소비재 소비 −20%, 인구 증가 −5%",
+    "effects": [
+     [
+      "need.goods",
+      0.8
+     ],
+     [
+      "birth",
+      0.95
+     ]
+    ],
+    "morale": -2,
+    "buffer": true
+   },
+   {
+    "id": "base",
+    "name": "기본 (100%)",
+    "text": ""
+   },
+   {
+    "id": "high",
+    "name": "풍족 (125%)",
+    "text": "주민의 소비재 소비 +25%, 인구 증가 +5%",
+    "effects": [
+     [
+      "need.goods",
+      1.25
+     ],
+     [
+      "birth",
+      1.05
+     ]
+    ],
+    "morale": 3,
+    "unless": "goods"
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "water",
+  "name": "물 절수",
+  "group": "생활",
+  "options": [
+   {
+    "id": "base",
+    "name": "기본",
+    "text": ""
+   },
+   {
+    "id": "one",
+    "name": "1단계 절수",
+    "text": "주민의 물 소비 −10%",
+    "effects": [
+     [
+      "need.water",
+      0.9
+     ]
+    ],
+    "morale": -2,
+    "buffer": true
+   },
+   {
+    "id": "two",
+    "name": "2단계 절수",
+    "text": "주민의 물 소비 −25%",
+    "effects": [
+     [
+      "need.water",
+      0.75
+     ]
+    ],
+    "morale": -6,
+    "buffer": true
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "birth",
+  "name": "출산",
+  "group": "생활",
+  "options": [
+   {
+    "id": "low",
+    "name": "출산 제한",
+    "text": "자연 증가 −70%",
+    "effects": [
+     [
+      "birth",
+      0.3
+     ]
+    ],
+    "marks": {
+     "expand": -0.2
+    }
+   },
+   {
+    "id": "base",
+    "name": "보통",
+    "text": ""
+   },
+   {
+    "id": "high",
+    "name": "출산 장려",
+    "text": "자연 증가 +30%, 사람 관리력 −3%",
+    "effects": [
+     [
+      "birth",
+      1.3
+     ],
+     [
+      "labor.human",
+      0.97
+     ]
+    ],
+    "marks": {
+     "expand": 0.2
+    }
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "leisure",
+  "name": "여가",
+  "group": "생활",
+  "options": [
+   {
+    "id": "base",
+    "name": "보통",
+    "text": ""
+   },
+   {
+    "id": "more",
+    "name": "여가 확충",
+    "text": "편의 +15%, 사람 관리력 −10%",
+    "effects": [
+     [
+      "comfort",
+      1.15
+     ],
+     [
+      "labor.human",
+      0.9
+     ]
+    ]
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "work",
+  "name": "근무 시간",
+  "group": "일",
+  "options": [
+   {
+    "id": "6",
+    "name": "6시간",
+    "text": "사람 관리력 −20%",
+    "effects": [
+     [
+      "labor.human",
+      0.8
+     ]
+    ],
+    "morale": 5
+   },
+   {
+    "id": "8",
+    "name": "8시간 (기본)",
+    "text": ""
+   },
+   {
+    "id": "10",
+    "name": "10시간",
+    "text": "사람 관리력 +20%, 인구 증가 −10%, 생명유지 사고 +25%",
+    "effects": [
+     [
+      "labor.human",
+      1.2
+     ],
+     [
+      "birth",
+      0.9
+     ],
+     [
+      "accident.life",
+      1.25
+     ]
+    ],
+    "morale": -10,
+    "legit": -3
+   },
+   {
+    "id": "12",
+    "name": "12시간",
+    "text": "사람 관리력 +50%, 인구 증가 −20%, 생명유지 사고 +50%",
+    "effects": [
+     [
+      "labor.human",
+      1.5
+     ],
+     [
+      "birth",
+      0.8
+     ],
+     [
+      "accident.life",
+      1.5
+     ]
+    ],
+    "morale": -25,
+    "legit": -10
+   }
+  ],
+  "base": "8"
+ },
+ {
+  "id": "hands",
+  "name": "일손 배치",
+  "group": "일",
+  "options": [
+   {
+    "id": "people",
+    "name": "사람 우선 (기본)",
+    "text": "사람부터 일을 맡아 기계 유지비를 아낌"
+   },
+   {
+    "id": "machines",
+    "name": "기계 우선",
+    "text": "드론과 안드로이드부터 일을 맡아 쉬는 사람과 편의가 늘어남"
+   }
+  ],
+  "base": "people"
+ },
+ {
+  "id": "site",
+  "name": "현장 운영",
+  "group": "일",
+  "options": [
+   {
+    "id": "research",
+    "name": "연구 집중",
+    "text": "시설 산출 −15%, 입력 +5%, 시설 운용 연구 ×3",
+    "effects": [
+     [
+      "out.site",
+      0.85
+     ],
+     [
+      "use.site",
+      1.05
+     ],
+     [
+      "research.site",
+      3
+     ]
+    ]
+   },
+   {
+    "id": "base",
+    "name": "기본",
+    "text": ""
+   },
+   {
+    "id": "output",
+    "name": "생산 집중",
+    "text": "시설 입출력 +10%, 시설 운용 연구 없음",
+    "effects": [
+     [
+      "out.site",
+      1.1
+     ],
+     [
+      "use.site",
+      1.1
+     ],
+     [
+      "research.site",
+      0
+     ]
+    ]
+   },
+   {
+    "id": "hard",
+    "name": "집중 근로",
+    "text": "시설 입출력 +20%, 요구 관리력 +20%, 시설 운용 연구 없음",
+    "effects": [
+     [
+      "out.site",
+      1.2
+     ],
+     [
+      "use.site",
+      1.2
+     ],
+     [
+      "labor.all",
+      1.2
+     ],
+     [
+      "research.site",
+      0
+     ]
+    ]
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "safety",
+  "name": "안전",
+  "group": "일",
+  "options": [
+   {
+    "id": "base",
+    "name": "보통",
+    "text": ""
+   },
+   {
+    "id": "strict",
+    "name": "안전 강화",
+    "text": "사고와 질병 확률 −30%, 공사 기간 +20%",
+    "effects": [
+     [
+      "accident.chance",
+      0.7
+     ],
+     [
+      "disease.chance",
+      0.7
+     ],
+     [
+      "build.days",
+      1.2
+     ]
+    ],
+    "marks": {
+     "venture": -0.2
+    }
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "recycle",
+  "name": "물 재활용",
+  "group": "생산",
+  "options": [
+   {
+    "id": "base",
+    "name": "기본",
+    "text": ""
+   },
+   {
+    "id": "one",
+    "name": "1단계 재활용",
+    "text": "물을 쓰는 시설의 물 −10%, 그 시설의 에너지 +15%",
+    "effects": [
+     [
+      "use.water",
+      0.9
+     ],
+     [
+      "recycle.energy",
+      1.15
+     ]
+    ]
+   },
+   {
+    "id": "two",
+    "name": "2단계 재활용",
+    "text": "물을 쓰는 시설의 물 −20%, 그 시설의 에너지 +30%",
+    "effects": [
+     [
+      "use.water",
+      0.8
+     ],
+     [
+      "recycle.energy",
+      1.3
+     ]
+    ]
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "womb",
+  "name": "인공자궁 가동률",
+  "group": "생산",
+  "options": [
+   {
+    "id": "0",
+    "name": "0%",
+    "text": "인공자궁 시설이 입력도 차오름도 없이 쉼",
+    "effects": [
+     [
+      "make.people",
+      0
+     ]
+    ]
+   },
+   {
+    "id": "50",
+    "name": "50%",
+    "text": "인공자궁 시설의 차오름과 입력 절반",
+    "effects": [
+     [
+      "make.people",
+      0.5
+     ]
+    ]
+   },
+   {
+    "id": "100",
+    "name": "100% (기본)",
+    "text": ""
+   }
+  ],
+  "base": "100"
+ },
+ {
+  "id": "drones",
+  "name": "드론 생산",
+  "group": "생산",
+  "options": [
+   {
+    "id": "less",
+    "name": "억제",
+    "text": "드론 공장의 차오름과 입력 절반",
+    "effects": [
+     [
+      "make.drones",
+      0.5
+     ]
+    ],
+    "marks": {
+     "ai": -0.1
+    }
+   },
+   {
+    "id": "base",
+    "name": "보통",
+    "text": ""
+   },
+   {
+    "id": "more",
+    "name": "우선",
+    "text": "드론 공장의 차오름과 입력 ×1.5",
+    "effects": [
+     [
+      "make.drones",
+      1.5
+     ]
+    ],
+    "marks": {
+     "ai": 0.1
+    }
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "androids",
+  "name": "안드로이드 생산",
+  "group": "생산",
+  "options": [
+   {
+    "id": "less",
+    "name": "억제",
+    "text": "안드로이드 공장의 차오름과 입력 절반",
+    "effects": [
+     [
+      "make.androids",
+      0.5
+     ]
+    ],
+    "marks": {
+     "ai": -0.1
+    }
+   },
+   {
+    "id": "base",
+    "name": "보통",
+    "text": ""
+   },
+   {
+    "id": "more",
+    "name": "우선",
+    "text": "안드로이드 공장의 차오름과 입력 ×1.5",
+    "effects": [
+     [
+      "make.androids",
+      1.5
+     ]
+    ],
+    "marks": {
+     "ai": 0.1
+    }
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "focus",
+  "name": "분야 집중",
+  "group": "정착지",
+  "wide": true,
+  "options": [
+   {
+    "id": "base",
+    "name": "보통",
+    "text": ""
+   },
+   {
+    "id": "15.life",
+    "name": "생활 ×1.5",
+    "text": "생활 분야가 연구소 연구를 1.5배 받고 나머지가 남은 몫을 나눔",
+    "effects": [
+     [
+      "focus.life",
+      1.5
+     ]
+    ],
+    "lock": "15"
+   },
+   {
+    "id": "15.energy",
+    "name": "에너지 ×1.5",
+    "text": "에너지 분야가 연구소 연구를 1.5배 받고 나머지가 남은 몫을 나눔",
+    "effects": [
+     [
+      "focus.energy",
+      1.5
+     ]
+    ],
+    "lock": "15"
+   },
+   {
+    "id": "15.industry",
+    "name": "산업 ×1.5",
+    "text": "산업 분야가 연구소 연구를 1.5배 받고 나머지가 남은 몫을 나눔",
+    "effects": [
+     [
+      "focus.industry",
+      1.5
+     ]
+    ],
+    "lock": "15"
+   },
+   {
+    "id": "15.space",
+    "name": "우주 ×1.5",
+    "text": "우주 분야가 연구소 연구를 1.5배 받고 나머지가 남은 몫을 나눔",
+    "effects": [
+     [
+      "focus.space",
+      1.5
+     ]
+    ],
+    "lock": "15"
+   },
+   {
+    "id": "20.life",
+    "name": "생활 ×2.0",
+    "text": "생활 분야가 연구소 연구를 2배 받고 나머지가 남은 몫을 나눔",
+    "effects": [
+     [
+      "focus.life",
+      2
+     ]
+    ],
+    "lock": "20"
+   },
+   {
+    "id": "20.energy",
+    "name": "에너지 ×2.0",
+    "text": "에너지 분야가 연구소 연구를 2배 받고 나머지가 남은 몫을 나눔",
+    "effects": [
+     [
+      "focus.energy",
+      2
+     ]
+    ],
+    "lock": "20"
+   },
+   {
+    "id": "20.industry",
+    "name": "산업 ×2.0",
+    "text": "산업 분야가 연구소 연구를 2배 받고 나머지가 남은 몫을 나눔",
+    "effects": [
+     [
+      "focus.industry",
+      2
+     ]
+    ],
+    "lock": "20"
+   },
+   {
+    "id": "20.space",
+    "name": "우주 ×2.0",
+    "text": "우주 분야가 연구소 연구를 2배 받고 나머지가 남은 몫을 나눔",
+    "effects": [
+     [
+      "focus.space",
+      2
+     ]
+    ],
+    "lock": "20"
+   }
+  ],
+  "base": "base"
+ },
+ {
+  "id": "decision",
+  "name": "의사결정",
+  "group": "정착지",
+  "wide": true,
+  "options": [
+   {
+    "id": "consult",
+    "name": "협의 (기본)",
+    "text": "정책이 석 달 뒤에 시행됨. 정당성 +5",
+    "legit": 5,
+    "marks": {
+     "consensus": 0.2
+    }
+   },
+   {
+    "id": "delegate",
+    "name": "위임",
+    "text": "정책이 바로 시행됨. 양극화 +5",
+    "polar": 5,
+    "marks": {
+     "consensus": -0.2
+    }
+   }
+  ],
+  "base": "consult"
+ }
+]

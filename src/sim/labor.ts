@@ -1,10 +1,13 @@
 import { RULES, defOf, facilityDef } from './data';
+import { optionId } from './policy';
 import { factor, fieldOf } from './effects';
 import type { Colony, Crew, Facility, GameState, Mission } from './types';
 
 export const noCrew = (): Crew => ({ ai: 0, human: 0, drone: 0, android: 0 });
 export const crewSize = (c: Crew) => c.ai + c.human + c.drone + c.android;
 
+/** 관리력을 채우는 순서. 일손 배치 정책이 정한다 (8.2) */
+export const orderOf = (state: GameState, colony: number) => RULES.labor.order[optionId(state, 'hands', colony) as 'people' | 'machines'] as (keyof Crew)[];
 /** 배분 순서 (6.6): 1 생명유지, 2 식량·물, 3 에너지, 4 일손, 5 그 밖, 6 연구 */
 export function stageOf(type: string): number {
   const d = facilityDef(type);
@@ -63,7 +66,7 @@ export function assignLabor(state: GameState, colony: Colony, supply: Crew): Lab
   const spare = { ...supply };
   // 할 수 있는 사람이 적은 등급부터 채워야 뒤에 오는 일손이 남은 자리를 모두 맡을 수 있다
   const grades = { ai: ['android', 'drone'], human: ['human', 'android', 'drone'], android: ['android', 'drone'], drone: ['drone'] };
-  for (const who of RULES.labor.order as (keyof Crew)[]) for (const grade of grades[who]) for (const primary of who === 'human' ? [false, true] : [true, false]) {
+  for (const who of orderOf(state, colony.id)) for (const grade of grades[who]) for (const primary of who === 'human' ? [false, true] : [true, false]) {
     for (const f of list) {
       if (f.grade !== grade || f.primary !== primary) continue;
       const c = fill.get(f.id)!, x = Math.min(spare[who], c.total * c.need - crewSize(c));

@@ -45,16 +45,23 @@
  },
  "factoryGrowth": 0.1,
  "labor": {
-  "order": [
-   "ai",
-   "human",
-   "drone",
-   "android"
-  ],
+  "order": {
+   "people": [
+    "ai",
+    "human",
+    "drone",
+    "android"
+   ],
+   "machines": [
+    "ai",
+    "drone",
+    "android",
+    "human"
+   ]
+  },
   "moraleFactor": 0.004,
   "lifeComfort": 0.2,
-  "lifeGoods": 0.2,
-  "stageOneMorale": 50
+  "lifeGoods": 0.2
  },
  "economy": {
   "minimumRun": 0.2,
@@ -607,6 +614,119 @@
    "orbit": 100,
    "ground": 60,
    "found": 150
+  }
+ },
+ "society": {
+  "start": {
+   "morale": 65,
+   "cohesion": 75,
+   "legit": 70,
+   "polar": 15,
+   "lean": 40
+  },
+  "rush": {
+   "morale": 55,
+   "cohesion": 90,
+   "legit": 50
+  },
+  "speed": {
+   "morale": 0.07,
+   "cohesion": 0.02,
+   "legit": 0.025,
+   "polar": 0.02
+  },
+  "memoryCap": 25,
+  "morale": {
+   "base": 50,
+   "low": 20,
+   "comfortHigh": 10,
+   "housingHigh": 5,
+   "food": 40,
+   "water": 40,
+   "goods": 15,
+   "death": 500,
+   "deathCap": 15,
+   "deathMonths": 24,
+   "outlook": 5,
+   "outlookRate": 0.3,
+   "link": 2,
+   "silence": -5
+  },
+  "cohesion": {
+   "base": 70,
+   "size": 10,
+   "sizeFrom": 300,
+   "spread": 15,
+   "system": 3,
+   "systemCap": 15,
+   "jobs": 10,
+   "polar": 0.4,
+   "morale": 0.2,
+   "native": 5
+  },
+  "legit": {
+   "base": 60,
+   "morale": 0.15,
+   "crisis": 0.5,
+   "crisisCap": 10,
+   "crisisShare": 0.05
+  },
+  "polar": {
+   "base": 10,
+   "morale": 0.5,
+   "short": 10,
+   "gap": 10,
+   "gapWidth": 15,
+   "jobs": 10,
+   "native": 40,
+   "lean": 0.1,
+   "cohesion": 0.3,
+   "consensus": 0.05
+  },
+  "nativeTurn": 0.015,
+  "marksFade": 0.02,
+  "experienceYears": 18,
+  "leanCap": 95,
+  "policy": {
+   "freeMonths": 12,
+   "months": 12,
+   "fade": 18,
+   "delay": 3,
+   "morale": -6,
+   "legit": -4,
+   "polar": 4,
+   "shift": [
+    12,
+    36
+   ]
+  },
+  "winterMonths": 6,
+  "darkMonths": 3,
+  "mournShare": 0.02,
+  "mournYears": 5,
+  "calmYears": 10,
+  "milestones": [
+   2,
+   5,
+   10
+  ],
+  "medical": {
+   "disease": [
+    0.3,
+    0.45,
+    0.6
+   ],
+   "birth": [
+    1.05,
+    1.08,
+    1.1
+   ],
+   "thaw": 0.5,
+   "harm": [
+    0.8,
+    0.7,
+    0.6
+   ]
   }
  }
 }

@@ -4,6 +4,7 @@ import { foresee } from './forecast';
 import { missionsDay, orderThaw, settleGrowth, sleepersOf, startWaiting } from './missions';
 import { dropModifiers } from './effects';
 import { researchMonth } from './research';
+import { societyMonth } from './society';
 import { siteOf } from './site';
 import { addLog, binomial, fallStations } from './state';
 import { aboard } from './transport';
@@ -25,7 +26,8 @@ function monthOf(state: GameState, colony: Colony) {
   colony.peopleGrowth += r.growth.people;
   colony.drones.growth += r.growth.drones;
   colony.androids.growth += r.growth.androids;
-  settleGrowth(state, colony);
+  state.deaths += r.starved * 100; state.society.dead += r.starved;
+  settleGrowth(colony);
   if (colony.people < before) addLog(state, 'bad', `굶주림과 갈증으로 주민 ${(before - colony.people) * 100}명을 잃음`, colony.id);
   // 부족 알림: 시작될 때, 이어지면 6개월마다
   const now: Partial<Record<ResourceId, number>> = {};
@@ -73,6 +75,7 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
   fallStations(state);
   dropModifiers(state);
   let labs = 0;
+  const reports = new Map<number, MonthReport>();
   const heat: Record<string, number> = {};
   const cooling: Record<string, number> = { [state.bodyId]: 0 };
   for (const c of state.colonies) {
@@ -81,10 +84,11 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
     c.launched = 0;
     if (c.abandoned) continue;
     const r = monthOf(state, c);
-    watch?.(c, r); labs += r.research;
+    reports.set(c.id, r); watch?.(c, r); labs += r.research;
     heat[site.heatKey] = (heat[site.heatKey] ?? 0) + r.heatIn - r.radiated;
   }
   for (const [id, v] of Object.entries(cooling)) state.heat[id] = Math.max(0, (state.heat[id] ?? 0) + (heat[id] ?? 0) - v);
+  societyMonth(state, reports);
   researchMonth(state, labs);
   for (const c of state.colonies) if (!c.abandoned) { thawAgain(state, c); startWaiting(state, c.id); }
   if (!watch) { foresee(state); for (const c of state.colonies) if (!c.abandoned) forecast(state, c); }

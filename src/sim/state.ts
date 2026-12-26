@@ -5,10 +5,12 @@ import { arriveExplored, baseWidth, bodyOf, reveal, scanDays, stageOf } from './
 import { homeBody, surfaceOf } from './world';
 import { distances, hash32, layer } from '../world';
 import { noCrew } from './labor';
+import { newPolicies } from './policy';
+import { newSociety, startMorale } from './society';
 import { newResearch, openTier } from './research';
 import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, WorldOptions } from './types';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false) {
   state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
@@ -53,7 +55,7 @@ export const makeFacility = (state: GameState, type: string, tile: number, paid:
 const emptyColony = (state: GameState, kind: Colony['kind'], name: string, bodyId = state.bodyId): Colony => ({
   id: state.nextId++, kind, name, bodyId, facilities: [], stock: emptyStock(), people: 0, peopleGrowth: 0,
   drones: { active: 0, stored: 0, growth: 0 }, androids: { active: 0, stored: 0, growth: 0 },
-  reserve: {}, wasteHeat: 0, upkeep: { drone: 1, android: 1 }, shortages: {}, forecast: [], alerts: {}, autoThaw: 0, history: [],
+  reserve: {}, wasteHeat: 0, upkeep: { drone: 1, android: 1 }, shortages: {}, forecast: [], alerts: {}, autoThaw: 0, history: [], morale: startMorale(false), losses: [],
 });
 /** 항성계까지의 거리(광년) */
 export function distanceOf(options: WorldOptions): number {
@@ -65,7 +67,7 @@ export const arrivalYear = (options: WorldOptions, departure: string) => Number(
 export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false, rules: Partial<GameOptions> = {}): GameState {
   const body = homeBody(options), year = START.years[departure];
   const state: GameState = {
-    options: { fatal: true, shuffle: false, ...rules }, research: newResearch(departure), modifiers: [], rev: 0,
+    options: { fatal: true, shuffle: false, ...rules }, policy: newPolicies(), society: newSociety(options.seed ?? 7, false), link: null, research: newResearch(departure), modifiers: [], rev: 0,
     version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {},
     deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
   };

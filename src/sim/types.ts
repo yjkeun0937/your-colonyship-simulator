@@ -30,7 +30,7 @@ export interface FacilityDef {
   /** 티어 2·3의 이름 (지표 / 우주). 우주의 셔틀 격납처럼 없는 티어는 null */ up?: string[]; spaceUp?: (string | null)[];
   /** T2부터 달라지는 입력: [새 자원, 양의 배율] */ later?: Partial<Record<ResourceId, [ResourceId, number]>>;
   /** 동면 포드가 들어갈 자리 */
-  podRoom?: number; shuttles?: number; ai?: number; /** 질량 발사대가 매달 쏘아 올리는 칸 */ launches?: number;
+  podRoom?: number; shuttles?: number; ai?: number; /** 의료 시설 */ medical?: boolean; /** 질량 발사대가 매달 쏘아 올리는 칸 */ launches?: number;
   /** 유지비에 환경 보정을 곱하지 않음 */
   fixed?: boolean;
   /** 묶음 자원이 함께 쓰는 저장 공간 (개척선 화물 구획) */
@@ -63,6 +63,7 @@ export interface Colony {
   rings?: number;
   /** 이번 달에 질량 발사대로 쏘아 올린 칸 */
   launched?: number;
+  /** 사기 (12.1) */ morale: number; /** 사고, 재해, 전염병으로 떠난 사람: [날, 단위] */ losses: [number, number][];
   forecast: ResourceId[];
   history: { day: number; stock: Record<ResourceId, number>; people: number }[];
 }
@@ -141,11 +142,25 @@ export interface Research {
   /** 누적 연구. 점수와 통계에만 쓴다 */ total: number; /** 대상이 없으면 자동으로 고름 */ auto: boolean; /** 자원을 먼저 받는 시설 종류 (전력망 부하 관리, 에너지 배분 체계) */ first: string[]; /** 지난 1일에 분야마다 쌓이거나 버려진 양 */ last: Record<Field, number>;
 }
 /** 모디파이어 (12.3). mul이면 곱, add면 더하기. days가 null이면 영구 */
-export interface Modifier { id: number; source: string; name: string; target: string; op: 'mul' | 'add'; value: number; from: number; days: number | null; decay: 'flat' | 'linear' | 'exp'; colonyId?: number }
+export interface Modifier { id: number; source: string; name: string; target: string; op: 'mul' | 'add'; value: number; from: number; days: number | null; decay: 'flat' | 'linear' | 'exp'; colonyId?: number; /** 이어지는 기억을 갈아 끼울 때 쓰는 묶음 */ group?: string }
+/** 정책 (12.4). here = 거점마다 다르게 정한 것, next = 시행을 기다리는 것, last = 마지막으로 바꾼 날 */
+export interface PolicyState { all: Record<string, string>; here: Record<number, Record<string, string>>; next: { id: string; option: string | null; colony: number | null; day: number }[]; last: Record<string, number>; since: Record<string, number> }
+export type AxisName = 'expand' | 'venture' | 'consensus' | 'ai';
+/** 정착지 전체의 사회 지표 (12.1) */
+export interface Society {
+  cohesion: number; legit: number; polar: number;
+  /** 성향 4축: 출발할 때의 성향, 정책과 사건의 흔적, 해마다의 경험, 해마다의 값 */ born: Record<AxisName, number>; marks: Record<AxisName, number>; past: Record<AxisName, number[]>; track: number[][];
+  /** 이어진 개월: 위기, 식량·물 부족, 정전 */ crisis: number; short: number; dark: number; /** 마지막 위기나 큰 재해 */ calm: number;
+  /** 현지에서 태어난 단위 */ natives: number; firstBirth: number | null;
+  year: { months: number; crisis: number; legit: number; machine: number; people: number; disasters: number; finds: number }; /** 해마다의 깨어 있는 인구 */ peoples: number[];
+  /** 잇따라 막은 재해와 당한 재해 */ good: number; bad: number; seen: string[]; tier: number; /** 이달에 떠난 단위 */ dead: number; mourned: number; /** 출발 인구 */ base: number;
+  history: { day: number; people: number; asleep: number; morale: number; cohesion: number; legit: number; polar: number; research: number }[];
+}
 /** 새 게임에서 고르는 규칙 (3.1). fatal = 되돌릴 수 없는 손상 허용, shuffle = 단계 안에서 기술 순서 섞기 */
 export interface GameOptions { fatal: boolean; shuffle: boolean }
 export interface GameState {
   options: GameOptions;
+  policy: PolicyState; society: Society; /** 지구 링크. 통신 모듈이 없으면 null */ link: { silent: boolean } | null;
   research: Research; modifiers: Modifier[]; /** 효과를 다시 셈할 때가 되면 오르는 수 */ rev: number;
   version: number; world: WorldOptions; bodyId: string; departure: string; shipName: string; startYear: number; day: number; colonies: Colony[]; missions: Mission[]; ships: Ship[]; /** 지금까지 만든 화물선 수 */ shipCount: number; /** 추락한 우주 거점의 잔해가 막은 칸 */ debris: Record<string, number[]>;
   /** 머무를 궤도를 고르기 전. 날짜가 흐르지 않는다 */

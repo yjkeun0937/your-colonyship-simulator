@@ -1,8 +1,9 @@
 import { RULES, clamp, defOf, entries, facilityDef, resource, scale, topTier } from './data';
-import { factor } from './effects';
+import { factor, medicalOf } from './effects';
+import { meanMorale, mixMorale } from './society';
 import { maxRings, shipProblem, tierProblem } from './research';
 import { storageCaps } from './economy';
-import { assignLabor, crewOf, crewSize, fullSupply, mightOf, noCrew } from './labor';
+import { assignLabor, crewOf, crewSize, fullSupply, mightOf, noCrew, orderOf } from './labor';
 import { addLog, binomial } from './state';
 import { groundDelay, groundReserve, isSurveyed, planSurvey, reveal, surveyDay, surveyFrom, surveyProblem, baseWidth } from './explore';
 import { costAt, framePlan, inSpace, isShip, nameIn, nextHullCells, portOf, shipCells, shipSteps, siteOf, surfaceSite } from './site';
@@ -98,7 +99,7 @@ function planCrews(state: GameState, colony: Colony) {
   for (const k of ['ai', 'drone', 'android', 'human'] as const) spare[k] = Math.floor(spare[k] + 1e-9);
   for (const m of state.missions) {
     if (m.colonyId !== colony.id || m.status !== 'active' || !missionCrew(m)) continue;
-    const crew = takeCrew(spare, missionCrew(m), m);
+    const crew = takeCrew(state, spare, missionCrew(m), m);
     if (!crew) return null;
     crews.set(m, crew);
   }
@@ -121,10 +122,10 @@ export function settleLabor(state: GameState, colony: Colony) {
 }
 /** 현지 조사는 드론만, 나머지 일은 누구나 한다 */
 const freeFor = (spare: Crew, m: Mission) => (m.kind === 'survey' && m.how === 'field' ? spare.drone : crewSize(spare));
-function takeCrew(spare: Crew, n: number, m: Mission): Crew | null {
+function takeCrew(state: GameState, spare: Crew, n: number, m: Mission): Crew | null {
   if (freeFor(spare, m) < n) return null;
   const crew = noCrew();
-  for (const k of (m.kind === 'survey' && m.how === 'field' ? ['drone'] : RULES.labor.order) as (keyof Crew)[]) { crew[k] = Math.min(spare[k], n); n -= crew[k]; spare[k] -= crew[k]; }
+  for (const k of (m.kind === 'survey' && m.how === 'field' ? ['drone'] : orderOf(state, m.colonyId)) as (keyof Crew)[]) { crew[k] = Math.min(spare[k], n); n -= crew[k]; spare[k] -= crew[k]; }
   return crew;
 }
 function missingFor(state: GameState, colony: Colony, m: Mission, cost: Amounts, spare: Crew): string[] {
@@ -340,7 +341,7 @@ export function startWaiting(state: GameState, colonyId: number) {
     const cost = missionCost(state, m);
     m.missing = missingFor(state, colony, m, cost, spare);
     if (m.missing.length) continue;
-    m.crew = takeCrew(spare, missionCrew(m), m)!;
+    m.crew = takeCrew(state, spare, missionCrew(m), m)!;
     if (!m.paidUp) {
       for (const [r, v] of entries(cost)) colony.stock[r] -= v;
       m.paid = cost; m.paidUp = true;
@@ -487,10 +488,11 @@ export function missionsDay(state: GameState) {
       addGoods(state, colony, demolishRefund(f), '저장 상한을 넘어');
       addLog(state, 'info', `${nameIn(colony, m)} 철거 완료`, colony.id, m.tile);
     } else if (m.kind === 'thaw') {
-      const lost = binomial(state, m.people, state.accident * factor(state, 'thaw.accident'));
+      const lost = binomial(state, m.people, state.accident * factor(state, 'thaw.accident') * (medicalOf(state, colony) ? RULES.society.medical.thaw : 1));
       state.deaths += lost;
+      mixMorale(colony, (m.people - lost) / 100, meanMorale(state));
       colony.peopleGrowth += (m.people - lost) / 100;
-      settleGrowth(state, colony);
+      settleGrowth(colony);
       addLog(state, lost ? 'warn' : 'good', `${(m.people - lost).toLocaleString()}명이 깨어남${lost ? `, ${lost}명은 깨어나지 못함` : ''}`, colony.id);
     }
   }
@@ -498,10 +500,10 @@ export function missionsDay(state: GameState) {
   if (haulDay(state) || done.length || freed) for (const c of state.colonies) startWaiting(state, c.id);
 }
 /** 차오름 값이 1을 넘으면 단위가 늘고 −1이 되면 줄어든다 (8.5) */
-export function settleGrowth(state: GameState, colony: Colony) {
+export function settleGrowth(colony: Colony) {
   const up = Math.floor(colony.peopleGrowth + 1e-9);
   if (up >= 1) { colony.people += up; colony.peopleGrowth -= up; }
-  while (colony.peopleGrowth <= -1 && colony.people > 0) { colony.people--; colony.peopleGrowth++; state.deaths += 100; }
+  while (colony.peopleGrowth <= -1 && colony.people > 0) { colony.people--; colony.peopleGrowth++; }
   if (colony.people === 0 && colony.peopleGrowth < 0) colony.peopleGrowth = 0;
   for (const m of [colony.drones, colony.androids]) { while (m.growth <= -1 && m.active + m.stored > 0) { if (m.stored) m.stored--; else m.active--; m.growth++; } const n = Math.floor(m.growth + 1e-9); if (n > 0) { m.active += n; m.growth -= n; } }
 }

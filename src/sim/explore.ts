@@ -1,6 +1,7 @@
 import { FEATURES, METRICS, TYPES, clamp, distances, drawBonus, featureChance, hasLife, hash32, isHidden, layer, richVein, rng, type Body, type FeatureId, type Surface } from '../world';
 import { RULES, entries } from './data';
 import { factor } from './effects';
+import { remember } from './society';
 import { study } from './research';
 import { controlFactor, inSpace, liftSpeed } from './site';
 import { addLog, random } from './state';
@@ -138,6 +139,8 @@ function announce(state: GameState, b: Body, list: Found[], colonyId?: number) {
   const e = state.explored[b.id];
   if (list.length) e.found = [...e.found, ...list];
   if (list.length && state.colonies.length) study(state, 'space', RULES.research.explore.found * list.length);
+  if (list.length) state.society.year.finds++;
+  if (list.some((f) => f.kind === 'life') && !state.society.seen.includes('life')) { state.society.seen.push('life'); remember(state, 'life'); }
   for (const f of list) addLog(state, f.kind === 'unstable' ? 'warn' : 'good', `발견! ${b.name}: ${FOUND[f.kind].name}. ${foundText(b, f)}`, colonyId, undefined, true);
 }
 export const LIFE_WORDS = '놀랍게도,';
