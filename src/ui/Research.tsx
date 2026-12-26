@@ -7,6 +7,7 @@ import { allDone, choices, costOf, facilityShare, has, incomeOf, lineOf, nameOfR
 
 import type { Field, GameState } from '../sim/types';
 import { act, reportOf, rev, state } from '../app/store';
+import { EarthLink } from './Events';
 import { Bar, Calc, Tip, Trace, hideTip, showTip } from './bits';
 import { facilityTip } from './MapTab';
 import { num, times } from './format';
@@ -95,6 +96,7 @@ export function ResearchTab() {
   const wants = mega.value ? TECHS.filter((t) => t.mega?.includes(mega.value)) : [];
   return <div class="research"><header><b>한 달 연구 <Calc title="한 달 연구" rows={[['연구소', num(labs)], ['시설 운용', num(site)], ...FIELDS.map((f) => [FIELD_NAME[f], num(income.total[f])] as [string, string])]} total={num(FIELDS.reduce((a, f) => a + income.total[f], 0))}>{num(FIELDS.reduce((a, f) => a + income.total[f], 0))}</Calc> <small class="muted">연구소 {num(labs)} · 시설 {num(site)}</small></b>
       {needRows(g).length > 0 && <Tip class="warn" body={() => <Trace title="필요 연구량 배율" rows={needRows(g)} total={times(needRows(g).reduce((a, r) => a * r[2], 1))} />}>필요 연구량 {times(needRows(g).reduce((a, r) => a * r[2], 1))}</Tip>}
+      <EarthLink />
       <input placeholder="기술·시설 찾기" aria-label="기술·시설 찾기" value={word.value} onInput={(e) => { word.value = e.currentTarget.value; mega.value = ''; }} />{q && <span class="muted">{wanted!.size}개</span>}
       <select aria-label="거대 미션" value={mega.value} onChange={(e) => { mega.value = e.currentTarget.value; word.value = ''; }}><option value="">거대 미션 고르기</option>{Object.entries(MEGA).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>{wants.length > 0 && <span class="muted">필요한 기술 {wants.filter((t) => has(g, t.id)).length} / {wants.length}</span>}
       <label class="check"><input type="checkbox" checked={g.research.auto} onChange={(e) => act((s) => { s.research.auto = e.currentTarget.checked; })} /> 대상이 없으면 저절로 고르기</label></header>

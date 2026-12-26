@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import { FACILITIES, RESOURCES, RULES, resource, topTier } from '../sim/data';
 import { aiLabor, crewOf, crewSize, laborRoom, mightOf } from '../sim/labor';
-import { isYard, missionDays, orderThaw, orderUpgrade, reserveOf, setIdle, sleepersOf, thawCost, thawDays } from '../sim/missions';
+import { isYard, missionDays, orderRepair, orderThaw, orderUpgrade, reserveOf, setIdle, sleepersOf, thawCost, thawDays } from '../sim/missions';
 import { factor } from '../sim/effects';
 import { monthsLeft } from '../sim/tick';
 import { openTier } from '../sim/research';
@@ -23,11 +23,12 @@ export function FacilitiesTab() {
   return <div class="page"><table><thead><tr><th>시설</th><th>수</th><th>티어</th><th>평균 가동률</th><th>쉬는 중</th><th>공사 중 / 대기</th><th>제한 이유</th><th></th></tr></thead><tbody>
     {types.map((d) => {
       const list = c.facilities.filter((f) => f.type === d.id), on = list.filter((f) => !f.idle && !f.demolishing && !f.broken), works = g.missions.filter((m) => m.kind === 'build' && m.colonyId === c.id && m.type === d.id);
+      const down = list.filter((f) => f.broken && !g.missions.some((m) => 'facilityId' in m && m.facilityId === f.id)), hurt = list.filter((f) => f.broken).length;
       const rate = on.reduce((a, f) => a + (r.results.get(f.id)?.rate ?? 0), 0) / (on.length || 1), best = openTier(g, d.id, inSpace(c)), ups = list.filter((f) => (f.tier ?? 1) < best && !f.broken && !f.demolishing && !g.missions.some((m) => 'facilityId' in m && m.facilityId === f.id)), first = g.research.first.includes(d.id), limits = [...new Set(on.map((f) => r.results.get(f.id)?.limit).filter(Boolean))];
       return <tr key={d.id}><td><Tip body={() => facilityTip(d, c)}><i class="dot" style={{ background: CATEGORY[d.category] }} />{d.icon} {nameIn(c, d.id)}</Tip></td><td>{list.length}</td><td>{topTier(d.id, inSpace(c)) > 1 ? [1, 2, 3].map((t) => [t, list.filter((f) => (f.tier ?? 1) === t).length]).filter(([, n]) => n).map(([t, n]) => `T${t} ${n}`).join(' · ') : '-'}</td>
         <td>{on.length ? <><Bar value={rate} /> {pct(rate)}</> : '-'}</td><td>{list.filter((f) => f.idle).length || '-'}</td>
-        <td>{works.length ? `${works.filter((m) => m.status === 'active').length} / ${works.filter((m) => m.status !== 'active').length}` : '-'}</td><td class="muted">{limits.join(', ')}</td>
-        <td class="actions"><button onClick={() => { pickedTile.value = list[0]?.tile ?? (works[0] as { tile: number }).tile; tab.value = 'map'; }}>지도에서 보기</button>
+        <td>{works.length ? `${works.filter((m) => m.status === 'active').length} / ${works.filter((m) => m.status !== 'active').length}` : '-'}</td><td class="muted">{hurt > 0 && <span class="bad">파손 {hurt}{limits.length ? ', ' : ''}</span>}{limits.join(', ')}</td>
+        <td class="actions">{down.length > 0 && <button class="main" onClick={() => act((s, x) => { for (const f of down) orderRepair(s, x, f.id); })}>파손 {down.length}개 복구</button>}<button onClick={() => { pickedTile.value = list[0]?.tile ?? (works[0] as { tile: number }).tile; tab.value = 'map'; }}>지도에서 보기</button>
           {ups.length > 0 && <button title={`${ups.length}개를 T${best}로 올리는 공사를 등록합니다`} onClick={() => act((s, x) => { for (const f of ups) orderUpgrade(s, x, f.id, best); })}>모두 T{best}로</button>}
           <button class={first ? 'on' : ''} title="관리력과 에너지, 원료가 모자랄 때 먼저 돌립니다" onClick={() => act((s) => { s.research.first = first ? s.research.first.filter((k) => k !== d.id) : [...s.research.first, d.id]; })}>먼저</button>
           {!d.unique && !d.podRoom && <><button disabled={!on.length} onClick={() => act((s, x) => list.forEach((f) => setIdle(s, x, f.id, true)))}>모두 쉬기</button><button disabled={!list.some((f) => f.idle)} onClick={() => act((s, x) => list.forEach((f) => setIdle(s, x, f.id, false)))}>모두 가동</button></>}</td></tr>;

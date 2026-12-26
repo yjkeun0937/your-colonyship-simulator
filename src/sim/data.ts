@@ -32,7 +32,7 @@ export function facilityDef(id: string, tier = 1): FacilityDef {
     ...def, name: def.up?.[i - 1] ?? def.spaceUp?.[i - 1] ?? def.name, space: def.space && (def.spaceUp?.[i - 1] ?? def.space), cost, days: def.days * T.days[i], inputs, outputs: times(def.outputs, (center ? T.base : T.output)[i]),
     ...(def.raw.length ? { raw: def.raw.map((r) => def.later?.[r]?.[0] ?? r) } : {}), ...(def.heat ? { heat: def.heat * T.input[i] } : {}), ...(def.heatInput ? { heatInput: def.heatInput * T.input[i] } : {}),
     ...(def.housing ? { housing: def.housing * living } : {}), ...(def.comfort ? { comfort: def.comfort * living } : {}), ...(def.baseCap ? { baseCap: def.baseCap * T.base[i] } : {}), ...(def.storage ? { storage: { ...def.storage, amount: def.storage.amount * T.storage[i] } } : {}),
-    ...(def.research ? { research: def.research * T.research[i] } : {}), ...(def.grows ? { growsBy: T.output[i] } : {}), ...(def.radiates ? { radiates: def.radiates * T.output[i] } : {}), ...(def.launches ? { launches: def.launches * T.launches[i] } : {}), ...(def.shuttles && !center ? { shuttles: T.shuttles[i] } : {}),
+    ...(def.research ? { research: def.research * T.research[i] } : {}), ...(def.grows ? { growsBy: T.output[i] } : {}), ...(def.radiates ? { radiates: def.radiates * T.output[i] } : {}), ...(def.capture ? { capture: def.capture * T.output[i] } : {}), ...(def.launches ? { launches: def.launches * T.launches[i] } : {}), ...(def.shuttles && !center ? { shuttles: T.shuttles[i] } : {}),
   };
   tiered.set(key, out);
   return out;

@@ -1,8 +1,8 @@
 import { RESOURCES, RESOURCE_IDS, RULES, clamp, defOf, emptyStock, entries, resource } from './data';
-import { bonus, factor, factorRows, fieldOf, medicalOf, outputTargets } from './effects';
+import { bonus, bonusRows, factor, factorRows, fieldOf, medicalOf, outputTargets } from './effects';
 import { canOrder } from './research';
 import { aiLabor, assignLabor, crewOf, mightOf, running, stageOf, type LaborPlan } from './labor';
-import { inSpace, isShip, nameIn, shipLeft, siteOf } from './site';
+import { defAt, inSpace, isShip, nameIn, shipLeft, siteOf } from './site';
 import type { TraceRow } from '../world';
 import type { Amounts, Colony, Facility, FacilityDef, GameState, ResourceId } from './types';
 
@@ -26,7 +26,7 @@ export interface MonthReport {
   upkeep: { drone: number; android: number };
   housing: number; comfort: number; housingRatio: number | null; comfortRatio: number | null; idlePeople: number;
   lifeFactor: number; growth: { people: number; drones: number; androids: number }; growthRows: TraceRow[];
-  /** 현지에서 태어난 단위 */ born: number; /** 굶주림과 갈증으로 떠난 단위 */ starved: number;
+  /** 현지에서 태어난 단위 */ born: number; /** 굶주림과 갈증으로 떠난 단위 */ starved: number; /** 전염병으로 떠난 단위 */ sick: number;
   /** 포드가 받지 못한 에너지 비율 */
   podShort: number;
   /** 연구소가 만든 연구 */ research: number;
@@ -108,7 +108,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   const support = factor(state, 'need.support'), wants = { food: factor(state, 'need.food', colony.id), water: factor(state, 'need.water', colony.id), goods: factor(state, 'need.goods', colony.id) * support };
   const gravityLeft = 1 - bonus(state, 'gravity'), lifeEnv = env / site.gravity * (1 + (site.gravity - 1) * gravityLeft), machines = factor(state, 'machine.upkeep');
   const units: Unit[] = colony.facilities.filter(running).map((f) => {
-    const def = defOf(f), stage = stageOf(f.type), field = fieldOf(f.type), outs = entries(def.outputs);
+    const def = defAt(defOf(f), site.body), stage = stageOf(f.type), field = fieldOf(f.type), outs = entries(def.outputs);
     const level = outs.length && !def.unique ? Math.max(...outs.map(([r]) => resource[r].level)) : 9;
     const fixed: TraceRow[] = [];
     if (heatLoss) fixed.push(['과열', '×', 1 - heatLoss]);
@@ -307,7 +307,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   }
   for (const [r, v] of entries(clampStock(state, colony, after))) discarded[r] = v;
   const short = (r: ResourceId) => { const v = lifeUse.some((c) => c.need > 0) ? 1 - lifeRatio(r) : 0; return v < RULES.economy.shortageNotice ? 0 : v; };
-  let bornHere = 0, starved = 0;
+  let bornHere = 0, starved = 0, sick = 0;
   const life = { food: short('food'), water: short('water'), goods: short('goods') };
   if (colony.people) {
     const medical = medicalOf(state, colony), heal = medical ? RULES.society.medical.birth[medical - 1] : 1, born = colony.people * P.growth * ratioBonus(comfortRatio) * ratioBonus(housingRatio) * factor(state, 'birth', colony.id) * heal;
@@ -317,12 +317,14 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     const loss = colony.people * (P.foodLoss * life.food + P.waterLoss * life.water);
     if (loss) growthRows.push(['식량·물 부족', '+', -loss]);
     growth.people += born - loss; starved = loss;
+    sick = -Math.min(0, bonus(state, 'sick', colony.id)) * colony.people;
+    if (sick) { growth.people -= sick; growthRows.push(...bonusRows(state, 'sick', colony.id).map(([n, , v]): TraceRow => [n, '+', v * colony.people])); }
   }
   if (!colony.people) bornHere = growth.people;
   const lifeEnergy = byRes.get('energy')?.filter((c) => c.stage === 1) ?? [];
   return {
     results, labor, produced: flow.made, consumed: flow.used, discarded, after, caps, lines: [...lineMap.values()], shortage, missing, life,
     blackout: lifeEnergy.length ? 1 - lowest(lifeEnergy) : 0, upkeep, housing, comfort, housingRatio, comfortRatio, idlePeople, lifeFactor,
-    born: bornHere, starved, growth, growthRows, research, podShort: podUse.length ? 1 - podUse[0].ratio : 0, wasteHeat, heatIn, radiated, overheat, heatLoss,
+    born: bornHere, starved, sick, growth, growthRows, research, podShort: podUse.length ? 1 - podUse[0].ratio : 0, wasteHeat, heatIn, radiated, overheat, heatLoss,
   };
 }

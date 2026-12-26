@@ -74,7 +74,8 @@ export function hydroEnergy(s: Surface, tile: number) {
 
 /** 지을 수 없으면 이유, 지을 수 있으면 null (7.6) */
 export function placeProblem(s: Surface, tile: number, def: FacilityDef): string | null {
-  if (def.place === 'ship') return '우주에만 있는 시설';
+  if (def.place === 'ship' || def.place === 'space') return '우주에만 있는 시설';
+  if (def.place === 'asteroid' && s.body.kind !== 'asteroid') return '소행성에만 지을 수 있음';
   if (s.cover[tile] === 'lavaSea') return '용암 바다에는 지을 수 없음';
   const wet = s.water[tile] === 1, { atm, gravity } = s.body;
   if (s.waterKind[tile] === 'open' && def.id !== 'waterPump') return '드러난 바다에는 수자원 채취소만 지을 수 있음';
@@ -110,3 +111,6 @@ export function buildCost(s: Surface, tile: number, def: FacilityDef): Amounts {
   return Object.fromEntries(entries(def.cost).map(([r, v]) => [r, Math.round(v * k)]));
 }
 
+export const starOf = (state: { world: WorldOptions }) => getWorld(state.world).system.star;
+/** 별의 활동이 센 정도. −1에서 1 (11.2 항성 활동 주기) */
+export function cycleOf(state: { world: WorldOptions; day: number }, day = state.day) { return Math.sin(2 * Math.PI * (day / 360 / (RULES.events.cycle as unknown as Record<string, number>)[starOf(state).cls] + (Number(state.world.seed ?? 7) % 97) / 97)); }

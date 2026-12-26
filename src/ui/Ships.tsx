@@ -29,13 +29,15 @@ const STAGE = { join: '합류하러 가는 중', lift: '싣는 중 (셔틀)', go
 /** 배 한 척의 지금 상태 */
 export function shipStatus(g: GameState, ship: Ship): Status {
   const m = g.missions.find((x) => x.id === ship.mission), dock = g.colonies.find((c) => c.id === ship.at), here = spotAt(g, dock, ship.body), rest = { left: 0, days: 0, from: here, to: null, load: 0, cargo: '' };
+  if (ship.errand) { const e = ship.errand, x = g.coming.find((v) => v.id === e.event); return { ...rest, kind: 'move', text: x ? '포획하러 가는 중' : '포획을 마치고 돌아오는 중', left: e.left, days: e.days }; }
+  if (ship.repair) return { ...rest, kind: 'yard', text: '수리 중', left: ship.repair, days: ship.repair };
   if (!m) return g.missions.some((x) => (x.kind === 'scrap' || x.kind === 'refit') && x.ship === ship.id) ? { ...rest, kind: 'yard', text: '조선소 차례를 기다림' } : { ...rest, kind: 'idle', text: '놀고 있음' };
   if (m.kind === 'scrap' || m.kind === 'refit') { const d = missionDays(state(), m); return { ...rest, kind: 'yard', text: m.kind === 'scrap' ? '해체 중' : '개조 중', days: d, left: Math.ceil(d * (1 - m.progress)) }; }
   if (!isHaul(m)) return { ...rest, kind: 'idle', text: '놀고 있음' };
   const run = m.runs.find((x) => x.ship === ship.id), home = colonyOf(g, m.colonyId), far = m.kind === 'transport' && m.to === m.colonyId ? undefined : g.colonies.find((c) => c.id === m.to);
   if (!run) return { ...rest, kind: 'wait', text: ship.stuck ?? (m.kind === 'expedition' ? '거점이 생기기를 기다림' : m.missing.length ? m.missing.join(', ') : '출발 준비') };
   const load = run.cargo ? cargoSlots(run.cargo) : run.slots, cargo = run.cargo ? cargoText(run.cargo) : run.slots ? '공사 인원과 자재' : '';
-  const base = { left: run.left, days: run.days, load, cargo, text: ship.stuck ?? STAGE[run.stage], kind: ship.stuck || run.stage === 'stay' ? 'wait' as const : 'move' as const }, a = spotAt(g, home, home.bodyId), b = spotAt(g, far?.bodyId === m.body ? far : undefined, m.body);
+  const base = { left: run.left, days: run.days, load, cargo, text: ship.stuck ?? `${STAGE[run.stage]}${ship.damage ? ' (파손되어 느림)' : ''}`, kind: ship.stuck || run.stage === 'stay' ? 'wait' as const : 'move' as const }, a = spotAt(g, home, home.bodyId), b = spotAt(g, far?.bodyId === m.body ? far : undefined, m.body);
   if (run.stage === 'go') return { ...base, from: a, to: b };
   if (run.stage === 'back') return { ...base, from: b, to: a };
   if (run.stage === 'join') return { ...base, from: bodySpot(g, run.from ?? ship.body), to: a };

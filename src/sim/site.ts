@@ -1,6 +1,6 @@
-import { calc, giantOrbit, gravityBuild, type Body, type Surface, type TraceRow } from '../world';
+import { DENSITY_RATE, SWARM_RESOURCE, calc, giantOrbit, gravityBuild, type Body, type Surface, type TraceRow } from '../world';
 import shipJson from '../data/ship.json';
-import { RULES, clamp, defOf, entries, facilityDef } from './data';
+import { RESOURCES, RULES, clamp, defOf, entries, facilityDef } from './data';
 import { factor, fieldOf } from './effects';
 import { environment, environmentRows, extractionEnergy, getWorld, hydroEnergy, lowGravity, placeProblem, surfaceOf, tileValue, buildFactor } from './world';
 import type { Amounts, Colony, FacilityDef, GameState, Ship } from './types';
@@ -107,6 +107,16 @@ export function siteOf(state: GameState, colony: Colony): Site {
     factor(_, trace) { trace?.push(['대기 없음', '', SHIP_ENV]); return SHIP_ENV; },
     comfort: () => RULES.ship.comfort, cooling: (cells.length - removed.length) * RULES.ship.heatPerCell, radiator: () => 1, heatKey: 'ship', podEnergy: RULES.pods.perUnit,
   };
+}
+const caught = new Map<string, FacilityDef>();
+/** 그 천체에서의 시설 값. 미행성 포획 시설은 소행성의 미행성이 자원과 양을 정한다 (5.1) */
+export function defAt(def: FacilityDef, body: Body): FacilityDef {
+  if (!def.capture || !body.swarm) return def;
+  const key = `${def.name}|${body.swarm.density}|${body.swarm.trait}`, old = caught.get(key), id = RESOURCES.find((r) => r.name === SWARM_RESOURCE[body.swarm!.trait])!.id;
+  if (old) return old;
+  const out = { ...def, outputs: { [id]: def.capture * DENSITY_RATE[body.swarm.density] } };
+  caught.set(key, out);
+  return out;
 }
 export const nameIn = (colony: Pick<Colony, 'kind'> | null, x: string | { type: string; tier?: number }) => { const d = typeof x === 'string' ? facilityDef(x) : defOf(x); return colony && inSpace(colony) ? d.space ?? d.name : d.name; };
 /** 그 자리의 건설비. 시공 표준화 연구와 모디파이어도 넣는다 */

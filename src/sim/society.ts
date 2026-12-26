@@ -128,7 +128,9 @@ export function remember(state: GameState, id: string, colony?: Colony) {
   for (const [a, v] of Object.entries(m.marks ?? {})) state.society.marks[a as Axis] += v!;
   if (m.effects.some((e) => e[0] !== 'none')) addLog(state, 'info', `사회 기억: ${m.name}`, colony?.id);
 }
-const once = (state: GameState, id: string, memory = id) => { if (state.society.seen.includes(id)) return; state.society.seen.push(id); remember(state, memory); };
+/** 이정표 (11.8). 결말 화면에 남는다 */
+export function milestone(state: GameState, id: string, name: string) { if (!state.milestones.some((m) => m.id === id)) state.milestones.push({ id, name, day: state.day }); }
+const once = (state: GameState, id: string, memory = id, name = MEMORIES[memory].name) => { if (state.society.seen.includes(id)) return; state.society.seen.push(id); milestone(state, id, name); remember(state, memory); };
 /** 큰 재해를 겪은 뒤. 잇따를수록 단계가 오른다 (12.2) */
 export function afterDisaster(state: GameState, harmed: boolean) {
   const s = state.society; s.calm = state.day; s.year.disasters++;
@@ -198,16 +200,19 @@ export function societyMonth(state: GameState, reports: Map<number, MonthReport>
   const hungry = list.some((c) => { const r = reports.get(c.id); return r && c.people && (r.life.food > 0 || r.life.water > 0); }), dark = list.some((c) => c.people && (reports.get(c.id)?.blackout ?? 0) > 0.02);
   if (hungry) s.short++; else { if (s.short >= S.winterMonths) remember(state, 'winter'); s.short = 0; }
   if (dark) s.dark++; else { if (s.dark >= S.darkMonths) remember(state, 'dark'); s.dark = 0; }
-  if (s.dead >= n * S.mournShare && s.dead > 0 && n && day - s.mourned >= S.mournYears * 360) { s.mourned = day; for (const id of ['mourn', 'grief', 'blame']) remember(state, id); }
+  if (s.dead >= n * S.mournShare && s.dead > 0 && n && day - s.mourned >= S.mournYears * 360) { s.mourned = day; milestone(state, 'mourn', '큰 희생을 추모함'); for (const id of ['mourn', 'grief', 'blame']) remember(state, id); }
   s.dead = 0;
   // 한 번뿐인 기억
   n = awake(state);
   const asleep = list.reduce((a, c) => a + sleepersOf(c), 0) + state.missions.reduce((a, m) => a + (m.kind === 'thaw' ? m.people : m.kind === 'transport' ? m.left.full + m.flights.reduce((b, f) => b + (f.cargo?.full ?? 0), 0) + m.runs.reduce((b, q) => b + (q.cargo?.full ?? 0), 0) : 0), 0);
   if (!s.base) s.base = asleep / 100 + n;
   if (n && !asleep) once(state, 'awake');
-  for (const k of S.milestones) if (n >= s.base * k) once(state, `crowd${k}`, 'crowd');
+  for (const k of S.milestones) if (n >= s.base * k) once(state, `crowd${k}`, 'crowd', `인구가 출발할 때의 ${k}배`);
   const top = Math.max(1, ...list.flatMap((c) => c.facilities.map((f) => f.tier ?? 1)));
-  for (; s.tier < top; s.tier++) remember(state, `age${s.tier + 1}`);
+  for (; s.tier < top; s.tier++) { remember(state, `age${s.tier + 1}`); milestone(state, `age${s.tier + 1}`, `첫 티어 ${s.tier + 1} 시설`); }
+  if (list.some((c) => c.kind === 'orbit')) milestone(state, 'orbit', '첫 우주 거점');
+  if (state.ships.length) milestone(state, 'ship', '첫 화물선');
+  if (list.some((c) => c.kind === 'surface' && systemOf(state, c.bodyId) !== systemOf(state, state.bodyId))) milestone(state, 'far', '다른 천체계의 첫 거점');
   if (day - s.calm >= S.calmYears * 360) { s.calm = day; remember(state, 'loose'); }
   // 한 해의 경험
   const y = s.year, labor = list.reduce((a, c) => { const u = reports.get(c.id)?.labor.used; return u ? { all: a.all + u.ai + u.drone + u.android + u.human, human: a.human + u.human } : a; }, { all: 0, human: 0 });

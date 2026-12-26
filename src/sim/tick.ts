@@ -3,6 +3,7 @@ import { computeMonth, type MonthReport } from './economy';
 import { foresee } from './forecast';
 import { missionsDay, orderThaw, settleGrowth, sleepersOf, startWaiting } from './missions';
 import { dropModifiers } from './effects';
+import { eventsDay, eventsMonth } from './events';
 import { researchMonth } from './research';
 import { societyMonth } from './society';
 import { siteOf } from './site';
@@ -26,9 +27,10 @@ function monthOf(state: GameState, colony: Colony) {
   colony.peopleGrowth += r.growth.people;
   colony.drones.growth += r.growth.drones;
   colony.androids.growth += r.growth.androids;
-  state.deaths += r.starved * 100; state.society.dead += r.starved;
+  state.deaths += (r.starved + r.sick) * 100; state.society.dead += r.starved + r.sick;
+  if (r.sick) colony.losses.push([state.day, r.sick]);
   settleGrowth(colony);
-  if (colony.people < before) addLog(state, 'bad', `굶주림과 갈증으로 주민 ${(before - colony.people) * 100}명을 잃음`, colony.id);
+  if (colony.people < before) addLog(state, 'bad', `${r.starved >= r.sick ? '굶주림과 갈증으로' : '전염병으로'} 주민 ${(before - colony.people) * 100}명을 잃음`, colony.id);
   // 부족 알림: 시작될 때, 이어지면 6개월마다
   const now: Partial<Record<ResourceId, number>> = {};
   const lack: [ResourceId, number][] = [['food', r.life.food], ['water', r.life.water], ['goods', r.life.goods], ['energy', colony.people || r.podShort ? r.shortage.energy ?? 0 : 0]];
@@ -70,6 +72,7 @@ function thawAgain(state: GameState, c: Colony) {
 export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport) => void) {
   if (state.over || state.arriving) return;
   state.day++;
+  if (!watch && !state.options.calm) eventsDay(state);
   missionsDay(state);
   if (state.day % daysPerMonth !== 0) return;
   fallStations(state);
@@ -88,6 +91,7 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
     heat[site.heatKey] = (heat[site.heatKey] ?? 0) + r.heatIn - r.radiated;
   }
   for (const [id, v] of Object.entries(cooling)) state.heat[id] = Math.max(0, (state.heat[id] ?? 0) + (heat[id] ?? 0) - v);
+  if (!watch && !state.options.calm) eventsMonth(state, reports);
   societyMonth(state, reports);
   researchMonth(state, labs);
   for (const c of state.colonies) if (!c.abandoned) { thawAgain(state, c); startWaiting(state, c.id); }

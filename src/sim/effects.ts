@@ -1,6 +1,7 @@
 import { FACILITIES, RULES, TECHS, techFor, facilityDef } from './data';
 import { POLICIES, optionOf } from './policy';
 import type { Colony, Field, FacilityDef, GameState, Modifier } from './types';
+import { cycleOf } from './world';
 import type { TraceRow } from '../world';
 
 /** 기술, 반복 연구, 모디파이어(12.3)가 주는 효과를 대상 이름마다 모은다. 상태를 바꾸지 않는다 */
@@ -46,6 +47,7 @@ function effectsOf(state: GameState): Map<string, Effect[]> {
   for (const t of TECHS) if (t.effects && done.has(t.id)) for (const [target, value] of t.effects) put(target, { label: t.name, op: target === 'gravity' ? 'add' : 'mul', value });
   for (const s of SERIES) { const n = state.research.repeat[s.id] ?? 0; if (n) put(s.target, { label: `${s.name} ${n}회`, op: 'mul', value: Math.max(1 - RULES.research.repeat.cap, 1 + s.step * n) }); }
   for (const m of state.modifiers) { const v = amountOf(m, state.day); if (v !== (m.op === 'mul' ? 1 : 0)) put(m.target, { label: m.name, op: m.op, value: v, colonyId: m.colonyId }); }
+  if (!state.options.calm) put('out.solar', { label: '항성 활동 주기', op: 'mul', value: 1 + RULES.events.cycle.solar * cycleOf(state) });
   for (const p of POLICIES) {
     const one = (c: number | undefined, wide = false) => { for (const [target, value] of optionOf(state, p.id, c).effects ?? []) put(target, { label: `정책: ${p.name} ${optionOf(state, p.id, c).name}`, op: 'mul', value, ...(c !== undefined ? { colonyId: c } : {}), ...(wide ? { wide } : {}) }); };
     if (!state.colonies.some((c) => state.policy.here[c.id]?.[p.id] !== undefined)) one(undefined);
@@ -81,6 +83,7 @@ export function medicalOf(state: GameState, colony: Colony): number {
   return Math.max(0, ...state.colonies.filter((c) => c === colony || wide && !c.abandoned && c.bodyId === colony.bodyId).flatMap((c) => c.facilities.filter((f) => facilityDef(f.type).medical && !f.idle && !f.demolishing && !f.broken).map((f) => f.tier ?? 1)));
 }
 const NAMES: Record<string, string> = {
+  sick: '전염병으로 줄어드는 인구 (매달)', 'debris.chance': '우주 쓰레기 확률', 'flare.harm': '플레어 피해', 'flare.chance': '플레어 빈도',
   morale: '사기', cohesion: '통합', legit: '정당성', polar: '양극화', birth: '자연 증가', comfort: '편의', 'need.food': '주민 식량 소비', 'need.water': '주민 물 소비', 'need.goods': '주민 소비재 소비', 'need.support': '주민의 소비재와 편의 요구',
   'labor.human': '사람 관리력', 'labor.drone': '드론 관리력', 'labor.android': '안드로이드 관리력', 'labor.ai': '메인 AI 관리력', 'labor.all': '시설의 요구 관리력', 'out.all': '모든 시설 산출', 'out.site': '시설 산출', 'use.site': '시설 입력', 'use.water': '시설의 물 사용', 'recycle.energy': '물 쓰는 시설의 에너지',
   'research.all': '연구소 연구', 'research.site': '시설 운용 연구', 'research.need': '필요 연구량', 'build.days': '공사 기간', 'cost.all': '건설 비용', 'accident.chance': '사고 확률', 'accident.life': '생명유지 사고 확률', 'accident.harm': '사고 피해', 'disease.chance': '질병 확률', 'disease.harm': '질병 피해', fuel: '추진제 소모', 'make.people': '인공자궁 가동', 'make.drones': '드론 생산', 'make.androids': '안드로이드 생산',

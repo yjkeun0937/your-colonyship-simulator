@@ -1,6 +1,7 @@
 import { RULES, defOf, entries, facilityDef, resource } from './data';
 import { mightOf, noCrew, running } from './labor';
 import { meanMorale, mixMorale } from './society';
+import { spread } from './events';
 import { tierProblem } from './research';
 import { clampStock, storageCaps } from './economy';
 import { costAt, inSpace, launchEfficiency, orbitSite, portAt, portOf, siteOf, surfaceSite, wayOf, type Port, type Site, type Way } from './site';
@@ -422,6 +423,7 @@ function moveShips(state: GameState, m: Haul): boolean {
     if (run(id)) continue;
     if (b.dock !== null && ship.at === null && ship.body === b.body.id) ship.at = b.dock;
     if (ship.leaving && ship.at !== null) { freeShip(state, m, id); changed = true; continue; }
+    if (ship.repair) { ship.stuck = `수리 중, ${ship.repair}일 남음`; continue; }
     const dock = state.colonies.find((c) => c.id === ship.at), rest = waitingSlots(m);
     if (ship.at === a.dock) {
       if (m.kind === 'transport' && m.move) {
@@ -434,8 +436,9 @@ function moveShips(state: GameState, m: Haul): boolean {
       if (!burn(m, p.fuel, r.from)) { ship.stuck = `추진제 ${p.fuel} 필요`; continue; }
       m.driven -= cover;
       let cargo: Cargo | null = null;
+      const first = m.kind === 'expedition' ? m.sent : undefined;
       if (m.kind === 'transport') cargo = load(m.left, cap); else m.sent += slots;
-      go(ship, a.shuttle ? 'lift' : 'go', a.shuttle ? 1 : p.go, { slots, cargo });
+      go(ship, a.shuttle ? 'lift' : 'go', a.shuttle ? 1 : p.go, { slots, cargo, ...(first === undefined ? {} : { first }) });
       continue;
     }
     const there = ship.body === b.body.id && !home;
@@ -474,21 +477,44 @@ function sail(state: GameState, m: Haul): boolean {
     if (--q.left > 0) continue;
     const land = () => {
       landed = true;
-      if (m.kind === 'transport') { if (q.cargo && cargoSlots(q.cargo) > EPS) deliver(state, r.to!, eaten(m, q.cargo), '도착지 저장 상한을 넘어', r.from.morale); }
+      if (m.kind === 'transport') { if (q.cargo && cargoSlots(q.cargo) > EPS) { deliver(state, r.to!, eaten(m, q.cargo), '도착지 저장 상한을 넘어', r.from.morale); spread(state, r.from, r.to!, q.cargo.people > 0); } }
       else { if (!m.landed) arrive(state, m); m.landed += q.slots; }
       m.runs = m.runs.filter((x) => x !== q);
     };
     if (q.stage === 'lift') { q.stage = 'go'; q.shuttles = 0; ship.at = null; q.left = q.days = Math.max(1, voyageDays(state, ship.tier, a.body.id, b.body.id)); }
-    else if (q.stage === 'go') { ship.body = b.body.id; ship.at = b.dock; if (b.shuttle && q.slots) { q.stage = 'drop'; q.left = q.days = 1; q.shuttles = 0; } else land(); }
+    else if (q.stage === 'go') { ship.body = b.body.id; ship.at = b.dock; mend(ship); if (b.shuttle && q.slots) { q.stage = 'drop'; q.left = q.days = 1; q.shuttles = 0; } else land(); }
     else if (q.stage === 'drop') land();
     else {
-      ship.body = a.body.id; ship.at = a.dock; landed = true;
-      if (q.cargo) deliver(state, r.from, eaten(m, q.cargo));
+      ship.body = a.body.id; ship.at = a.dock; landed = true; mend(ship);
+      if (q.cargo) { deliver(state, r.from, eaten(m, q.cargo)); if (r.to) spread(state, r.to, r.from, q.cargo.people > 0); }
       m.runs = m.runs.filter((x) => x !== q);
     }
   }
   return landed;
 }
+/** 운항 중에 파손된 배는 도착하면 저절로 수리에 들어간다 (4.6) */
+function mend(ship: Ship) { if (ship.damage) { ship.repair = Math.max(1, Math.round(ship.damage * RULES.events.debris.repairMonths * DAYS)); delete ship.damage; } }
+/** 배를 잃음 (4.6). 실은 화물과 사람도 함께 잃고, 자재를 잃은 시설은 짓지 못한다. 죽은 사람 수를 돌려준다 */
+export function loseRun(state: GameState, m: Haul, q: Run): number {
+  const cargo = q.cargo, simple = m.kind === 'transport' && isSimple(m.order);
+  freeShip(state, m, q.ship); m.picked = m.picked.filter((x) => x !== q.ship);
+  state.ships = state.ships.filter((x) => x.id !== q.ship);
+  let dead = cargo ? cargo.people * 100 + cargo.full : 0;
+  if (m.kind === 'transport') { if (simple && !m.ships.length || m.to === m.colonyId && !m.runs.length) cancelHaul(state, m); }
+  else if (q.slots && q.first !== undefined && (q.stage === 'go' || q.stage === 'lift')) {
+    const from = q.first, end = from + q.slots, seats = partySlots(m.party), party = from < seats - EPS, share = (lo: number, n: number) => (n ? Math.max(0, Math.min(end, lo + n) - Math.max(from, lo)) / n : 0);
+    let at = m.head, base = false;
+    if (party) { dead = m.party.people * 100; m.party = { people: 0, drones: 0, androids: 0 }; }
+    m.supplies = scaleAll(m.supplies, 1 - share(seats, goodsSlots(m.supplies)));
+    for (const [i, x] of m.items.entries()) { const n = goodsSlots(x.cost), k = share(at, n); at += n; if (!k || x.done) continue; x.done = x.lost = true; if (i === 0 && m.fresh) base = true; m.spare = sumAmounts(m.spare, scaleAll(x.cost, 1 - k)); x.cost = scaleAll(x.cost, 1 - k); }
+    m.head -= Math.max(0, Math.min(end, m.head) - from); m.total -= q.slots; m.sent -= q.slots;
+    for (const y of m.runs) if (y.first !== undefined && y.first > from) y.first -= q.slots;
+    if (party || base || m.items.every((x) => x.done)) cancelHaul(state, m);
+  }
+  state.deaths += dead; state.society.dead += dead / 100;
+  return dead;
+}
+const scaleAll = (a: Amounts, k: number): Amounts => Object.fromEntries(entries(a).map(([r, v]) => [r, v * k]));
 /** 가는 동안 먹은 몫을 덜어 낸 화물 */
 function eaten(m: Haul, c: Cargo): Cargo {
   const goods = { ...c.goods };
@@ -550,7 +576,7 @@ export function haulDay(state: GameState): boolean {
     let landed = false;
     for (const f of m.flights) if (--f.left === S.days) {
       landed = changed = true;
-      if (m.kind === 'transport') { deliver(state, colonyOf(state, m.to), eaten(m, f.cargo!), '도착지 저장 상한을 넘어', colonyOf(state, m.colonyId).morale); f.cargo = null; }
+      if (m.kind === 'transport') { deliver(state, colonyOf(state, m.to), eaten(m, f.cargo!), '도착지 저장 상한을 넘어', colonyOf(state, m.colonyId).morale); spread(state, colonyOf(state, m.colonyId), colonyOf(state, m.to), f.cargo!.people > 0); f.cargo = null; }
       else { if (!m.landed) arrive(state, m); m.landed += f.slots; }
     }
     if (m.flights.some((f) => f.left <= 0)) { changed = true; m.flights = m.flights.filter((f) => f.left > 0); }

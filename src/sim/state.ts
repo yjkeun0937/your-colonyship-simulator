@@ -8,11 +8,11 @@ import { noCrew } from './labor';
 import { newPolicies } from './policy';
 import { newSociety, startMorale } from './society';
 import { newResearch, openTier } from './research';
-import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, WorldOptions } from './types';
+import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, Why, WorldOptions } from './types';
 
-export const SAVE_VERSION = 6;
-export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false) {
-  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}) });
+export const SAVE_VERSION = 7;
+export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false, why?: Why) {
+  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}), ...(why ? { why } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
 }
 export function random(state: GameState): number {
@@ -67,7 +67,7 @@ export const arrivalYear = (options: WorldOptions, departure: string) => Number(
 export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false, rules: Partial<GameOptions> = {}): GameState {
   const body = homeBody(options), year = START.years[departure];
   const state: GameState = {
-    options: { fatal: true, shuffle: false, ...rules }, policy: newPolicies(), society: newSociety(options.seed ?? 7, false), link: null, research: newResearch(departure), modifiers: [], rev: 0,
+    options: { fatal: true, shuffle: false, ...rules }, policy: newPolicies(), society: newSociety(options.seed ?? 7, false), link: null, research: newResearch(departure), modifiers: [], rev: 0, coming: [], cards: {}, milestones: [],
     version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {},
     deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
   };

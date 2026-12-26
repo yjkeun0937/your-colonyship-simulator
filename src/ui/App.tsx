@@ -17,6 +17,7 @@ import { ResearchTab } from './Research';
 import { PolicyTab, StatsTab } from './Society';
 import { Setup } from './Setup';
 import { NewShip, Refit, ShipsTab, newShip, refit, shipCount, shipsTab } from './Ships';
+import { Chase, chase } from './Events';
 import { Dialog, Menu, menuOpen, openMenu, pickImport } from './Menu';
 import { FacilitiesTab, MissionsTab, PeopleTab, ResourcesTab } from './Tabs';
 import { LogPanel, Toasts } from './Toasts';
@@ -27,7 +28,7 @@ const saved = signal<GameState | null>(null), saveNote = signal('');
 const lookSaved = () => loadGame().then((s) => { saved.value = s; }).catch((e: Error) => { saveNote.value = e.message; });
 function Title() {
   useEffect(() => { void lookSaved(); }, []);
-  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 6단계 시험판: 사회와 정책</p>
+  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 7단계 시험판: 이벤트</p>
     <div class="stack">
       {saved.value && <button class="main" onClick={() => setGame(saved.value!)}>이어서 하기 <small>{colonyLine(saved.value)}</small></button>}
       <button class={saved.value ? '' : 'main'} onClick={() => { screen.value = 'setup'; }}>새로 하기</button>
@@ -70,11 +71,11 @@ function Game() {
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
   if (e.key === 'Escape') {
-    if (dialog.value) dialog.value = null; else if (newShip.value) newShip.value = null; else if (refit.value) refit.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
+    if (dialog.value) dialog.value = null; else if (chase.value) chase.value = null; else if (newShip.value) newShip.value = null; else if (refit.value) refit.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
     else if (pickedFacility.value || moving.value !== null) clearPick(); else if (tab.value !== 'map') tab.value = 'map'; else if (place.value === 'system') pickedBody.value = null; else pickedTile.value = null;
     return;
   }
-  if (el.matches('input:not([type=range]):not([type=checkbox]), select') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || menuOpen.value || design.value || newShip.value || refit.value) return;
+  if (el.matches('input:not([type=range]):not([type=checkbox]), select') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || chase.value || menuOpen.value || design.value || newShip.value || refit.value) return;
   if (e.code === 'KeyF') { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { notice.value = { id: Date.now(), text: '여기서는 전체 화면을 쓸 수 없음' }; }); return; }
   if (screen.value !== 'game') return;
   if (e.code === 'Space' && !state().arriving) { e.preventDefault(); if (el instanceof HTMLButtonElement) el.blur(); setPlaying(!playing.value); }
@@ -99,5 +100,5 @@ export function App() {
   useEffect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
   const view = screen.value;
   useEffect(() => { hideTip(); if (view === 'title') void lookSaved(); }, [view, tab.value]);
-  return <>{view === 'title' ? <Title /> : view === 'setup' ? <Setup /> : <Game />}<Menu /><Dialog /><Toasts /><TipLayer /></>;
+  return <>{view === 'title' ? <Title /> : view === 'setup' ? <Setup /> : <Game />}<Menu /><Dialog /><Chase /><Toasts /><TipLayer /></>;
 }

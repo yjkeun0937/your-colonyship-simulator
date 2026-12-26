@@ -422,5 +422,133 @@
     5
    ]
   ]
+ },
+ "citizens": {
+  "name": "시민의 활약",
+  "effects": [
+   [
+    "morale",
+    4,
+    5
+   ],
+   [
+    "cohesion",
+    5,
+    5
+   ],
+   [
+    "legit",
+    -2,
+    5
+   ]
+  ]
+ },
+ "hero": {
+  "name": "영웅의 선물",
+  "effects": [
+   [
+    "cohesion",
+    12,
+    10
+   ],
+   [
+    "legit",
+    -6,
+    10
+   ]
+  ]
+ },
+ "leader": {
+  "name": "참 리더",
+  "effects": [
+   [
+    "cohesion",
+    4,
+    30
+   ],
+   [
+    "legit",
+    6,
+    30
+   ]
+  ]
+ },
+ "inept": {
+  "name": "무능한 지도부",
+  "effects": [
+   [
+    "legit",
+    -8,
+    10
+   ],
+   [
+    "polar",
+    5,
+    10
+   ]
+  ]
+ },
+ "mutual": {
+  "name": "서로 돕기",
+  "effects": [
+   [
+    "cohesion",
+    6,
+    5
+   ],
+   [
+    "polar",
+    -3,
+    5
+   ]
+  ]
+ },
+ "fault": {
+  "name": "책임 공방",
+  "effects": [
+   [
+    "polar",
+    6,
+    5
+   ],
+   [
+    "cohesion",
+    -4,
+    5
+   ],
+   [
+    "legit",
+    -3,
+    5
+   ]
+  ]
+ },
+ "machine": {
+  "name": "기계의 판단",
+  "effects": [
+   [
+    "morale",
+    2,
+    5
+   ],
+   [
+    "legit",
+    -2,
+    5
+   ]
+  ],
+  "marks": {
+   "ai": 6
+  }
+ },
+ "comet": {
+  "name": "밤하늘의 혜성",
+  "effects": [
+   [
+    "morale",
+    2,
+    1
+   ]
+  ]
  }
 }

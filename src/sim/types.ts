@@ -9,8 +9,8 @@ export type StorageGroup = 'energy' | 'gas' | 'liquid' | 'solid';
 export type Grade = 'auto' | 'drone' | 'android' | 'human';
 export type Category = '서비스' | '에너지' | '식량' | '채취' | '생산' | '연구' | '특수';
 export type Field = 'life' | 'energy' | 'industry' | 'space';
-/** 지을 수 있는 곳: 육지 / 물 타일 / 둘 다 / 호흡 가능·마스크 대기 / 사람이 살 수 있는 중력 / 대기 없음 / 개척선 전용(새로 짓지 못함) / 가스 행성 궤도 / 저중력 천체와 우주 */
-export type Place = 'land' | 'water' | 'any' | 'breath' | 'human' | 'vacuum' | 'ship' | 'gas' | 'lowg';
+/** 지을 수 있는 곳: 육지 / 물 타일 / 둘 다 / 호흡 가능·마스크 대기 / 사람이 살 수 있는 중력 / 대기 없음 / 개척선 전용(새로 짓지 못함) / 가스 행성 궤도 / 저중력 천체와 우주 / 우주만 / 소행성 표면 */
+export type Place = 'land' | 'water' | 'any' | 'breath' | 'human' | 'vacuum' | 'ship' | 'gas' | 'lowg' | 'space' | 'asteroid';
 
 export interface ResourceDef { id: ResourceId; name: string; icon: string; group: string; level: number; storage: StorageGroup }
 export interface FacilityDef {
@@ -30,7 +30,7 @@ export interface FacilityDef {
   /** 티어 2·3의 이름 (지표 / 우주). 우주의 셔틀 격납처럼 없는 티어는 null */ up?: string[]; spaceUp?: (string | null)[];
   /** T2부터 달라지는 입력: [새 자원, 양의 배율] */ later?: Partial<Record<ResourceId, [ResourceId, number]>>;
   /** 동면 포드가 들어갈 자리 */
-  podRoom?: number; shuttles?: number; ai?: number; /** 의료 시설 */ medical?: boolean; /** 질량 발사대가 매달 쏘아 올리는 칸 */ launches?: number;
+  podRoom?: number; shuttles?: number; ai?: number; /** 의료 시설 */ medical?: boolean; /** 미행성에서 매달 얻는 양. 자원은 그 소행성이 정한다 */ capture?: number; /** 질량 발사대가 매달 쏘아 올리는 칸 */ launches?: number;
   /** 유지비에 환경 보정을 곱하지 않음 */
   fixed?: boolean;
   /** 묶음 자원이 함께 쓰는 저장 공간 (개척선 화물 구획) */
@@ -89,10 +89,14 @@ export interface UpgradeMission extends MissionBase { kind: 'upgrade'; facilityI
 /** 개척선 해체 단계. step이 0이면 둘레 방어벽 한 칸 떼기 */
 export interface DismantleMission extends MissionBase { kind: 'dismantle'; step: number; tiles: number[] }
 /** 화물선 (4.3). 정박한 거점이 at, 운항 중이면 null이고 body는 마지막으로 머문 천체 */
-export interface Ship { id: number; no: number; name: string; tier: number; body: string; at: number | null; mission: number | null; /** 떠나지 못하는 이유 */ stuck?: string; /** 정박하면 미션에서 뺀다 */ leaving?: boolean }
+export interface Ship { id: number; no: number; name: string; tier: number; body: string; at: number | null; mission: number | null; /** 떠나지 못하는 이유 */ stuck?: string; /** 정박하면 미션에서 뺀다 */ leaving?: boolean; /** 운항 중에 파손된 정도 */ damage?: number; /** 남은 수리 날 */ repair?: number; /** 포획하러 다녀오는 중 */ errand?: { event: number; home: number; go: number; left: number; days: number } }
+/** 화면의 '왜?'에 보여 줄 근거 (13.14) */
+export interface Why { title: string; rows: [string, string][] }
+/** 다가오는 사건 (11.2, 13.9): 경보가 뜬 충돌과 플레어, 기한이 있는 포획 기회 */
+export interface Coming { id: number; kind: 'impact' | 'capture' | 'flare'; name: string; /** 천체계 */ hub: string; found: number; day: number; size?: number; what?: ResourceId; amount?: number; /** 보낸 포획선 */ ship?: number; why: Why }
 /** 배 한 척의 지금 구간: 출발 거점으로 합류 / 셔틀로 올려 싣기 / 이동 / 셔틀로 내리기 / 돌아오기 / 도착지에서 기다리기 */
 export type Stage = 'join' | 'lift' | 'go' | 'drop' | 'back' | 'stay';
-export interface Run { ship: number; stage: Stage; left: number; days: number; slots: number; cargo: Cargo | null; /** 이 구간에 묶인 셔틀 */ shuttles: number; /** 합류할 때 떠난 천체 */ from?: string }
+export interface Run { ship: number; stage: Stage; left: number; days: number; slots: number; cargo: Cargo | null; /** 이 구간에 묶인 셔틀 */ shuttles: number; /** 합류할 때 떠난 천체 */ from?: string; /** 건설 미션: 실은 짐이 시작하는 칸 */ first?: number }
 /** 거점 사이를 오가는 미션이 함께 쓰는 값 */
 interface HaulBase extends MissionBase {
   via: 'shuttle' | 'ship'; /** 셔틀이 오가는 천체 (화물선이면 도착 천체) */ body: string;
@@ -106,7 +110,7 @@ export type Cond = { kind: 'stock'; colony: number; resource: ResourceId; op: 'g
 export interface Order { mode: 'fixed' | 'fill' | 'drain'; levels: Amounts; /** 이룬 뒤에도 계속 유지 */ keep: boolean; /** 보낼 횟수. 0이면 계속 */ times: number; every: 'back' | 'months'; months: number; when: Cond[]; until: Cond | null }
 /** 수송. colonyId에서 to로 */
 export interface TransportMission extends HaulBase { kind: 'transport'; to: number; /** 회차마다 실을 화물 */ base: Cargo; cargo: Cargo; left: Cargo; order: Order; rounds: number; nextDay: number; /** 다음 회차 보류 */ hold: boolean; ending: boolean; told: boolean; /** 아직 떠나지 않은 빈 배 이동 */ move?: boolean }
-export interface SiteItem { type: string; tier?: number; tile: number; cost: Amounts; progress: number; done: boolean; repair?: boolean; late?: Late; /** 지반이 드러난 뒤 실제로 든 자재 */ used?: Amounts }
+export interface SiteItem { type: string; tier?: number; tile: number; cost: Amounts; progress: number; done: boolean; repair?: boolean; late?: Late; /** 지반이 드러난 뒤 실제로 든 자재 */ used?: Amounts; /** 배와 함께 자재를 잃음 */ lost?: boolean }
 /** 다른 거점에서 자재와 인원을 싣고 가는 건설. to가 null이면 새 거점 */
 export interface ExpeditionMission extends HaulBase {
   kind: 'expedition'; to: number | null; where: 'surface' | 'orbit'; /** 새 거점을 여는 미션. 인원은 실어 온 물자로 지낸다 */ fresh: boolean; items: SiteItem[]; party: { people: number; drones: number; androids: number };
@@ -130,7 +134,7 @@ export type LocalMission = BuildMission | DemolishMission | MoveMission | Repair
 export type Mission = LocalMission | ThawMission | TransportMission | ExpeditionMission | SurveyMission;
 
 export type LogKind = 'info' | 'good' | 'warn' | 'bad';
-export interface LogEntry { id: number; day: number; kind: LogKind; text: string; colonyId?: number; tile?: number; stop?: boolean }
+export interface LogEntry { id: number; day: number; kind: LogKind; text: string; colonyId?: number; tile?: number; stop?: boolean; why?: Why }
 export type WorldOptions = SystemOptions;
 /** 탐사로 찾은 것 (5.13 발견 레이어). 타일 값 가운데 저장하는 것은 이것뿐이다 */
 export interface Found { kind: 'rich' | 'aquifer' | 'vein' | 'cavern' | 'unstable' | 'stable' | 'life'; metric?: string; tiles?: number[]; bonus?: number[] }
@@ -157,10 +161,11 @@ export interface Society {
   history: { day: number; people: number; asleep: number; morale: number; cohesion: number; legit: number; polar: number; research: number }[];
 }
 /** 새 게임에서 고르는 규칙 (3.1). fatal = 되돌릴 수 없는 손상 허용, shuffle = 단계 안에서 기술 순서 섞기 */
-export interface GameOptions { fatal: boolean; shuffle: boolean }
+export interface GameOptions { fatal: boolean; shuffle: boolean; /** 사건이 일어나지 않음 (시험용) */ calm?: boolean }
 export interface GameState {
   options: GameOptions;
-  policy: PolicyState; society: Society; /** 지구 링크. 통신 모듈이 없으면 null */ link: { silent: boolean } | null;
+  policy: PolicyState; society: Society; /** 지구 링크. 통신 모듈이 없으면 null */ link: { silent: boolean; until: number; /** 자료를 요청한 분야 */ ask: Field | null } | null;
+  coming: Coming[]; /** 후속 이벤트가 마지막으로 나온 날 */ cards: Record<string, number>; /** 이정표 (11.8) */ milestones: { id: string; name: string; day: number }[]; /** 항해 중에 방어벽이 상함 */ weakShield?: boolean;
   research: Research; modifiers: Modifier[]; /** 효과를 다시 셈할 때가 되면 오르는 수 */ rev: number;
   version: number; world: WorldOptions; bodyId: string; departure: string; shipName: string; startYear: number; day: number; colonies: Colony[]; missions: Mission[]; ships: Ship[]; /** 지금까지 만든 화물선 수 */ shipCount: number; /** 추락한 우주 거점의 잔해가 막은 칸 */ debris: Record<string, number[]>;
   /** 머무를 궤도를 고르기 전. 날짜가 흐르지 않는다 */

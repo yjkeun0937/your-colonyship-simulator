@@ -77,7 +77,7 @@ export function joinFuel(state: GameState, ship: Ship, a: Port) {
 /** 놀고 있는 배를 고르는 순서: 출발 거점에 있는 배, 빨리 올 수 있는 배, 큰 배 */
 export function idleShips(state: GameState, a: Port | null): Ship[] {
   const days = (x: Ship) => (a ? voyageDays(state, x.tier, x.body, a.body.id) : 0), here = (x: Ship) => (a && x.at === a.dock ? 0 : 1);
-  return state.ships.filter((x) => x.mission === null && x.at !== null && !state.missions.some((m) => m.kind === 'scrap' && m.ship === x.id)).sort((x, y) => here(x) - here(y) || days(x) - days(y) || y.tier - x.tier || x.no - y.no);
+  return state.ships.filter((x) => x.mission === null && x.at !== null && !x.repair && !state.missions.some((m) => m.kind === 'scrap' && m.ship === x.id)).sort((x, y) => here(x) - here(y) || days(x) - days(y) || y.tier - x.tier || x.no - y.no);
 }
 /** 한 번에 다 실을 수 있는 가장 적은 척수. 출발 거점의 배만 세고, 없으면 한 척 */
 export function wantShips(state: GameState, a: Port | null, slots: number) {
