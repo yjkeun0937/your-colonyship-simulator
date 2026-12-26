@@ -5,9 +5,11 @@ import { siteOf } from '../sim/site';
 import { laborRoom } from '../sim/labor';
 import { abandonProblem, colonyOf, isLocal, missionDays } from '../sim/missions';
 import { abandonColony } from '../sim/state';
-import { fleet, freeShuttles } from '../sim/transport';
+import { fleet, freeShuttles, isHaul } from '../sim/transport';
+import { bodyOf } from '../sim/explore';
+import { Picture, openShips, shipStatus } from './Ships';
 import type { Colony, Mission, ResourceId } from '../sim/types';
-import { act, atHome, dialog, goTo, landColony, openSurvey, place, reportOf, rev, state, tab } from '../app/store';
+import { act, colonyIcon, dialog, hereColony, openSurvey, reportOf, rev, state, tab, visitColony } from '../app/store';
 import { Bar, Calc, Tip } from './bits';
 import { cargoText, missionName, placeName, showMission } from './Mission';
 import { amounts, num, toward } from './format';
@@ -42,28 +44,34 @@ const worksAt = (c: Colony) => state().missions.filter((m) => (m.kind === 'exped
 function WorkLine({ m }: { m: Mission }) {
   const own = isLocal(m) || m.kind === 'thaw';
   const late = (m.kind === 'build' || m.kind === 'move') && m.late, left = Math.ceil(late ? late.left : missionDays(m) * (1 - m.progress));
-  return <button class="work" onClick={() => { if (m.kind === 'thaw') { goTo(colonyOf(state(), m.colonyId).kind); tab.value = 'people'; } else showMission(m); }}><span>{m.kind === 'thaw' ? `해동 ${num(m.people)}명` : missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : late ? <span class="warn">지반 +{left}일</span> : own ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
+  return <button class="work" onClick={() => { if (m.kind === 'thaw') { visitColony(colonyOf(state(), m.colonyId)); tab.value = 'people'; } else showMission(m); }}><span>{m.kind === 'thaw' ? `해동 ${num(m.people)}명` : missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : late ? <span class="warn">지반 +{left}일</span> : own ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
 }
 function askAbandon(c: Colony) {
   const why = abandonProblem(state(), c), machines = (m: { active: number; stored: number }) => m.active + m.stored;
-  dialog.value = why ? { title: '거점을 버릴 수 없음', ok: '확인', lines: [why], action: () => {} } : { title: `${c.name} 버리기`, ok: '버리기', lines: ['모든 시설이 멈춥니다. 다시 쓰려면 개척선에서 재건 미션을 보내야 합니다.', `남는 것: 시설 ${c.facilities.length}개, 드론 ${machines(c.drones)}, 안드로이드 ${machines(c.androids)}, ${amounts(c.stock)}`, '버려 둔 기간이 길수록 시설이 파손되고 비축이 줄어듭니다.'], action: () => { act((x) => abandonColony(x, c)); } };
+  dialog.value = why ? { title: '거점을 버릴 수 없음', ok: '확인', lines: [why], action: () => {} } : { title: `${c.name} 버리기`, ok: '버리기', lines: ['모든 시설이 멈춥니다. 다시 쓰려면 다른 거점에서 재건 미션을 보내야 합니다.', ...(c.kind === 'orbit' ? ['버린 우주 거점은 2년에서 10년 사이에 궤도에서 떨어집니다. 대기가 엷은 천체에서는 잔해가 지표의 타일 하나를 막습니다.'] : []), `남는 것: 시설 ${c.facilities.length}개, 드론 ${machines(c.drones)}, 안드로이드 ${machines(c.androids)}, ${amounts(c.stock)}`, '버려 둔 기간이 길수록 시설이 파손되고 비축이 줄어듭니다.'], action: () => { act((x) => abandonColony(x, c)); } };
 }
 function Colonies() {
   const g = state(), live = g.colonies.filter((c) => !c.abandoned), busy = live.filter((c) => worksAt(c).length).map((c) => `c${c.id}`), shut = busy.length > 0 && busy.every((k) => folded.value.has(k));
-  const seen = place.value === 'ship' ? 'ship' : place.value === 'surface' && atHome() && landColony() ? 'surface' : null;
+  const seen = hereColony();
   return <Group id="colonies" title="거점" count={g.colonies.length} tool={busy.length > 0 && <button class="all" onClick={() => fold(busy, !shut)}>{shut ? '진행 모두 펴기' : '진행 모두 접기'}</button>}>
     {g.colonies.map((c) => {
       const works = c.abandoned ? [] : worksAt(c), going = works.filter((m) => m.status !== 'waiting'), list = c.abandoned ? [] : lacks(c);
       return <div class="colony" key={c.id}><div class="line">{works.length ? <Arrow id={`c${c.id}`} label={`${c.name} 진행`} /> : <span class="arrow" />}
-        <button class={`name ${seen === c.kind ? 'here' : ''}`} onClick={() => { goTo(c.kind); tab.value = 'map'; }}>{c.kind === 'ship' ? '🚀' : '🪐'} {c.name}{c.abandoned ? <small> 버려짐</small> : null}</button>{c.kind !== 'ship' && !c.abandoned && <button class="drop" title="거점 버리기" onClick={() => askAbandon(c)}>버리기</button>}</div>
+        <button class={`name ${seen === c ? 'here' : ''}`} onClick={() => { visitColony(c); tab.value = 'map'; }}>{colonyIcon(c)} {c.name}{c.abandoned ? <small> 버려짐</small> : null}</button>{c.kind !== 'ship' && !c.abandoned && <button class="drop" title="거점 버리기" onClick={() => askAbandon(c)}>버리기</button>}</div>
         {list.length > 0 && <Tip class="lacks" body={() => <div class="trace"><b>{c.name}에서 부족한 것</b>{list.map((x) => <div key={x.name}><span>{x.icon} {x.name} {num(x.value)}</span><span class="note">{x.note}</span></div>)}</div>}>{list.map((x) => <span key={x.name}>{x.icon}{num(x.value)}</span>)}</Tip>}
         {works.length > 0 && !folded.value.has(`c${c.id}`) && <div class="works">{going.map((m) => <WorkLine key={m.id} m={m} />)}{works.length > going.length && <button class="wait" onClick={() => { tab.value = 'missions'; }}>대기 {works.length - going.length}개</button>}</div>}</div>;
     })}</Group>;
 }
+function Ships() {
+  const g = state(), list = g.ships.map((x) => ({ x, s: shipStatus(g, x) })).sort((a, b) => Number(a.s.kind === 'idle') - Number(b.s.kind === 'idle') || a.s.left - b.s.left || a.x.no - b.x.no), idle = list.filter((r) => r.s.kind === 'idle').length;
+  return <Group id="ships" title="화물선" count={`${list.length}${idle ? ` (${idle} 놀고 있음)` : ''}`} tool={<button class="all" onClick={() => openShips()}>목록</button>}>
+    {list.map(({ x, s }) => <button class="work" key={x.id} onClick={() => openShips([x.id])}><Tip body={() => <div class="trace"><b>{x.name}</b><Picture s={s} tier={x.tier} /><div><span>상태</span><span>{s.text}</span></div>{s.cargo && <p>{s.cargo}</p>}</div>}>{x.name} <small class={s.kind === 'wait' ? 'warn' : ''}>{s.kind === 'idle' ? s.from.name : s.to ? `→ ${s.to.name}` : s.text}</small></Tip><small>{s.left > 0 ? `${num(s.left)}일` : s.kind === 'idle' ? '정박' : '대기'}</small>{s.days > 0 && <Bar value={1 - s.left / s.days} kind="good" />}</button>)}
+    {!list.length && <div class="flight"><small>아직 화물선이 없음</small></div>}</Group>;
+}
 function Shuttles() {
-  const g = state(), D = RULES.shuttle.days, list = g.missions.flatMap((m) => (m.kind === 'transport' || m.kind === 'expedition' ? m.flights.map((f) => ({ m, f })) : [])).sort((a, b) => a.f.left - b.f.left);
-  return <Group id="shuttles" title="셔틀" count={fleet(g)}>
-    <div class="flight"><span>대기 중</span><small>{freeShuttles(g)}대</small></div>
+  const g = state(), D = RULES.shuttle.days, list = g.missions.flatMap((m) => (isHaul(m) ? m.flights.map((f) => ({ m, f })) : [])).sort((a, b) => a.f.left - b.f.left), bodies = [...new Set(g.colonies.filter((c) => !c.abandoned).map((c) => c.bodyId))].filter((id) => fleet(g, id));
+  return <Group id="shuttles" title="셔틀" count={bodies.reduce((a, id) => a + fleet(g, id), 0)}>
+    {bodies.map((id) => <div class="flight" key={id}><span>{bodies.length > 1 ? `${bodyOf(g, id).name} 대기 중` : '대기 중'}</span><small>{freeShuttles(g, id)}대</small></div>)}
     {list.map(({ m, f }, i) => { const out = f.left > D, from = placeName(g, m.colonyId), to = m.colonyId === m.to && m.kind === 'transport' ? '귀환 화물' : placeName(g, m.to), days = out ? f.left - D : f.left;
       return <button class="work" key={i} onClick={() => { tab.value = 'missions'; }}><Calc title={missionName(g, m)} rows={[['상태', out ? `${toward(to)} 가는 중` : `${toward(from)} 돌아오는 중`], ['남은 날', `${days}일`], ['실은 양', out ? `${num(f.slots)} / ${RULES.shuttle.capacity}칸` : '빈 셔틀']]} note={out && f.cargo ? cargoText(f.cargo) : undefined}>{out ? `→ ${to}` : `← ${from}`}</Calc><small>{days}일</small><Bar value={1 - days / D} kind={out ? 'good' : ''} /></button>; })}</Group>;
 }
@@ -76,5 +84,5 @@ function Surveys() {
 export function Outline() {
   rev.value;
   if (!outlineOpen.value) return <button class="outline-open" title="진행 요약 펴기" aria-label="진행 요약 펴기" onClick={() => { outlineOpen.value = true; }}>«</button>;
-  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies /><Shuttles />{!state().arriving && <Surveys />}</aside>;
+  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies /><Ships /><Shuttles />{!state().arriving && <Surveys />}</aside>;
 }

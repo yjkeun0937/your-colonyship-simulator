@@ -3,6 +3,8 @@ import { RULES, resource } from '../sim/data';
 import { crewOf, laborRoom } from '../sim/labor';
 import { monthsLeft } from '../sim/tick';
 import { sleepersOf } from '../sim/missions';
+import { siteOf } from '../sim/site';
+import { aboard } from '../sim/transport';
 import { colony, playing, rev, report, reportOf, scope, speed, state, tab } from '../app/store';
 import type { Colony, GameState, ResourceId } from '../sim/types';
 import { Row, Tip } from './bits';
@@ -34,7 +36,7 @@ export function hereTip(id: ResourceId, c: Colony = colony()) {
 function inTransit(g: GameState) {
   const out = { people: 0, drones: 0, androids: 0, full: 0 };
   const add = (x: Partial<typeof out>) => { for (const k of ['people', 'drones', 'androids', 'full'] as const) out[k] += x[k] ?? 0; };
-  for (const m of g.missions) if (m.status === 'active') { if (m.kind === 'expedition') add(m.party); if (m.kind === 'transport') { add(m.left); for (const f of m.flights) if (f.cargo) add(f.cargo); } }
+  for (const m of g.missions) if (m.status === 'active') { if (m.kind === 'expedition') add(m.party); if (m.kind === 'transport') add(aboard(m)); }
   return out;
 }
 const living = () => state().colonies.filter((c) => !c.abandoned);
@@ -77,7 +79,7 @@ export function TopBar() {
     <div class="cell people">
       <Tip body={() => <div class="trace"><b>편의 비율</b><Row name="총 편의">{num(r.comfort)}</Row><Row name="주민">{c.people}단위</Row><Row name="1.00 이상이면 충분">{r.comfortRatio?.toFixed(2) ?? '-'}</Row></div>}>편의 <b class={(r.comfortRatio ?? 1) < 1 ? 'warn' : ''}>{r.comfortRatio?.toFixed(2) ?? '-'}</b></Tip>
       <Tip body={() => <div class="trace"><b>거주 비율</b><Row name="총 거주">{num(r.housing)}</Row><Row name="주민">{c.people}단위</Row></div>}>거주 <b class={(r.housingRatio ?? 1) < 1 ? 'warn' : ''}>{r.housingRatio?.toFixed(2) ?? '-'}</b></Tip>
-      <Tip body={() => <div class="trace"><b>천체 과열</b><Row name="들어오는 열">{num(r.heatIn)}</Row><Row name="방열소">{num(r.radiated)}</Row><Row name="쌓인 열">{num(s.heat[c.bodyId] ?? 0)}</Row></div>}>과열 <b class={r.heatLoss ? 'bad' : ''}>{pct(r.overheat)}</b></Tip>
+      <Tip body={() => <div class="trace"><b>천체 과열</b><Row name="들어오는 열">{num(r.heatIn)}</Row><Row name="방열소">{num(r.radiated)}</Row><Row name="쌓인 열">{num(s.heat[siteOf(s, c).heatKey] ?? 0)}</Row></div>}>과열 <b class={r.heatLoss ? 'bad' : ''}>{pct(r.overheat)}</b></Tip>
     </div>
     <div class="menu">
       <button title="지난 알림" onClick={() => { logOpen.value = !logOpen.value; }}>🔔 {warnings}</button>

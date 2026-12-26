@@ -1,6 +1,7 @@
 import { RULES, entries, resource } from './data';
 import { computeMonth, type MonthReport } from './economy';
 import { isShip } from './site';
+import { voyageDays } from './ships';
 import { addLog } from './state';
 import { advanceDay } from './tick';
 import type { Alert, Colony, GameState, ResourceId } from './types';
@@ -46,6 +47,8 @@ function worthLooking(state: GameState) {
     return ids.some((id) => { if (c.alerts[id]) return false; const net = r.after[id] - c.stock[id]; return net < -0.05 && c.stock[id] / -net < F.months + 1; }) || r.life.food + r.life.water + r.life.goods > 0 && !Object.keys(c.alerts).length;
   });
 }
+/** 다른 거점에서 보충이 닿는 데 걸리는 가장 짧은 날 */
+export const supplyDays = (state: GameState, c: Colony) => Math.min(...state.colonies.filter((x) => x !== c && !x.abandoned).map((x) => (x.bodyId === c.bodyId ? RULES.shuttle.days : voyageDays(state, 1, x.bodyId, c.bodyId))), 3600);
 /** 부족이 확실해지면 바로 알린다. 한 번 알린 것은 풀리거나 다시 알릴 날이 될 때까지 조용히 둔다 */
 export function foresee(state: GameState) {
   if (!worthLooking(state)) {
@@ -58,7 +61,7 @@ export function foresee(state: GameState) {
     const next: Partial<Record<ResourceId, Alert>> = {}, news: string[] = [];
     for (const x of found) {
       if (x.colonyId !== c.id) continue;
-      const old = c.alerts[x.resource], leaveBy = x.day - RULES.shuttle.days;
+      const old = c.alerts[x.resource], leaveBy = x.day - supplyDays(state, c);
       const again = old?.state === 'later' && state.day >= old.leaveBy - F.remindDays;
       next[x.resource] = { day: x.day, amount: Math.ceil(x.amount), leaveBy, state: again || !old ? 'new' : old.state };
       if ((!old || again) && !c.shortages[x.resource]) news.push(`${resource[x.resource].name} ${Math.max(1, Math.round((x.day - state.day) / DAYS))}개월 뒤`);

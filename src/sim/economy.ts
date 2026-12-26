@@ -1,6 +1,6 @@
 import { RESOURCES, RESOURCE_IDS, RULES, clamp, emptyStock, entries, facilityDef, resource } from './data';
 import { aiLabor, assignLabor, crewOf, running, stageOf, type LaborPlan } from './labor';
-import { isShip, nameIn, shipLeft, siteOf } from './site';
+import { inSpace, isShip, nameIn, shipLeft, siteOf } from './site';
 import type { TraceRow } from '../world';
 import type { Amounts, Colony, Facility, FacilityDef, GameState, ResourceId } from './types';
 
@@ -105,7 +105,8 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     const level = outs.length && !def.unique ? Math.max(...outs.map(([r]) => resource[r].level)) : 9;
     const fixed: TraceRow[] = [];
     if (heatLoss) fixed.push(['과열', '×', 1 - heatLoss]);
-    if (def.lowG && site.lowG !== 1) fixed.push([isShip(colony) ? '무중력' : `저중력 ${site.body.gravity} G`, '×', site.lowG]);
+    const light = def.lowG ? site.lowG(f.tile) : 1;
+    if (light !== 1) fixed.push([inSpace(colony) ? '무중력' : `저중력 ${site.body.gravity} G`, '×', light]);
     const tiles: Partial<Record<ResourceId, number>> = {}, full: Amounts = {};
     for (const [r, v] of outs) {
       const metric = def.outputTiles?.[r] ?? def.tile;
@@ -153,7 +154,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     housing = comfort = 0;
     for (const u of units) {
       const k = u.def.unique ? 1 : u.rate;
-      housing += (u.def.housing ?? 0) * k; comfort += (u.def.comfort ?? 0) * k * (u.def.housing && !u.def.unique ? site.comfort : 1);
+      housing += (u.def.housing ?? 0) * k; comfort += (u.def.comfort ?? 0) * k * (u.def.housing && !u.def.unique ? site.comfort(u.f.tile) : 1);
     }
     idlePeople = Math.max(0, labor.spare.human);
     comfort = (comfort + idlePeople * P.idleComfort) * (1 - heatLoss);
@@ -247,12 +248,12 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     for (const [r, v] of entries(u.full)) { outputs[r] = outOf(u, v); line(nameIn(colony, u.def.id), r, outputs[r]!); }
     const c = labor.fill.get(u.f.id), k = u.def.unique ? 1 : u.rate;
     energyUsed += inputs.energy ?? 0; generated += outputs.energy ?? 0;
-    if (u.def.natural && !isShip(colony)) natural += outputs.energy ?? 0;
+    if (u.def.natural && !inSpace(colony)) natural += outputs.energy ?? 0;
     const heat = (u.def.heat ?? 0) * rate;
     wasteHeat += heat;
     if (u.def.category === '에너지') plantHeat += heat;
     if (u.def.heatInput) recovered += outputs.energy ?? 0;
-    if (u.def.radiates) radiated += u.def.radiates * rate * site.radiator;
+    if (u.def.radiates) radiated += u.def.radiates * rate * site.radiator(u.f.tile);
     const grows = u.def.grows ? RULES.factoryGrowth * rate * u.fixedFactor : 0;
     if (u.def.grows) growth[u.def.grows] += grows;
     const factors: TraceRow[] = [...u.fixed];
@@ -260,7 +261,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     factors.push(['가동률', '×', rate]);
     results.set(u.f.id, {
       id: u.f.id, rate, limit: u.throttle < 0.999 ? '저장 상한 대기' : u.limit, labor: c?.total ?? 1, humanShare: c && c.total ? c.human / c.total : 0,
-      inputs, outputs, need, factors, tiles: u.tiles, capped: u.throttle < 0.999, housing: (u.def.housing ?? 0) * k, comfort: (u.def.comfort ?? 0) * k * (u.def.housing && !u.def.unique ? site.comfort : 1), grows,
+      inputs, outputs, need, factors, tiles: u.tiles, capped: u.throttle < 0.999, housing: (u.def.housing ?? 0) * k, comfort: (u.def.comfort ?? 0) * k * (u.def.housing && !u.def.unique ? site.comfort(u.f.tile) : 1), grows,
     });
   }
   for (const c of droneUse) line('드론 유지', c.res, -c.need * upkeep.drone);
@@ -268,7 +269,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   for (const c of lifeUse) line('주민 소비', c.res, -c.need * c.ratio);
   for (const c of podUse) {
     line('동면 포드 유지', c.res, -c.need * c.ratio);
-    if (!isShip(colony)) energyUsed += c.need * c.ratio; // 우주의 포드는 열을 직접 내보낸다 (9.4)
+    if (!inSpace(colony)) energyUsed += c.need * c.ratio; // 우주의 포드는 열을 직접 내보낸다 (9.4)
   }
   if (isShip(colony)) radiated += shipLeft(state, colony, 'radiator') * RULES.ship.radiator;
   const D = RULES.drones, A = RULES.androids;

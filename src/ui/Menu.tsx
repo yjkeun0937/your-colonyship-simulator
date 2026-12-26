@@ -28,7 +28,7 @@ export function Menu() {
       <button onClick={() => { void autosave(); close(); screen.value = 'title'; }}>처음 화면으로</button>
       <button class="main" onClick={close}>계속하기</button>
     </div>
-    <p class="muted keys">스페이스 정지·재생 · 1~5 속도 · M 미션 · Esc 닫기 · F 전체 화면</p>
+    <p class="muted keys">스페이스 정지·재생 · 1~5 속도 · M 미션 · V 우주선 (Z 화물선, X 셔틀) · Esc 닫기 · F 전체 화면</p>
     <p class="muted keys">항성계: O 공전 켜기·끄기 · 0 시점 초기화 · Shift 누르는 동안 천체 간략 정보</p>
   </div></div>;
 }

@@ -131,3 +131,20 @@ table { border-collapse: collapse; width: 100%; } th { text-align: left; color: 
 .orbits > div { flex: 1 0 74px; display: grid; justify-items: center; align-content: start; grid-template-rows: 90px; text-align: center; height: 230px; } .orbits i { align-self: center; border-radius: 50%; font-style: normal; box-shadow: inset -6px -6px 14px #0009; } .orbits .belt i { box-shadow: none; font-size: 34px; color: #8f8576; } .orbits small { color: var(--muted); } .orbits em { font-style: normal; font-size: 12px; color: var(--green); border: 1px solid #2f8a5b; border-radius: 10px; padding: 0 8px; margin-top: 4px; }
 .orbits .sun { flex: 0 0 110px; } .orbits .sun i { width: 84px; height: 84px; background: var(--c); box-shadow: 0 0 40px var(--c); } .check.help { margin-top: 12px; }
 @media (max-width: 1500px) { .places button { font-size: 13px; padding: 5px 8px; } .bodybox { width: 310px; } }
+select { font: inherit; color: var(--text); background: #0d151e; border: 1px solid #2e3d4f; border-radius: 6px; padding: 5px 8px; max-width: 220px; } select:focus-visible { outline: 2px solid #6fb1ea; outline-offset: 1px; } select:disabled { opacity: .45; }
+.small { font-size: 12px; } button.wide { width: 100%; margin-top: 8px; }
+.cond { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 5px 0; }
+.supplier { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.scroll.ships { max-height: 190px; }
+.places { min-width: 0; overflow-x: auto; scrollbar-width: thin; } .places button { flex: none; }
+.page.shipyard { padding-top: 12px; } .shipyard > .buttons { margin: 0 0 10px; } .shipyard .pinned { padding: 10px 14px; margin-bottom: 14px; }
+.shipyard .line { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; } .shipyard .line b { font-size: 16px; } .shipyard .line input { width: 150px; } .push { margin-left: auto; }
+.ship-tools { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 9px; } .ship-tools .group { display: flex; gap: 0; } .ship-tools .group select { border-radius: 6px 0 0 6px; border-right: 0; } .ship-tools .group button { border-radius: 0 6px 6px 0; }
+.flight-row { display: grid; grid-template-columns: minmax(200px, auto) 200px 1fr; align-items: center; gap: 14px; padding: 4px 0; }
+table.ships td { vertical-align: middle; } table.ships tr.pick { cursor: pointer; } table.ships tr.pick:hover td { background: #16202c; } table.ships tr.on td { background: #1b3048; }
+.sort { background: none; border: 0; padding: 0; color: inherit; font-weight: inherit; }
+.trip { display: flex; align-items: center; gap: 6px; min-width: 310px; } .trip i { font-style: normal; } .trip.still { min-width: 0; } .spot { display: grid; justify-items: center; width: 104px; flex: none; line-height: 1.2; } .spot small { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.path { position: relative; flex: 1; min-width: 90px; height: 34px; } .path::before { content: ''; position: absolute; left: 0; right: 0; top: 11px; border-top: 2px dotted #54708d; } .path i { position: absolute; top: 11px; transform: translate(-50%, -50%) rotate(45deg); line-height: 1; } .path small { position: absolute; left: 0; right: 0; bottom: -1px; text-align: center; color: var(--muted); }
+.trace .trip { justify-content: flex-start; } .name-tag .dock { pointer-events: auto; padding: 0 4px; margin-left: 4px; font-size: 11px; border-radius: 4px; }
+.newship .row { align-items: center; } .newship .choices { margin: 0; }
+.places { flex: 0 1 auto; overflow: hidden; } .places button { flex: 0 1 auto; min-width: 42px; overflow: hidden; text-overflow: ellipsis; } .places button:first-child, .places button.on { flex: none; } .tabs > .tip { white-space: nowrap; } .tabs > * { flex: none; } .tabs > .places { flex: 0 1 auto; }

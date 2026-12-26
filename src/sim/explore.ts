@@ -1,6 +1,6 @@
 import { FEATURES, METRICS, TYPES, clamp, distances, drawBonus, featureChance, hasLife, hash32, isHidden, layer, richVein, rng, type Body, type FeatureId, type Surface } from '../world';
 import { RULES, entries } from './data';
-import { liftSpeed } from './site';
+import { controlFactor, inSpace, liftSpeed } from './site';
 import { addLog, random } from './state';
 import { bodyIn, legsOf, probeDays, probeFuel } from './travel';
 import type { Amounts, Colony, Explored, FacilityDef, Found, GameState, SurveyHow, SurveyMission, WorldOptions } from './types';
@@ -177,12 +177,16 @@ export function howFor(state: GameState, id: string): SurveyHow | null {
   return landOn(state, id) ? 'field' : 'lander';
 }
 const landOn = (state: GameState, id: string) => state.colonies.find((c) => c.kind === 'surface' && c.bodyId === id && !c.abandoned);
-const shipOf = (state: GameState) => state.colonies.find((c) => c.kind === 'ship')!;
-export const surveyFrom = (state: GameState, how: SurveyHow, id: string): Colony => (how === 'field' ? landOn(state, id)! : shipOf(state));
+/** 탐사선은 가장 빨리 닿는 개척선이나 우주 거점에서 떠난다 */
+function spaceFrom(state: GameState, id: string): Colony {
+  const sys = getWorld(state.world).system, days = (c: Colony) => (c.bodyId === id ? 0 : probeDays(sys, bodyIn(sys, c.bodyId), bodyIn(sys, id)));
+  return state.colonies.filter((c) => inSpace(c) && !c.abandoned).reduce((a, c) => (days(c) < days(a) ? c : a));
+}
+export const surveyFrom = (state: GameState, how: SurveyHow, id: string): Colony => (how === 'field' ? landOn(state, id)! : spaceFrom(state, id));
 export interface SurveyPlan { how: SurveyHow; cost: Amounts; legs: [string, number][]; fuel: ReturnType<typeof probeFuel>; dv: [string, number][]; days: number; result: number; radius: number; tiles: number[]; fresh: number; distance: number }
-export function planSurvey(state: GameState, how: SurveyHow, id: string, tile: number | null): SurveyPlan {
-  const sys = getWorld(state.world).system, b = bodyIn(sys, id), from = bodyIn(sys, state.bodyId), hard = b.atm === 'hostile' ? X.hostileCost : 1, land = how === 'lander';
-  const dv = how === 'orbiter' || land ? legsOf(sys, from, b, land ? liftSpeed(b) * (b.atm === 'none' ? 1 : RULES.shuttle.aerobrake) : 0) : [], fuel = probeFuel(dv);
+export function planSurvey(state: GameState, how: SurveyHow, id: string, tile: number | null, base = surveyFrom(state, how, id)): SurveyPlan {
+  const sys = getWorld(state.world).system, b = bodyIn(sys, id), from = bodyIn(sys, base.bodyId), hard = b.atm === 'hostile' ? X.hostileCost : 1, land = how === 'lander';
+  const dv = how === 'orbiter' || land ? legsOf(sys, from, b, land ? liftSpeed(b) * (b.atm === 'none' ? 1 : RULES.shuttle.aerobrake) : 0) : [], fuel = probeFuel(dv, controlFactor(state, from.id));
   const legs: [string, number][] = [];
   let cost: Amounts = {}, radius = 0, tiles: number[] = [], distance = 0;
   if (tile !== null && b.cols && (land || how === 'field')) { radius = X[land ? 'lander' : 'field'].radius; tiles = [...distances(surfaceOf(state, id), [tile], radius).keys()]; }
@@ -191,8 +195,8 @@ export function planSurvey(state: GameState, how: SurveyHow, id: string, tile: n
     legs.push(['탐사선 조립', X.assembly], ['이동', from.id === id ? 1 : probeDays(sys, from, b)], ['조사', land ? X.lander.months * DAYS : scanDays(b)]);
   } else if (how === 'field') {
     cost = { parts: X.field.cost.parts * hard };
-    const base = landOn(state, id)?.facilities.find((f) => f.type === 'base')?.tile;
-    distance = tile === null || base === undefined ? 0 : distances(surfaceOf(state, id), [base], 200).get(tile) ?? 0;
+    const home = landOn(state, id)?.facilities.find((f) => f.type === 'base')?.tile;
+    distance = tile === null || home === undefined ? 0 : distances(surfaceOf(state, id), [home], 200).get(tile) ?? 0;
     const go = Math.max(1, Math.ceil(distance / X.field.speed));
     legs.push(['가는 길', go], ['조사', X.field.months * DAYS], ['돌아오는 길', go]);
   } else legs.push(['조사', scanDays(b)]);

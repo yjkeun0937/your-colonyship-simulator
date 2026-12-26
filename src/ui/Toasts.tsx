@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
-import { colonyById, goTo, notice, pickedTile, rev, screen, state, hasGame, tab } from '../app/store';
+import { colonyById, notice, visitColony, pickedTile, rev, screen, state, hasGame, tab } from '../app/store';
 import type { LogEntry } from '../sim/types';
 import { dateText } from './format';
 import { logOpen } from './TopBar';
@@ -12,7 +12,7 @@ const push = (t: Omit<Toast, 'until'>) => { toasts.value = [...toasts.value, { .
 /** 알림을 누르면 그 거점의 지도로 간다 */
 function visit(x: { tile?: number; colonyId?: number }) {
   const c = x.colonyId === undefined ? undefined : colonyById(x.colonyId);
-  if (c) goTo(c.kind);
+  if (c) visitColony(c);
   if (x.tile !== undefined) { pickedTile.value = x.tile; tab.value = 'map'; }
 }
 export function Toasts() {

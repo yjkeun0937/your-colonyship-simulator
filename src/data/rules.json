@@ -370,5 +370,93 @@
   "power": 1.1,
   "sameSystemDays": 15,
   "probe": 0.5
+ },
+ "cargoShip": {
+  "hull": 0.2,
+  "tiers": [
+   {
+    "name": "소형 화물선",
+    "slots": 500,
+    "time": 1,
+    "exhaust": 20,
+    "cost": {
+     "alloy": 250,
+     "composite": 100,
+     "parts": 200,
+     "precision": 50
+    },
+    "days": 300,
+    "crew": 2
+   },
+   {
+    "name": "중형 화물선",
+    "slots": 1000,
+    "time": 0.75,
+    "exhaust": 30,
+    "cost": {
+     "alloy": 500,
+     "composite": 250,
+     "parts": 400,
+     "precision": 150
+    },
+    "days": 420,
+    "crew": 2
+   },
+   {
+    "name": "대형 화물선",
+    "slots": 2000,
+    "time": 0.5,
+    "exhaust": 60,
+    "cost": {
+     "alloy": 1000,
+     "composite": 600,
+     "parts": 800,
+     "precision": 400
+    },
+    "days": 600,
+    "crew": 3
+   }
+  ],
+  "maxTier": 1,
+  "scrapRefund": 0.5,
+  "scrapTime": 0.25,
+  "minLoad": 0.5
+ },
+ "space": {
+  "lowGravity": 0.2,
+  "levelSpeed": 0.3,
+  "controlSave": 0.1,
+  "station": {
+   "cooling": 0.1,
+   "rings": 3,
+   "frame": {
+    "alloy": 15,
+    "composite": 5
+   },
+   "frameDays": 15,
+   "crew": 2
+  },
+  "hullFrame": {
+   "cells": 2,
+   "max": 20,
+   "cost": {
+    "alloy": 40,
+    "composite": 15
+   },
+   "days": 90,
+   "crew": 2
+  },
+  "driver": {
+   "energy": 0.05,
+   "equator": 0.5,
+   "high": 0.2
+  },
+  "abandon": {
+   "rate": 0.01,
+   "decay": [
+    24,
+    120
+   ]
+  }
  }
 }

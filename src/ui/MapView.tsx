@@ -32,6 +32,7 @@ export function Legend({ heat, facility }: { heat: string; facility: string | nu
 /** 지도에 그릴 공사. ghost면 빈 타일에 지을 시설을 흐리게 그린다 */
 export interface Work { tile: number; type: string; label: string; wait: boolean; ghost: boolean }
 export interface MapProps {
+  /** 추락한 우주 거점의 잔해가 막은 칸 */ debris?: number[];
   surface: Surface; colony?: Colony | null; works?: Work[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
   onPick: (tile: number, clientY: number) => void; onHover?: (tile: number | null, x: number, y: number) => void; focus: number; version: number;
   /** 지상 조사한 칸. 없으면 조사 상태를 그리지 않는다 */ known?: Set<number>; signs?: Anomaly[]; /** 조사할 범위 */ zone?: Set<number> | null;
@@ -138,6 +139,7 @@ export function MapView(p: MapProps) {
           }
           if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.8, W * 0.1), 0, 7); ctx.fillStyle = '#ffe14d'; ctx.fill(); ctx.lineWidth = Math.max(1, W * 0.035); ctx.strokeStyle = '#16120a'; ctx.stroke(); }
         }
+        if (q.debris?.includes(i)) top.push(() => { path(cx, cy, 0.9); ctx.fillStyle = 'rgba(40,16,12,.75)'; ctx.fill(); if (W > 12) { ctx.font = `${Math.round(W * 0.42)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText('💥', cx, cy); } });
         const edge = (inside: (i: number) => boolean, color: string, width: number, dash: number[] = []) => {
           if (!inside(i)) return;
           for (const [dx, dy, a, b] of SIDES) {

@@ -3,7 +3,8 @@ import { computeMonth, type MonthReport } from './economy';
 import { foresee } from './forecast';
 import { missionsDay, orderThaw, settleGrowth, sleepersOf, startWaiting } from './missions';
 import { siteOf } from './site';
-import { addLog, binomial } from './state';
+import { addLog, binomial, fallStations } from './state';
+import { aboard } from './transport';
 import type { Colony, GameState, ResourceId } from './types';
 
 const { daysPerMonth, monthsPerYear } = RULES.time;
@@ -67,11 +68,13 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
   state.day++;
   missionsDay(state);
   if (state.day % daysPerMonth !== 0) return;
+  fallStations(state);
   const heat: Record<string, number> = {};
   const cooling: Record<string, number> = { [state.bodyId]: 0 };
   for (const c of state.colonies) {
     const site = siteOf(state, c);
     cooling[site.heatKey] = site.cooling;
+    c.launched = 0;
     if (c.abandoned) continue;
     const r = monthOf(state, c);
     watch?.(c, r);
@@ -81,7 +84,7 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
   for (const c of state.colonies) if (!c.abandoned) { thawAgain(state, c); startWaiting(state, c.id); }
   if (!watch) { foresee(state); for (const c of state.colonies) if (!c.abandoned) forecast(state, c); }
   const alive = state.colonies.reduce((a, c) => a + c.people + sleepersOf(c), 0)
-    + state.missions.reduce((a, m) => a + (m.kind === 'thaw' ? m.people : m.kind === 'transport' ? m.cargo.people + m.cargo.full : m.kind === 'expedition' ? m.party.people : 0), 0);
+    + state.missions.reduce((a, m) => a + (m.kind === 'thaw' ? m.people : m.kind === 'transport' ? aboard(m).people + aboard(m).full : m.kind === 'expedition' ? m.party.people : 0), 0);
   if (alive === 0) { state.over = true; addLog(state, 'bad', '살아 있는 사람이 없음'); }
 }
 /** 지금 변화가 이어지면 몇 달 뒤 바닥나는지. 줄지 않으면 null */
