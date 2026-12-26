@@ -38,7 +38,6 @@ test('출발 연도마다 도착한 배가 스스로 버틴다', () => {
 });
 test('건설 묶음을 보내면 계획한 날에 거점 기지와 시설이 선다', () => {
   const s = surveyAll(newGame(keiron)), d = firstBundle(s, ['base', 'solar', 'solar']), plan = planExpedition(s, d), before = { ...s.colonies[0].stock };
-  expect(plan.fuel.reduce((a, x) => a + x.amount, 0)).toBe(plan.propellant);
   expect(orderExpedition(s, d)).toBeNull();
   for (const [r, v] of Object.entries(plan.cost)) if (r !== 'propellant') expect(s.colonies[0].stock[r as ResourceId]).toBeCloseTo(before[r as ResourceId] - v!, 4);
   expect(s.colonies[0].stock.propellant).toBeCloseTo(before.propellant - plan.propellant - (plan.cost.propellant ?? 0), 4);

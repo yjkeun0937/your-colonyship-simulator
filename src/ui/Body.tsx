@@ -9,7 +9,7 @@ import { hubOf, shipDays } from '../sim/travel';
 import { getWorld } from '../sim/world';
 import type { GameState } from '../sim/types';
 import type { Surface } from '../world';
-import { act, autosave, canMap, dialog, goTo, landColony, openSurvey, pickedBody, state, tab } from '../app/store';
+import { act, autosave, canMap, colonyIcon, dialog, goTo, openSurvey, pickedBody, planOrbit, state, tab, visitColony } from '../app/store';
 import { Bar, Calc, Row, Tip, Trace } from './bits';
 import { gainTone, num, pct, times } from './format';
 
@@ -48,16 +48,17 @@ function OrbitInfo({ b }: { b: Body }) {
     {show.map(({ x, days }) => <Row key={x.id} name={`${x.name}까지 (소형 화물선)`}>{num(days)}일</Row>)}</section>;
 }
 function askOrbit(b: Body) {
-  dialog.value = { title: `${b.name} 궤도에 머물기`, ok: '이 궤도에 머물기', lines: ['한 번 정하면 바꿀 수 없습니다. 정하는 날부터 날짜가 흐릅니다.', ...(b.cols ? [`셔틀로 ${b.name} 지표에 거점을 세울 수 있습니다.`] : ['이 천체에는 표면이 없어 셔틀로 갈 곳이 없습니다. 화물선과 우주 거점은 4단계에서 들어가므로, 지금 시험판에서는 거점을 세울 수 없습니다.']), ...(b.gravity > 1.5 && b.cols ? ['중력이 1.5 G를 넘어 사람이 살 수 없습니다.'] : []), ...(b.atm === 'hostile' && b.cols ? ['대기가 공격적이라 건설비와 유지비가 크게 오릅니다.'] : [])],
+  dialog.value = { title: `${b.name} 궤도에 머물기`, ok: '이 궤도에 머물기', lines: ['한 번 정하면 바꿀 수 없습니다. 정하는 날부터 날짜가 흐릅니다.', ...(b.cols ? [`셔틀로 ${b.name} 지표에 거점을 세울 수 있습니다.`] : ['이 천체에는 표면이 없어 셔틀로 갈 곳이 없습니다. 궤도에 우주 거점을 세우고, 개척선이나 우주 거점의 조선소에서 화물선을 지어 다른 천체로 가야 합니다.']), ...(b.gravity > 1.5 && b.cols ? ['중력이 1.5 G를 넘어 사람이 살 수 없습니다.'] : []), ...(b.atm === 'hostile' && b.cols ? ['대기가 공격적이라 건설비와 유지비가 크게 오릅니다.'] : [])],
     action: () => { if (act((g) => chooseOrbit(g, b.id))) { pickedBody.value = b.id; void autosave(); } } };
 }
 const Btn = ({ why, main, onClick, children }: { why: string | null; main?: boolean; onClick: () => void; children: ComponentChildren }) => <button class={main ? 'main' : ''} disabled={!!why} title={why ?? ''} onClick={onClick}>{children}</button>;
 /** 천체 창 (13.17) */
 export function BodyPanel({ id, onFocus }: { id: string; onFocus?: () => void }) {
   const g = state(), b = bodyOf(g, id), stage = stageOf(g, id), sys = getWorld(g.world).system, seen = stage > 0, e = g.explored[id], parent = b.parent && sys.bodies.find((x) => x.id === b.parent);
-  const here = g.colonies.filter((c) => c.bodyId === id && !g.arriving), works = g.missions.filter((m) => m.kind === 'survey' && m.target === id), opening = id === g.bodyId && g.missions.find((m) => m.kind === 'expedition' && m.fresh), signs = anomaliesOf(g, id), moons = sys.bodies.filter((x) => x.parent === id && x.kind === 'moon');
-  const how = howFor(g, id), q = (v: ComponentChildren) => (seen ? v : '?'), no = !how ? '더 조사할 것이 없음' : null, land = landColony(), next = g.arriving ? probeOrder(g.world).findIndex((x) => x.id === id) : -1;
-  const openHere = !b.cols ? '표면이 없는 천체' : id !== g.bodyId ? '개척선이 머무는 천체가 아님. 다른 천체로는 화물선(4단계)으로 감' : stage < 2 ? '궤도 탐사를 마쳐야 지을 수 있음' : land ? '이미 거점이 있음' : opening ? '이미 거점을 열고 있음' : null;
+  const here = g.colonies.filter((c) => c.bodyId === id && !g.arriving), works = g.missions.filter((m) => m.kind === 'survey' && m.target === id), openings = g.missions.filter((m) => m.kind === 'expedition' && m.fresh && m.body === id), onLand = openings.find((m) => m.kind === 'expedition' && m.where === 'surface'), onOrbit = openings.find((m) => m.kind === 'expedition' && m.where === 'orbit'), signs = anomaliesOf(g, id), moons = sys.bodies.filter((x) => x.parent === id && x.kind === 'moon');
+  const how = howFor(g, id), q = (v: ComponentChildren) => (seen ? v : '?'), no = !how ? '더 조사할 것이 없음' : null, land = here.find((c) => c.kind === 'surface'), station = here.find((c) => c.kind === 'orbit'), next = g.arriving ? probeOrder(g.world).findIndex((x) => x.id === id) : -1;
+  const openHere = !b.cols ? '표면이 없는 천체' : stage < 2 ? '궤도 탐사를 마쳐야 지을 수 있음' : land ? '이미 거점이 있음' : onLand ? '이미 거점을 열고 있음' : null;
+  const needDock = b.cols > 0 && b.gravity > RULES.space.lowGravity && !here.some((c) => c.kind !== 'surface' && !c.abandoned), openOrbit = b.kind === 'asteroid' ? '소행성에는 지표에 거점을 세움' : station ? '이미 우주 거점이 있음' : onOrbit ? '이미 우주 거점을 세우고 있음' : null;
   return <aside class="bodybox" aria-label={`${b.name} 정보`}><header><h2>{b.name}</h2><span class="muted">{kindName(b)} · {TYPES[b.type].icon} {TYPES[b.type].name}</span>{onFocus && <button title="이 천체로 시점 옮기기" aria-label="포커스" onClick={onFocus}>⌖</button>}<button aria-label="닫기" onClick={() => { pickedBody.value = null; }}>✕</button></header>
     <section>
       <Row name="공개 단계"><Tip body={() => <div class="trace wide"><b>공개 단계</b><p>원거리: 중력, 대기, 물, 자원 수준</p><p>궤도: 타일 지도, 특이 지형, 채취 효율의 범위, 이상 징후</p><p>지상: 조사한 칸의 정확한 효율과 지하 지형, 발견</p></div>}><b>{stageText(g, b)}</b></Tip></Row>
@@ -78,12 +79,12 @@ export function BodyPanel({ id, onFocus }: { id: string; onFocus?: () => void })
     {seen ? <section><h3>자원 수준 <small>{b.type === 'gas' ? '궤도에서 채취' : '유형의 기초 값'}</small></h3><Resources b={b} /></section> : <section><p class="warn">스쳐 지나간 탐사선이 이 천체를 놓쳤습니다. 궤도 탐사를 하면 모두 알 수 있습니다.</p></section>}
     {e.found.length > 0 && <section><h3>발견</h3>{e.found.map((f, i) => <div class="feature" key={i}><b>{FOUND[f.kind].icon} {FOUND[f.kind].name}</b><span>{foundText(b, f)}</span></div>)}</section>}
     {signs.length > 0 && <section><h3>이상 징후 {signs.length}곳 <small>지상 조사로 확인</small></h3>{Object.entries(ANOMALY).map(([k, a]) => { const n = signs.filter((x) => x.kind === k).length; return n > 0 && <Row key={k} name={`${a.icon} ${a.name}`}><Tip body={() => <div>{a.note} 네 곳에 한 곳쯤은 헛징후입니다.</div>}>{n}곳</Tip></Row>; })}</section>}
-    {(here.length > 0 || opening) && <section><h3>거점</h3>{here.map((c) => <button class="link" key={c.id} onClick={() => { goTo(c.kind); tab.value = 'map'; }}>{c.kind === 'ship' ? '🚀' : '🏙'} {c.name}{c.abandoned ? ' (버려짐)' : ''}</button>)}{opening && <Row name="새 거점">짓는 중 {pct(opening.progress)}</Row>}</section>}
+    {(here.length > 0 || openings.length > 0) && <section><h3>거점</h3>{here.map((c) => <button class="link" key={c.id} onClick={() => { visitColony(c); tab.value = 'map'; }}>{colonyIcon(c)} {c.name}{c.abandoned ? ' (버려짐)' : ''}</button>)}{openings.map((m) => <Row key={m.id} name={m === onOrbit ? '새 우주 거점' : '새 거점'}>{m.status === 'waiting' ? '대기' : m.progress ? `짓는 중 ${pct(m.progress)}` : '가는 중'}</Row>)}{here.length > 0 && (() => { const n = g.ships.filter((x) => here.some((c) => c.id === x.at)).length; return n > 0 && <Row name="정박한 화물선">{n}척</Row>; })()}</section>}
     {works.map((m) => m.kind === 'survey' && <section key={m.id}><h3>탐사 중</h3><Row name={m.status === 'waiting' ? '대기' : m.legs[m.at]?.[0]}>{Math.ceil(missionDays(m) * (1 - m.progress))}일 남음</Row><Bar value={m.progress} kind="good" /></section>)}
     {g.arriving ? <><OrbitInfo b={b} /><Btn main why={orbitProblem(g, id)} onClick={() => askOrbit(b)}>이 궤도에 머물기</Btn>{orbitProblem(g, id) && <p class="warn">{orbitProblem(g, id)}</p>}{canMap(id) && <p class="muted">머무를 궤도를 정한 뒤 타일 지도를 볼 수 있습니다.</p>}</>
       : <div class="stack"><Btn why={canMap(id) ? null : b.cols ? '궤도 탐사를 마치면 지도가 나옴' : '표면이 없는 천체'} onClick={() => goTo('surface', id)}>타일 지도 보기</Btn>
         <Btn why={no} onClick={() => openSurvey(id)}>{how === 'orbiter' || !how ? '탐사' : how === 'field' ? '지상 조사 (현지 조사)' : '지상 조사 (착륙 탐사선)'}</Btn>
-        <Btn why={openHere} onClick={() => goTo('surface', id)}>새 거점 열기</Btn>{openHere && id === g.bodyId && stage < 2 && <p class="muted">{openHere}</p>}
-        <Btn why="4단계(우주)에서 들어감" onClick={() => {}}>궤도에 우주 거점 세우기</Btn></div>}
+        <Btn why={openHere ?? (needDock ? '중력이 높아 궤도에 우주 거점을 먼저 세워야 함' : null)} onClick={() => { goTo('surface', id); tab.value = 'map'; }}>새 거점 열기</Btn>{openHere && id === g.bodyId && stage < 2 && <p class="muted">{openHere}</p>}{!openHere && needDock && <p class="warn">중력이 {b.gravity} G라 화물선이 지표에 내릴 수 없습니다. 궤도에 우주 거점을 먼저 세우면 셔틀이 이어 줍니다.</p>}
+        <Btn why={openOrbit} onClick={() => { planOrbit(id); tab.value = 'map'; }}>궤도에 우주 거점 세우기</Btn></div>}
   </aside>;
 }

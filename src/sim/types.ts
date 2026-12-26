@@ -8,8 +8,8 @@ export type Amounts = Partial<Record<ResourceId, number>>;
 export type StorageGroup = 'energy' | 'gas' | 'liquid' | 'solid';
 export type Grade = 'auto' | 'drone' | 'android' | 'human';
 export type Category = '서비스' | '에너지' | '식량' | '채취' | '생산' | '연구' | '특수';
-/** 지을 수 있는 곳: 육지 / 물 타일 / 둘 다 / 호흡 가능·마스크 대기 / 사람이 살 수 있는 중력 / 대기 없음 / 개척선 전용(새로 짓지 못함) */
-export type Place = 'land' | 'water' | 'any' | 'breath' | 'human' | 'vacuum' | 'ship';
+/** 지을 수 있는 곳: 육지 / 물 타일 / 둘 다 / 호흡 가능·마스크 대기 / 사람이 살 수 있는 중력 / 대기 없음 / 개척선 전용(새로 짓지 못함) / 가스 행성 궤도 / 저중력 천체와 우주 */
+export type Place = 'land' | 'water' | 'any' | 'breath' | 'human' | 'vacuum' | 'ship' | 'gas' | 'lowg';
 
 export interface ResourceDef { id: ResourceId; name: string; icon: string; group: string; level: number; storage: StorageGroup }
 export interface FacilityDef {
@@ -26,7 +26,7 @@ export interface FacilityDef {
   /** 개척선에 지을 때의 이름. 없으면 지표에만 짓는다 */
   space?: string;
   /** 동면 포드가 들어갈 자리 */
-  podRoom?: number; shuttles?: number; ai?: number;
+  podRoom?: number; shuttles?: number; ai?: number; /** 질량 발사대가 매달 쏘아 올리는 칸 */ launches?: number;
   /** 유지비에 환경 보정을 곱하지 않음 */
   fixed?: boolean;
   /** 묶음 자원이 함께 쓰는 저장 공간 (개척선 화물 구획) */
@@ -37,7 +37,7 @@ export interface Crew { ai: number; human: number; drone: number; android: numbe
 export interface Facility { id: number; type: string; tile: number; idle: boolean; demolishing: boolean; paid: Amounts; broken?: boolean; pods?: { full: number; empty: number } }
 export interface Machines { active: number; stored: number; growth: number }
 export interface Colony {
-  id: number; kind: 'surface' | 'ship'; name: string; bodyId: string; facilities: Facility[]; stock: Record<ResourceId, number>;
+  id: number; kind: 'surface' | 'ship' | 'orbit'; name: string; bodyId: string; facilities: Facility[]; stock: Record<ResourceId, number>;
   people: number; peopleGrowth: number; drones: Machines; androids: Machines;
   /** 미션이 가져가지 못하는 양. 값이 없으면 기본 규칙(소비 3개월분) */
   reserve: Amounts;
@@ -51,9 +51,13 @@ export interface Colony {
   /** 매달 1일에 깨울 최대 단위. 0이면 끔 */
   autoThaw: number;
   /** 버린 날과 해마다 오르는 시설 파손 확률 */
-  abandoned?: { day: number; rate: number } | null;
-  /** 개척선: 끝낸 해체 단계 수와 없앤 칸 */
-  hull?: { steps: number; removed: number[] };
+  abandoned?: { day: number; rate: number; /** 버린 우주 거점이 추락하는 날 (숨은 값) */ fall?: number } | null;
+  /** 개척선: 끝낸 해체 단계 수와 없앤 칸, 새로 붙인 골조 */
+  hull?: { steps: number; removed: number[]; added: [number, number][] };
+  /** 우주 거점: 가운데를 뺀 고리 수. 칸은 가운데부터 바깥으로 번호를 매긴다 (4.5) */
+  rings?: number;
+  /** 이번 달에 질량 발사대로 쏘아 올린 칸 */
+  launched?: number;
   forecast: ResourceId[];
   history: { day: number; stock: Record<ResourceId, number>; people: number }[];
 }
@@ -76,23 +80,43 @@ export interface MoveMission extends MissionBase { kind: 'move'; facilityId: num
 export interface RepairMission extends MissionBase { kind: 'repair'; facilityId: number; type: string; tile: number }
 /** 개척선 해체 단계. step이 0이면 둘레 방어벽 한 칸 떼기 */
 export interface DismantleMission extends MissionBase { kind: 'dismantle'; step: number; tiles: number[] }
+/** 화물선 (4.3). 정박한 거점이 at, 운항 중이면 null이고 body는 마지막으로 머문 천체 */
+export interface Ship { id: number; no: number; name: string; tier: number; body: string; at: number | null; mission: number | null; /** 떠나지 못하는 이유 */ stuck?: string; /** 정박하면 미션에서 뺀다 */ leaving?: boolean }
+/** 배 한 척의 지금 구간: 출발 거점으로 합류 / 셔틀로 올려 싣기 / 이동 / 셔틀로 내리기 / 돌아오기 / 도착지에서 기다리기 */
+export type Stage = 'join' | 'lift' | 'go' | 'drop' | 'back' | 'stay';
+export interface Run { ship: number; stage: Stage; left: number; days: number; slots: number; cargo: Cargo | null; /** 이 구간에 묶인 셔틀 */ shuttles: number; /** 합류할 때 떠난 천체 */ from?: string }
+/** 거점 사이를 오가는 미션이 함께 쓰는 값 */
+interface HaulBase extends MissionBase {
+  via: 'shuttle' | 'ship'; /** 셔틀이 오가는 천체 (화물선이면 도착 천체) */ body: string;
+  shuttles: number; flights: Flight[];
+  /** 고른 배. 비어 있으면 시작할 때 want척을 고른다 */ picked: number[]; want: number; ships: number[]; runs: Run[];
+  /** 미리 낸 추진제에서 남은 몫 */ fuel: number; /** 돌아오는 추진제까지 냄 */ round: boolean; /** 질량 발사대가 맡을 칸 */ driven: number; /** 이번에 낸 추진제와 발사 에너지 */ propellant: number; launchEnergy: number; /** 가는 동안 먹는 몫. 내릴 때 뺀다 */ eat: Amounts;
+}
+/** 조건식: [거점][자원][이상·이하][양 또는 상한의 %] 또는 날짜 (4.2) */
+export type Cond = { kind: 'stock'; colony: number; resource: ResourceId; op: 'ge' | 'le'; value: number; pct: boolean } | { kind: 'date'; day: number };
+/** 화물의 양과 반복 (4.2). fixed = 정한 만큼, fill = 도착지 채우기, drain = 출발지 덜어 내기 */
+export interface Order { mode: 'fixed' | 'fill' | 'drain'; levels: Amounts; /** 이룬 뒤에도 계속 유지 */ keep: boolean; /** 보낼 횟수. 0이면 계속 */ times: number; every: 'back' | 'months'; months: number; when: Cond[]; until: Cond | null }
 /** 수송. colonyId에서 to로 */
-export interface TransportMission extends MissionBase { kind: 'transport'; to: number; cargo: Cargo; left: Cargo; propellant: number; shuttles: number; flights: Flight[] }
+export interface TransportMission extends HaulBase { kind: 'transport'; to: number; /** 회차마다 실을 화물 */ base: Cargo; cargo: Cargo; left: Cargo; order: Order; rounds: number; nextDay: number; /** 다음 회차 보류 */ hold: boolean; ending: boolean; told: boolean; /** 아직 떠나지 않은 빈 배 이동 */ move?: boolean }
 export interface SiteItem { type: string; tile: number; cost: Amounts; progress: number; done: boolean; repair?: boolean; late?: Late; /** 지반이 드러난 뒤 실제로 든 자재 */ used?: Amounts }
 /** 다른 거점에서 자재와 인원을 싣고 가는 건설. to가 null이면 새 거점 */
-export interface ExpeditionMission extends MissionBase {
-  kind: 'expedition'; to: number | null; /** 새 거점을 여는 미션. 인원은 실어 온 물자로 지낸다 */ fresh: boolean; items: SiteItem[]; party: { people: number; drones: number; androids: number };
-  ration: number; supplies: Amounts; propellant: number; shuttles: number; flights: Flight[];
+export interface ExpeditionMission extends HaulBase {
+  kind: 'expedition'; to: number | null; where: 'surface' | 'orbit'; /** 새 거점을 여는 미션. 인원은 실어 온 물자로 지낸다 */ fresh: boolean; items: SiteItem[]; party: { people: number; drones: number; androids: number };
+  ration: number; supplies: Amounts;
   /** 떠난 칸과 도착한 칸. 인원과 물자, 그다음 시설 순서대로 싣는다 */
   total: number; head: number; sent: number; landed: number; /** 정산하고 남은 지반 여유분 */ spare: Amounts; partyBack: boolean; goodsBack: boolean;
 }
+/** 우주 거점의 고리 하나 또는 개척선의 골조 두 칸을 더한다 (4.5) */
+export interface FrameMission extends MissionBase { kind: 'frame'; cells: number; days: number; cost: Amounts }
+export interface ShipBuildMission extends MissionBase { kind: 'shipbuild'; tier: number }
+export interface ScrapMission extends MissionBase { kind: 'scrap'; ship: number; tier: number }
 export type SurveyHow = 'scan' | 'orbiter' | 'lander' | 'field';
 /** 탐사 (5.15). scan = 궤도에 머무는 거점이 저절로 하는 궤도 탐사, orbiter·lander = 탐사선, field = 지표 거점의 현지 조사 */
 export interface SurveyMission extends MissionBase {
   kind: 'survey'; how: SurveyHow; target: string; tile: number | null; radius: number; /** 시작할 때의 기본 폭 */ width: number;
   /** 구간과 날수, 지금 구간, 그 구간에서 지난 날 */ legs: [string, number][]; at: number; days: number;
 }
-export type LocalMission = BuildMission | DemolishMission | MoveMission | RepairMission | DismantleMission;
+export type LocalMission = BuildMission | DemolishMission | MoveMission | RepairMission | DismantleMission | FrameMission | ShipBuildMission | ScrapMission;
 export type Mission = LocalMission | ThawMission | TransportMission | ExpeditionMission | SurveyMission;
 
 export type LogKind = 'info' | 'good' | 'warn' | 'bad';
@@ -103,7 +127,7 @@ export interface Found { kind: 'rich' | 'aquifer' | 'vein' | 'cavern' | 'unstabl
 /** 천체의 공개 상태. tiles = 3단계까지 공개된 칸, width = 효율 범위의 기본 폭 */
 export interface Explored { stage: 0 | 1 | 2; width: number; tiles: number[]; found: Found[]; judged?: boolean }
 export interface GameState {
-  version: number; world: WorldOptions; bodyId: string; departure: string; shipName: string; startYear: number; day: number; colonies: Colony[]; missions: Mission[];
+  version: number; world: WorldOptions; bodyId: string; departure: string; shipName: string; startYear: number; day: number; colonies: Colony[]; missions: Mission[]; ships: Ship[]; /** 지금까지 만든 화물선 수 */ shipCount: number; /** 추락한 우주 거점의 잔해가 막은 칸 */ debris: Record<string, number[]>;
   /** 머무를 궤도를 고르기 전. 날짜가 흐르지 않는다 */
   arriving: boolean;
   explored: Record<string, Explored>;

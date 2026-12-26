@@ -21,8 +21,8 @@ function hohmann(v1: number, r1: number, r2: number): number {
   return Math.abs(v1 * (Math.sqrt(2 * a / (1 + a)) - 1)) + Math.abs(v1 / Math.sqrt(a) * (1 - Math.sqrt(2 / (1 + a))));
 }
 /** 구간별 Δv. land를 주면 그 천체에 내리는 Δv를 더한다 */
-export function legsOf(sys: StarSystem, a: Body, b: Body, land = 0): [string, number][] {
-  const out: [string, number][] = [], hub = (x: Body) => bodyIn(sys, hubOf(x));
+export function legsOf(sys: StarSystem, a: Body, b: Body, land = 0, rise = 0): [string, number][] {
+  const out: [string, number][] = rise ? [[`${a.name}에서 떠오르기`, rise]] : [], hub = (x: Body) => bodyIn(sys, hubOf(x));
   if (a.id !== b.id) {
     if (hubOf(a) === hubOf(b)) {
       const p = hub(a), at = (x: Body) => (x.kind === 'moon' ? x.dist! : 1), low = Math.min(at(a), at(b)), high = Math.max(at(a), at(b));
@@ -36,7 +36,7 @@ export function legsOf(sys: StarSystem, a: Body, b: Body, land = 0): [string, nu
   return out;
 }
 /** 탐사선 추진제: 10칸짜리 배와 같은 식 (4.3) */
-export function probeFuel(legs: [string, number][]) {
+export function probeFuel(legs: [string, number][], save = 1) {
   const mass = X.probeSlots * (1 + RULES.shuttle.hull), speed = legs.reduce((a, [, v]) => a + v, 0);
-  return { mass, speed, amount: Math.ceil(mass * speed / X.probeExhaust * RULES.shuttle.scale) };
+  return { mass, speed, amount: Math.ceil(mass * speed / X.probeExhaust * RULES.shuttle.scale * save) };
 }

@@ -7,7 +7,7 @@ import { distances, hash32, layer } from '../world';
 import { noCrew } from './labor';
 import type { Amounts, Colony, Facility, GameState, LogKind, WorldOptions } from './types';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false) {
   state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
@@ -49,8 +49,8 @@ export function binomial(state: GameState, n: number, p: number): number {
   return clamp(Math.round(mean + z * Math.sqrt(mean * (1 - p))), 0, n);
 }
 export const makeFacility = (state: GameState, type: string, tile: number, paid: Amounts): Facility => ({ id: state.nextId++, type, tile, idle: false, demolishing: false, paid: { ...paid }, ...(facilityDef(type).podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
-const emptyColony = (state: GameState, kind: Colony['kind'], name: string): Colony => ({
-  id: state.nextId++, kind, name, bodyId: state.bodyId, facilities: [], stock: emptyStock(), people: 0, peopleGrowth: 0,
+const emptyColony = (state: GameState, kind: Colony['kind'], name: string, bodyId = state.bodyId): Colony => ({
+  id: state.nextId++, kind, name, bodyId, facilities: [], stock: emptyStock(), people: 0, peopleGrowth: 0,
   drones: { active: 0, stored: 0, growth: 0 }, androids: { active: 0, stored: 0, growth: 0 },
   reserve: {}, wasteHeat: 0, upkeep: { drone: 1, android: 1 }, shortages: {}, forecast: [], alerts: {}, autoThaw: 0, history: [],
 });
@@ -64,11 +64,11 @@ export const arrivalYear = (options: WorldOptions, departure: string) => Number(
 export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false): GameState {
   const body = homeBody(options), year = START.years[departure];
   const state: GameState = {
-    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], heat: {}, arriving: true, explored: {},
+    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {},
     deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
   };
   const ship = emptyColony(state, 'ship', shipName);
-  ship.hull = { steps: 0, removed: [] };
+  ship.hull = { steps: 0, removed: [], added: [] };
   shipCells(departure).forEach((cell, tile) => {
     if (!cell.first) return;
     const f = makeFacility(state, cell.first, tile, facilityDef(cell.first).cost), def = facilityDef(cell.first);
@@ -97,11 +97,13 @@ export function chooseOrbit(state: GameState, id: string): string | null {
   if (stageOf(state, id) < 2) state.missions.push({ id: state.nextId++, kind: 'survey', how: 'scan', colonyId: ship.id, target: id, tile: null, radius: 0, width: baseWidth(state.departure), legs: [['조사', scanDays(b)]], at: 0, days: 0, status: 'active', progress: 0, invest: 1, paid: {}, paidUp: true, crew: noCrew(), missing: [] });
   return null;
 }
-/** 거점 기지가 완공되어 새 거점이 생긴다 */
-export function foundColony(state: GameState, tile: number, paid: Amounts): Colony {
-  const c = emptyColony(state, 'surface', `${bodyOf(state, state.bodyId).name} 거점`);
-  c.facilities.push(makeFacility(state, 'base', tile, paid));
+/** 거점 기지나 우주 거점의 통제 모듈이 완공되어 새 거점이 생긴다 */
+export function foundColony(state: GameState, tile: number, paid: Amounts, body = state.bodyId, where: 'surface' | 'orbit' = 'surface'): Colony {
+  const orbit = where === 'orbit', c = emptyColony(state, where, `${bodyOf(state, body).name} ${orbit ? '우주 거점' : '거점'}`, body);
+  if (orbit) c.rings = 1;
+  c.facilities.push(makeFacility(state, orbit ? 'control' : 'base', tile, paid));
   state.colonies.push(c);
+  if (orbit) return c;
   reveal(state, c.bodyId, distances(surfaceOf(state, c.bodyId), [tile], RULES.explore.baseRadius).keys(), c.id);
   return c;
 }
@@ -109,16 +111,33 @@ export function foundColony(state: GameState, tile: number, paid: Amounts): Colo
 export function abandonColony(state: GameState, colony: Colony): string | null {
   const why = abandonProblem(state, colony);
   if (why) return why;
-  const { body } = siteOf(state, colony), A = RULES.abandon, air = body.atm !== 'none' && body.atm !== 'suit';
+  const { body } = siteOf(state, colony), orbit = colony.kind === 'orbit', B = RULES.space.abandon, A = RULES.abandon, air = body.atm !== 'none' && body.atm !== 'suit';
   const far = air ? [0, 1] : A.distance.find((x) => body.flux >= x.flux)!.rate;
-  const rate = inRange(A.day, random(state)) + inRange(far, random(state)) + inRange(A.atmosphere[body.atm], random(state));
+  const rate = orbit ? B.rate * 100 : inRange(A.day, random(state)) + inRange(far, random(state)) + inRange(A.atmosphere[body.atm], random(state));
   state.missions = state.missions.filter((m) => m.colonyId !== colony.id);
   for (const f of colony.facilities) f.demolishing = false;
   for (const m of [colony.drones, colony.androids]) { m.stored += m.active; m.active = 0; }
-  colony.abandoned = { day: state.day, rate: rate / 100 };
+  colony.abandoned = { day: state.day, rate: rate / 100, ...(orbit ? { fall: state.day + Math.round(inRange(B.decay, random(state)) * RULES.time.daysPerMonth) } : {}) };
   colony.alerts = {}; colony.shortages = {}; colony.forecast = []; colony.wasteHeat = 0; colony.autoThaw = 0;
   addLog(state, 'warn', `${colony.name}을 버림`, colony.id);
   return null;
+}
+/** 버린 우주 거점이 궤도에서 떨어진다 (4.5). 대기가 엷으면 잔해가 지표의 빈 타일 하나를 막는다 */
+export function fallStations(state: GameState) {
+  for (const c of [...state.colonies]) {
+    if (!c.abandoned?.fall || state.day < c.abandoned.fall || state.missions.some((m) => m.kind === 'expedition' && m.to === c.id)) continue;
+    const b = bodyOf(state, c.bodyId), hits = b.cols > 0 && (b.atm === 'none' || b.atm === 'suit');
+    let tile: number | undefined;
+    if (hits) {
+      const s = surfaceOf(state, b.id), used = new Set(state.colonies.filter((x) => x.kind === 'surface' && x.bodyId === b.id).flatMap((x) => x.facilities.map((f) => f.tile))), free = s.land.filter((i) => !used.has(i) && !state.debris[b.id]?.includes(i));
+      tile = free[Math.floor(random(state) * free.length)];
+      if (tile !== undefined) state.debris[b.id] = [...state.debris[b.id] ?? [], tile];
+    }
+    state.colonies = state.colonies.filter((x) => x !== c);
+    state.missions = state.missions.filter((m) => m.colonyId !== c.id);
+    delete state.heat[`o${c.id}`];
+    addLog(state, 'warn', hits ? `버려진 ${c.name}이 지표에 추락해 타일 하나가 막힘` : `버려진 ${c.name}이 대기에서 타 버림`, state.colonies.find((x) => x.kind === 'surface' && x.bodyId === b.id)?.id, tile, true);
+  }
 }
 /** 재건 미션이 도착한 날, 버려진 동안의 손실을 한꺼번에 굴린다 */
 export function reopenColony(state: GameState, c: Colony) {

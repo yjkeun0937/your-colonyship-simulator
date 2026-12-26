@@ -74,19 +74,21 @@ export function hydroEnergy(s: Surface, tile: number) {
 
 /** 지을 수 없으면 이유, 지을 수 있으면 null (7.6) */
 export function placeProblem(s: Surface, tile: number, def: FacilityDef): string | null {
-  if (def.place === 'ship') return '개척선에만 있는 시설';
+  if (def.place === 'ship') return '우주에만 있는 시설';
   if (s.cover[tile] === 'lavaSea') return '용암 바다에는 지을 수 없음';
   const wet = s.water[tile] === 1, { atm, gravity } = s.body;
   if (s.waterKind[tile] === 'open' && def.id !== 'waterPump') return '드러난 바다에는 수자원 채취소만 지을 수 있음';
   if (def.place === 'water' && !wet) return '물 타일에만 지을 수 있음';
   if (wet && def.place !== 'water' && def.place !== 'any') return '물 타일에는 지을 수 없음';
   if (def.place === 'breath' && atm !== 'breathable' && atm !== 'mask') return '호흡 가능·마스크 대기에서만 지을 수 있음';
+  if (def.place === 'gas') return '가스 행성 궤도의 우주 거점에만 지을 수 있음';
+  if (def.place === 'lowg' && gravity > RULES.space.lowGravity) return `중력 ${RULES.space.lowGravity} G 이하인 천체와 우주에만 지을 수 있음`;
   if (def.place === 'vacuum' && atm !== 'none') return '대기 없는 천체에서만 지을 수 있음';
   if ((def.place === 'breath' && def.housing || def.place === 'human') && gravity > 1.5) return '사람이 살 수 없는 중력(1.5 G 초과)';
   if (def.tile && tileValue(s, tile, def.tile) <= 0) {
     if (def.tile === 'geo') return '화산·간헐천·단층대에만 지을 수 있음';
-    if (def.tile === 'fission') return '우라늄 광맥에만 지을 수 있음';
-    if (def.tile === 'carbon') return 'C형 소행성 추락지에만 지을 수 있음';
+    if (def.tile === 'fission') return '우라늄 광맥과 소행성에만 지을 수 있음';
+    if (def.tile === 'carbon') return '소행성과 C형 소행성 추락지에만 지을 수 있음';
     if (def.tile === 'farm') return '경작할 수 없는 땅';
     return '이 타일의 효율이 0';
   }

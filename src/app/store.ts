@@ -5,14 +5,16 @@ import { lookAhead, type Shortfall } from '../sim/forecast';
 import { advanceDay } from '../sim/tick';
 import { settleLabor, spareLabor } from '../sim/missions';
 import { newGame } from '../sim/state';
-import { emptyCargo, fleet, orderExpedition, surfaceColony, type ExpeditionDraft, type TransportDraft } from '../sim/transport';
+import { emptyCargo, fleet, oneOrder, orderExpedition, surfaceColony, orbitColony, type ExpeditionDraft, type TransportDraft } from '../sim/transport';
+import { inSpace } from '../sim/site';
+import { voyageDays } from '../sim/ships';
 import type { Cargo, Colony, GameState, WorldOptions } from '../sim/types';
 import { LIFE_WORDS, bodiesOf, bodyOf, howFor, stageOf } from '../sim/explore';
 import { hasLife } from '../world';
 import { loadAuto, saveAuto } from './save';
 
 export type Screen = 'title' | 'setup' | 'game';
-export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions';
+export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions' | 'ships';
 export const screen = signal<Screen>('title');
 export const tab = signal<Tab>('map');
 /** 게임 상태는 그 자리에서 바뀌고, rev가 오르면 화면을 다시 그린다 */
@@ -31,27 +33,57 @@ export const dialog = signal<{ title: string; lines: string[]; ok: string; actio
 let game: GameState | null = null;
 export const state = () => game!;
 export const hasGame = () => game !== null;
-/** 보고 있는 곳: 3D 항성계, 개척선, 천체의 지표. 지표에는 아직 거점이 없을 수 있다 */
-export type Place = 'system' | 'ship' | 'surface';
-export const place = signal<Place>('ship');
+/** 보고 있는 곳: 3D 항성계, 개척선이나 우주 거점, 천체의 지표. 뒤의 둘에는 아직 거점이 없을 수 있다 */
+export type Place = 'system' | 'space' | 'surface';
+export const place = signal<Place>('space');
+/** 보고 있는 개척선이나 우주 거점. null이면 mapBody 궤도에 세울 우주 거점의 자리 */
+export const spaceId = signal<number | null>(null);
+/** 마지막으로 본 거점. 항성계를 보는 동안 상단 바가 보여 준다 */
+const lastColony = signal(0);
 /** 3D 항성계에서 고른 천체와, 지도로 보고 있는 천체 */
 export const pickedBody = signal<string | null>(null);
 export const mapBody = signal('');
-/** 개척선이 머무는 천체의 지도를 보고 있는지 */
-export const atHome = () => mapBody.value === game!.bodyId;
 export const canMap = (id: string) => stageOf(game!, id) === 2 && bodyOf(game!, id).cols > 0;
 export const shipColony = () => game!.colonies.find((c) => c.kind === 'ship')!;
-/** 가동 중인 지표 거점 */
-export const landColony = () => { const c = surfaceColony(game!); return c && !c.abandoned ? c : null; };
-/** 탭과 상단 바가 보여 주는 거점. 지표에 거점이 없으면 개척선이다 */
-export const colony = (): Colony => (place.value === 'surface' && atHome() ? landColony() : null) ?? shipColony();
-export const colonyById = (id: number) => game!.colonies.find((c) => c.id === id);
+export const colonyById = (id: number | null) => game!.colonies.find((c) => c.id === id);
+/** 보고 있는 자리의 거점. 버려진 거점도 돌려준다 */
+export const hereColony = (): Colony | null => (place.value === 'surface' ? surfaceColony(game!, mapBody.value) : place.value === 'space' ? colonyById(spaceId.value) : undefined) ?? null;
+/** 보고 있는 자리에서 가동 중인 거점 */
+export const liveHere = () => { const c = hereColony(); return c && !c.abandoned ? c : null; };
+/** 탭과 상단 바가 보여 주는 거점. 보고 있는 자리에 거점이 없으면 마지막으로 본 거점이다 */
+export const colony = (): Colony => { const c = liveHere(); if (c) return c; const last = colonyById(lastColony.value); return last && !last.abandoned ? last : shipColony(); };
+/** 그 거점에 자재와 사람을 보내기 가장 가까운 다른 거점. 같은 천체, 개척선, 빨리 닿는 순서. docked면 놀고 있는 화물선이 있는 곳을 먼저 본다 */
+export function nearest(body: string, not: number | null = null, docked = false): Colony | null {
+  const list = game!.colonies.filter((c) => !c.abandoned && c.id !== not), days = (c: Colony) => voyageDays(game!, 1, c.bodyId, body) + (inSpace(c) ? 0 : 0.5) + (c.kind === 'ship' ? -0.1 : 0) + (docked && c.bodyId !== body && !game!.ships.some((x) => x.at === c.id && x.mission === null) ? 1e5 : 0);
+  return list.length ? list.reduce((a, c) => (days(c) < days(a) ? c : a)) : null;
+}
+export const colonyIcon = (c: Colony) => ({ ship: '🚀', orbit: '🛰', surface: '🏙' })[c.kind];
 export function goTo(where: Place, id = game!.bodyId) {
   if (game!.arriving) where = 'system';
   if (where === 'surface' && !canMap(id)) { pickedBody.value = id; where = 'system'; }
   if (place.value === where && (where !== 'surface' || mapBody.value === id)) return;
+  const now = liveHere();
+  if (now) lastColony.value = now.id;
+  if (where === 'space') { visitColony(shipColony()); return; }
   place.value = where; clearPick(); pickedTile.value = null;
-  if (where === 'surface') mapBody.value = id;
+  if (where === 'surface') { mapBody.value = id; swapDraft(); }
+}
+/** 그 거점의 지도로 간다 */
+export function visitColony(c: Colony) {
+  if (c.kind === 'surface') { goTo('surface', c.bodyId); return; }
+  if (game!.arriving || place.value === 'space' && spaceId.value === c.id) return;
+  const now = liveHere();
+  lastColony.value = c.abandoned ? now?.id ?? lastColony.value : c.id;
+  place.value = 'space'; spaceId.value = c.id; clearPick(); pickedTile.value = null; swapDraft();
+}
+/** 아직 없는 우주 거점의 칸을 보며 함께 실을 모듈을 고른다 */
+export function planOrbit(body: string) {
+  const c = orbitColony(game!, body);
+  if (c) { visitColony(c); return; }
+  const now = liveHere();
+  if (now) lastColony.value = now.id;
+  place.value = 'space'; spaceId.value = null; mapBody.value = body; clearPick(); pickedTile.value = null; swapDraft();
+  draft.value ??= newDraft();
 }
 /** 3D 항성계에서 그 천체를 골라 보여 준다 */
 export function showBody(id: string) { pickedBody.value = id; tab.value = 'map'; goTo('system'); }
@@ -62,7 +94,7 @@ export const scope = signal<'all' | 'here'>('all');
 export function setGame(next: GameState) {
   game = next;
   for (const c of next.colonies) settleLabor(next, c);
-  playing.value = false; tab.value = 'map'; place.value = next.arriving ? 'system' : 'ship'; mapBody.value = next.bodyId; pickedBody.value = null; survey.value = null; draft.value = null; haul.value = null; design.value = null; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
+  playing.value = false; tab.value = 'map'; stash.clear(); draftKey = ''; place.value = next.arriving ? 'system' : 'space'; spaceId.value = lastColony.value = next.colonies[0].id; mapBody.value = next.bodyId; pickedBody.value = null; survey.value = null; draft.value = null; haul.value = null; design.value = null; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
   screen.value = 'game';
   rev.value++;
 }
@@ -111,13 +143,23 @@ export function openSurvey(id: string | null = null, tile: number | null = null)
 let resume = false;
 export function openDesign(kind: 'expedition' | 'transport' | 'survey') { if (!design.value) resume = playing.value; playing.value = false; design.value = kind; }
 export function closeDesign() { design.value = null; if (resume && !game!.over) playing.value = true; resume = false; }
-export function newDraft(): ExpeditionDraft {
-  const ship = shipColony(), land = surfaceColony(game!), spare = spareLabor(game!, ship);
-  return { from: ship.id, to: land?.id ?? null, items: land?.abandoned ? [{ type: 'base', tile: land.facilities.find((f) => f.type === 'base')!.tile, repair: true }] : [],
-    party: { people: 0, drones: Math.min(8, spare.drone), androids: Math.min(2, spare.android) }, ration: 1, shuttles: fleet(game!), partyBack: !!land && !land.abandoned, goodsBack: false };
+/** 자리마다 따로 담아 두는 건설 묶음. 다른 거점을 보고 와도 남아 있다 */
+const stash = new Map<string, ExpeditionDraft>();
+let draftKey = '';
+function swapDraft() {
+  const key = place.value === 'surface' ? `s${mapBody.value}` : spaceId.value === null ? `o${mapBody.value}` : `c${spaceId.value}`;
+  if (key === draftKey) return;
+  if (draft.value?.items.length) stash.set(draftKey, draft.value); else stash.delete(draftKey);
+  draftKey = key; draft.value = stash.get(key) ?? null;
 }
-export function openTransport(from: number, to: number, cargo: Partial<Cargo> = {}) {
-  haul.value = { from, to, cargo: { ...emptyCargo(), ...cargo }, shuttles: Math.max(1, fleet(game!)) };
+/** 보고 있는 자리에 지을 묶음. 자재는 가까운 거점이 낸다 */
+export function newDraft(): ExpeditionDraft {
+  const here = hereColony(), orbit = place.value === 'space', body = here?.bodyId ?? mapBody.value, from = nearest(body, here?.id, true)!, spare = spareLabor(game!, from), center = orbit ? 'control' : 'base';
+  return { from: from.id, to: here?.id ?? null, body, where: orbit ? 'orbit' : 'surface', items: here?.abandoned ? [{ type: center, tile: here.facilities.find((f) => f.type === center)!.tile, repair: true }] : here || !orbit ? [] : [{ type: center, tile: 0 }],
+    party: { people: 0, drones: Math.min(8, spare.drone), androids: Math.min(2, spare.android) }, ration: 1, shuttles: Math.max(1, fleet(game!, body)), partyBack: !!here && !here.abandoned, goodsBack: false, ships: [] };
+}
+export function openTransport(from: number, to: number, cargo: Partial<Cargo> = {}, ships: number[] = []) {
+  haul.value = { from, to, cargo: { ...emptyCargo(), ...cargo }, shuttles: Math.max(1, fleet(game!, colonyById(from)!.bodyId)), ships, round: false, order: oneOrder() };
   openDesign('transport');
 }
 /** 이 묶음을 시작했을 때 완공 뒤 24개월 안에 바닥날 자원 */
@@ -150,6 +192,7 @@ function frame(now: number) {
       if (pauseOnWarning.value && fresh.some((l) => l.stop)) { playing.value = false; debt = 0; break; }
       if (performance.now() > until) { debt = Math.min(debt, 1); break; }
     }
+    if (moved && spaceId.value !== null && !colonyById(spaceId.value)) visitColony(shipColony()); // 보고 있던 우주 거점이 추락함
     if (moved) rev.value++;
     const year = Math.floor(game.day / daysPerMonth / monthsPerYear);
     if (year !== savedYear) { savedYear = year; void autosave(); }
