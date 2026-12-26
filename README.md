@@ -19,6 +19,7 @@ npm run build    # dist/에 배포용 파일 만들기
 - `src/sim/` 게임 규칙. 화면과 무관한 순수 계산이며, 상태는 그대로 JSON으로 저장됩니다.
 - `src/world/` 항성계와 지형 생성
 - `src/app/`, `src/ui/` 저장, 진행, 화면
+- `src/assets/` 지형 타일 그림(`terrain.webp`)과 히트맵용 선 무늬(`pattern.png`). `python3 tools/tiles/make.py`로 다시 만듭니다(numpy, Pillow 필요).
 - `tests/` 시험. `autoplay.ts`는 도착부터 자동으로 진행하며 막히는 곳을 찾습니다.
 - `tools/world-generator/` 지형 생성기 도구(별도 웹 페이지)
 
