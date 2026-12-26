@@ -136,7 +136,7 @@ function Plan({ s, tile, type, far }: { s: Site; tile: number | null; type: stri
   const g = state(), c = colony(), from = source(far), d = facilityDef(type), problem = tile === null ? null : problemAt(s, tile, type, far);
   const cost = tile === null ? d.cost : costAt(s, tile, d), room = laborRoom(c, g.missions), build = Math.max(0, crewSize(spareLabor(g, c))), after = report().after, inputs = siteInputs(d, s, tile);
   return <section class="plan"><h3>{d.icon} {nameIn(far ? null : c, type)} {far ? '묶음에 담기' : '짓기'}</h3>
-    {tile === null ? <p class="muted">지도에서 밝은 칸을 누르면 {far ? '건설 묶음에 담습니다' : '바로 건설합니다'}.{d.tile && s.surface ? ' 큰 숫자는 그 칸의 효율, 작은 숫자는 건설비 배율입니다.' : ' 어느 칸이든 산출은 같습니다.'}</p> : problem ? <p class="warn">{problem}</p> : null}
+    {tile === null ? <p class="muted">지도에서 밝은 칸을 고른 뒤 아래 버튼을 누르세요.{d.tile && s.surface ? ' 큰 숫자는 그 칸의 효율, 작은 숫자는 건설비 배율입니다.' : ' 어느 칸이든 산출은 같습니다.'}</p> : problem ? <p class="warn">{problem}</p> : null}
     {tile !== null && !problem && entries(d.outputs).map(([r]) => { const v = outputTrace(d, s, tile, r, []).reduce((a, x) => (x[1] === '×' ? a * x[2] : x[2]), 0); return <Row key={r} name="예상 산출"><Tip body={() => <Trace title="예상 산출" rows={outputTrace(d, s, tile, r, [])} total={num(v)} unit="" />}><b class="pos">{resource[r].name} {num(v)} / 월</b></Tip></Row>; })}
     {!far && d.grade !== 'auto' && <Row name={`가동 관리력 (${GRADE[d.grade]})`}><b class={room[d.grade] < 1 ? 'bad' : ''}>{signedInt(room[d.grade])}</b>/1</Row>}
     {far && d.grade !== 'auto' && <Row name="가동 관리력">1 ({GRADE[d.grade]})</Row>}
@@ -146,7 +146,7 @@ function Plan({ s, tile, type, far }: { s: Site; tile: number | null; type: stri
     <Costs cost={cost} stock={from.stock} keep={(r) => reserveOf(g, from, r)} />
     {!far && <><Row name="👷 공사 관리력"><b class={build < d.crew * invest.value ? 'bad' : ''}>{build}</b>/{d.crew * invest.value}</Row>
       <InvestButtons days={buildTime(type)} value={invest.value} onPick={(n) => { invest.value = n; }} /></>}
-    {tile !== null && !problem && <button class="main" onClick={() => put(tile, type, far)}>{far ? '묶음에 담기' : '건설'}</button>}
+    <button class="main" disabled={tile === null || !!problem} onClick={() => put(tile!, type, far)}>{tile === null ? '타일을 고르세요' : problem ? '이곳에는 지을 수 없음' : far ? '묶음에 담기' : '건설'}</button>
   </section>;
 }
 function problemAt(s: Site, tile: number, type: string, far: boolean): string | null {
@@ -168,8 +168,16 @@ function BuildTip({ s, tile, type, far, move }: { s: Site; tile: number; type: s
     <div class="sum"><span>{move ? '옮기는 비용' : '건설비'} ({far ? `${from.name} 비축` : '현재량'}/필요량)</span><span>배율 <b class={costTone(k)}>{times(k)}</b></span></div>
     {entries(cost).map(([r, v]) => <Row key={r} name={`${resource[r].icon} ${resource[r].name}`}><b class={from.stock[r] - reserveOf(g, from, r) < v ? 'bad' : ''}>{num(from.stock[r])}</b>/{num(v)}<small class="muted"> ({num(d.cost[r]!)} × {pct(k)})</small></Row>)}
     {!far && <Row name="👷 공사 관리력">{crewSize(spareLabor(g, c))}/{d.crew * (move ? 1 : invest.value)}</Row>}
-    {move ? <p class="pos">{Math.round(d.days * (1 + RULES.construction.demolishTime))}일 동안 멈춥니다. 왼쪽 클릭으로 옮깁니다.</p> : far ? <p class="pos">왼쪽 클릭으로 건설 묶음에 담습니다.</p> : missing.length ? <p class="warn">바로 시작할 수 없음. 모자람: {missing.join(', ')}. 누르면 대기로 등록합니다.</p> : <p class="pos">바로 건설 가능 · {Math.round(buildDays(type, invest.value))}일. 왼쪽 클릭으로 시작합니다.</p>}
+    {move ? <p class="pos">{Math.round(d.days * (1 + RULES.construction.demolishTime))}일 동안 멈춥니다. 옮기기 버튼을 누르면 시작합니다.</p> : far ? <p class="pos">누르면 이 타일을 고릅니다.</p> : missing.length ? <p class="warn">바로 시작할 수 없음. 모자람: {missing.join(', ')}. 건설 버튼을 누르면 대기로 등록합니다.</p> : <p class="pos">바로 건설 가능 · {Math.round(buildDays(type, invest.value))}일. 누르면 이 타일을 고릅니다.</p>}
   </div>;
+}
+/** 옮겨 짓기: 새 자리를 고르고 버튼을 눌러야 시작한다 */
+function MovePlan({ s, tile, f }: { s: Site; tile: number | null; f: Facility }) {
+  const to = tile === null || tile === f.tile ? null : tile, problem = to === null ? null : problemAt(s, to, f.type, false);
+  return <section class="plan"><h3>{facilityDef(f.type).icon} {nameIn(colony(), f.type)} 옮겨 짓기</h3>
+    {to === null ? <p class="muted">지도에서 새 자리를 고른 뒤 아래 버튼을 누르세요.</p> : <BuildTip s={s} tile={to} type={f.type} far={false} move={f} />}
+    <button class="main" disabled={to === null || !!problem} onClick={() => { if (act((x, k) => orderMove(x, k, f.id, to!))) moving.value = null; }}>{to === null ? '새 자리를 고르세요' : problem ? '이곳에는 지을 수 없음' : '옮기기'}</button>
+    <button class="cancel" onClick={clearPick}>그만두기</button></section>;
 }
 function put(tile: number, type: string, far: boolean) {
   if (far) {
@@ -217,8 +225,6 @@ function ShipTab() {
   const cell = tile === null ? undefined : cells[tile], facility = c.facilities.find((f) => f.tile === tile), work = tile === null ? undefined : missionAt(g, c, tile), mover = c.facilities.find((f) => f.id === moving.value);
   const pick = (i: number, clientY: number) => {
     placeBox(clientY);
-    if (mover) { if (act((x, k) => orderMove(x, k, mover.id, i))) moving.value = null; }
-    else if (type && !tileProblem(g, c, i, type)) put(i, type, false);
     pickedTile.value = i;
   };
   const hover = (i: number | null, x: number, y: number) => {
@@ -229,8 +235,8 @@ function ShipTab() {
   };
   const whole = cell && !facility && !c.hull!.removed.includes(tile!);
   return <div class="maptab"><BuildPanel site={s} c={c}>
-    {type ? <Plan s={s} type={type} tile={tile !== null && !facility && !work ? tile : null} far={false} />
-      : <><section><h3>건설</h3><p class="muted">아래에서 모듈을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 누르면 바로 건설합니다.</p></section><Dismantle ship={c} /></>}
+    {mover ? <MovePlan s={s} tile={tile} f={mover} /> : type ? <Plan s={s} type={type} tile={tile !== null && !facility && !work ? tile : null} far={false} />
+      : <><section><h3>건설</h3><p class="muted">아래에서 모듈을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 고르고 건설 버튼을 누르면 시작합니다.</p></section><Dismantle ship={c} /></>}
   </BuildPanel><div class="mapwrap">
     <ShipView departure={g.departure} ship={c} report={report()} works={worksOf(g, c)} selected={tile} buildable={type ? (i) => !tileProblem(g, c, i, type) : mover ? (i) => !tileProblem(g, c, i, mover.type) : null} onPick={pick} onHover={hover} />
     {tile !== null && (work || facility || whole) && <TileBox>
@@ -246,7 +252,7 @@ function ShipTab() {
 function ModeBar() {
   const type = pickedFacility.value, move = moving.value !== null;
   if (!move && !type) return null;
-  return <div class="mode">{move ? '새 자리를 고르세요' : `${nameIn(where.value === 'ship' ? shipColony() : null, type!)}: 누르는 칸마다 ${where.value === 'surface' && isFar() ? '묶음에 담기' : '등록'}`} · Esc로 끝내기</div>;
+  return <div class="mode">{move ? '옮겨 짓기: 새 자리를 고르세요' : `${nameIn(where.value === 'ship' ? shipColony() : null, type!)}: 지을 타일을 고르세요`} · Esc로 끝내기</div>;
 }
 const best = new Map<string, number>();
 /** 추천 자리. 지도를 처음 열 때 보여 준다 */
@@ -260,9 +266,6 @@ function SurfaceTab() {
   const ghosts = d?.items.filter((x) => !x.repair).map((x) => ({ tile: x.tile, type: x.type, label: '묶음', wait: true, ghost: true })) ?? [];
   const pick = (i: number, clientY: number) => {
     placeBox(clientY);
-    const busy = shown?.facilities.some((f) => f.tile === i) || missionAt(g, shown, i) || d?.items.some((x) => x.tile === i);
-    if (mover) { if (act((x, k) => orderMove(x, k, mover.id, i))) moving.value = null; }
-    else if (type && !busy) { const why = problemAt(site, i, type, far); if (!why) put(i, type, far); else act(() => why); }
     pickedTile.value = i;
   };
   const hover = (i: number | null, x: number, y: number) => {
@@ -277,8 +280,8 @@ function SurfaceTab() {
       {ruin && !opening && <section><h3>{ruin.name} <small>버려짐</small></h3><p class="muted">재건 미션이 도착하면 버려 둔 기간만큼 손실을 계산합니다. 거점 기지를 복구하면 다시 쓸 수 있습니다.</p>
         <button class="main" onClick={() => { draft.value = newDraft(); openDesign('expedition'); }}>재건 미션 보내기</button></section>}
       {land && <label class="check"><input type="checkbox" checked={remote.value} onChange={(e) => { remote.value = e.currentTarget.checked; }} /> 개척선의 자재로 짓기 (건설 묶음)</label>}
-      {type ? <Plan s={site} type={type} far={far} tile={tile !== null && !facility && !work && !item ? tile : null} />
-        : <section><h3>건설</h3><p class="muted">아래에서 시설을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 누르면 {far ? '건설 묶음에 담습니다' : '바로 건설합니다'}.</p><p class="muted">시설을 고르지 않고 타일을 누르면 지형과 효율이 나옵니다.</p><p class="muted">휠: 확대·축소 · 끌기: 이동. 동서 끝은 이어져 있습니다.</p></section>}
+      {mover ? <MovePlan s={site} tile={tile} f={mover} /> : type ? <Plan s={site} type={type} far={far} tile={tile !== null && !facility && !work && !item ? tile : null} />
+        : <section><h3>건설</h3><p class="muted">아래에서 시설을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 고르고 {far ? '묶음에 담기' : '건설'} 버튼을 누르세요.</p><p class="muted">시설을 고르지 않고 타일을 누르면 지형과 효율이 나옵니다.</p><p class="muted">휠: 확대·축소 · 끌기: 이동. 동서 끝은 이어져 있습니다.</p></section>}
     </BuildPanel>
     <div class="mapwrap">
       <div class="heats">{HEATS.map((k) => <button key={k} class={!type && heatmap.value === k ? 'on' : ''} onClick={() => { heatmap.value = k; clearPick(); }}>{k === 'terrain' ? '지형' : k === 'build' ? '건설비' : METRICS[k].name}</button>)}</div>

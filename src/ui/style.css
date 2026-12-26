@@ -43,8 +43,8 @@ input[type=range] { width: 100%; padding: 0; accent-color: #4d95d3; }
 
 .maptab { flex: 1; min-height: 0; display: flex; }
 .palette { width: 330px; flex: none; padding: 12px; display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); }
-.plan-area { flex: 0 1 460px; min-height: 0; overflow-y: auto; margin-bottom: 9px; padding-bottom: 6px; border-bottom: 1px solid var(--line); } .plan-area section { margin-bottom: 14px; } .plan-area section > p { margin: 5px 0; } .plan-area h3 { margin-bottom: 4px; } .plan-area > .check { margin-bottom: 8px; }
-.plan-area .plan { margin-bottom: 0; font-size: 13px; } .plan .row { padding: 2px 0; } .plan h4 { margin-top: 8px; } .plan-area .main { width: 100%; margin-top: 9px; padding: 8px; } .plan .main { position: sticky; bottom: 0; }
+.plan-area { flex: 0 1 460px; min-height: 0; overflow-y: auto; margin-bottom: 9px; border-bottom: 1px solid var(--line); } .plan-area section { margin-bottom: 14px; } .plan-area section > p { margin: 5px 0; } .plan-area h3 { margin-bottom: 4px; } .plan-area > .check { margin-bottom: 8px; }
+.plan-area .plan { margin-bottom: 0; font-size: 13px; } .plan .row { padding: 2px 0; } .plan h4 { margin-top: 8px; } .plan-area .main { width: 100%; margin-top: 9px; padding: 8px; } .plan .main { position: sticky; bottom: 0; margin-bottom: 8px; box-shadow: 0 0 0 8px var(--panel); } .plan .main:disabled { opacity: 1; color: var(--muted); background: #1a2531; border-color: #2e3d4f; } .plan .cancel { width: 100%; }
 .search { display: flex; gap: 6px; margin-bottom: 7px; flex: none; } .search input { flex: 1; }
 .groups { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-bottom: 7px; flex: none; } .groups button { padding: 4px 0; font-size: 12.5px; border-bottom: 3px solid var(--c); }
 .grid { display: grid; grid-template-columns: repeat(5, 1fr); grid-auto-rows: 61px; gap: 4px; min-height: 191px; margin-bottom: 7px; flex: none; } .grid .tip { display: grid; } .grid > p { grid-column: 1 / -1; }
