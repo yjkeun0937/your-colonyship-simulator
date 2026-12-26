@@ -255,8 +255,11 @@ def swell(r):
 # ───────────────────────── 히트맵용 선 무늬 (흰 선, 검은 바탕)
 B = 4; bw, bh = W * B, H * B
 class Pen:
-    def __init__(s, r): s.im = Image.new('L', (bw, bh), 0); s.d = ImageDraw.Draw(s.im); s.r = r
-    def line(s, pts, t=1.0, v=255): s.d.line([(x * bw, y * bw) for x, y in pts], fill=v, width=max(1, round(t * 9)), joint='curve')
+    """small = 지도를 축소했을 때 쓰는 무늬. 선이 더 굵고, 가는 결은 그리지 않는다"""
+    def __init__(s, r, small=False): s.im = Image.new('L', (bw, bh), 0); s.d = ImageDraw.Draw(s.im); s.r = r; s.small = small; s.fine = True; s.at = (0, 0, 1)
+    def line(s, pts, t=1.0, v=255):
+        if s.small and not s.fine and t < .95: return
+        ox, oy, k = s.at; s.d.line([((ox + x * k) * bw, (oy + y * k) * bw) for x, y in pts], fill=v, width=round(24 if s.small else t * 13), joint='curve')
     def arc(s, x, y, rx, ry, a, b, t=1.0): s.line([(x + math.cos(q) * rx, y + math.sin(q) * ry) for q in np.linspace(a, b, 22)], t)
     def dot(s, x, y, k): s.d.ellipse([(x - k) * bw, (y - k) * bw, (x + k) * bw, (y + k) * bw], fill=255)
     def shape(s, pts, t=1.0):
@@ -285,6 +288,7 @@ def glyph(p, name, x, y, k):
     elif name in ('rock', 'dryRock', 'icecliff', 'icecrack'): p.line(zig(r, x - k * .8, y + k * .5, x + k * .7, y - k * .5, 3, k * .25), .8); p.line([(x, y), (x + k * .5, y + k * .55)], .8)
 def carpet(p, name):
     r = p.r
+    if p.small: return carpet_small(p, name)
     if name in ('desert', 'drySand'):
         n = 5 if name == 'desert' else 7
         for i in range(n):
@@ -313,15 +317,32 @@ def carpet(p, name):
         for x, y in grid(r, nx, ny, .02): glyph(p, name, x, y + k * .5, k * (r.uniform(.6, 1.3) if name == 'regolith' else 1))
         if name == 'cloud':
             for y in (.3, .72, 1.02): q = [(x, y + math.sin(x * 16) * .022) for x in np.linspace(.08, .92, 40)]; p.d.line([(a * bw, b * bw) for a, b in q], fill=0, width=44); p.line(q, 1.0)
+def web(p, r, n, warp, line):
+    a, e, idx, k = cells(r, n, warp); p.im.paste(Image.fromarray(np.uint8(255 * step(line, line * .6, e))).resize((bw, bh), Image.BICUBIC)); p.d = ImageDraw.Draw(p.im)
+def carpet_small(p, name):
+    r = p.r
+    if name in ('desert', 'drySand', 'ash', 'lavaSea'):
+        n, amp = {'desert': (3, .05), 'drySand': (4, .05), 'ash': (4, .02), 'lavaSea': (4, .075)}[name]
+        for i in range(n): p.line([(x, (i + .5) / n * RT + math.sin(x * (9 if name != 'lavaSea' else 14) + i * 2) * amp) for x in np.linspace(0, 1, 40)])
+        if name == 'ash': [p.dot(x, y, .028) for x, y in grid(r, 4, 3)]
+    elif name == 'basalt':
+        for row in range(-1, 6):
+            for q in range(-1, 4): glyph(p, name, (q + (.5 if row % 2 else 0)) * .37, row * .32, .305)
+    elif name in ('dryRock', 'frostSoil', 'icecrack', 'rock', 'icecliff', 'lava'): web(p, r, {'dryRock': 9, 'frostSoil': 7, 'icecrack': 4, 'rock': 6, 'icecliff': 5, 'lava': 6}[name], 24, 13)
+    else:
+        nx, ny, k = {'grass': (3, 4, .16), 'steppe': (2, 4, .19), 'forest': (3, 3, .19), 'jungle': (2, 3, .21), 'cloud': (2, 3, .20), 'barrenHigh': (3, 3, .20), 'dryHigh': (3, 3, .20), 'tundra': (3, 4, .24), 'ice': (2, 3, .26), 'icefield': (3, 4, .20), 'regolith': (2, 3, .22), 'shadeIce': (2, 3, .22)}[name]
+        for x, y in grid(r, nx, ny): glyph(p, name, x, y + k * .4, k)
 def mount(p, x, y, a, b, snow_=False):
     r = p.r; left = zig(r, x - a, y + b, x, y, 4, a * .07); right = zig(r, x, y, x + a, y + b, 4, a * .07); p.shape(left + right[1:], 1.35)
     p.line(zig(r, x, y, x + a * .12, y + b * .8, 4, a * .08), .9)
     for i in range(1, 5): t = i / 5 + .1; p.line([(x + a * t * .92, y + b * t), (x + a * t * .55, y + b * min(1, t + .24))], .8)
     if snow_: p.line([(x - a * .34, y + b * .34), (x - a * .15, y + b * .27), (x - a * .02, y + b * .42), (x + a * .14, y + b * .28), (x + a * .34, y + b * .34)], .9)
-def pattern(name, form, r):
-    p = Pen(r)
+def pattern(name, form, r, small=False):
+    p = Pen(r, small); p.fine = form == 0
     if form == 0: carpet(p, name); return p.im
-    sprinkle = lambda pts, k=.085: [glyph(p, name, x, y, k) for x, y in pts]
+    def sprinkle(pts, k=.085):
+        if not small: [glyph(p, name, x, y, k) for x, y in pts]
+        elif form in (3, 6): p.fine = True; glyph(p, name, .5, .62, .17)   # 축소용은 고원 위에 지표 무늬 하나만
     if form == 1:
         for x, y, a in ((.28, .34, .21), (.72, .36, .2), (.5, .62, .25), (.2, .84, .2), (.78, .86, .2)): p.shape([(x + math.cos(q) * a, y + math.sin(q) * a * .75) for q in np.linspace(math.pi, 2 * math.pi, 24)], 1.35); p.arc(x + a * .1, y, a * .62, a * .45, -1.2, -.25, .8); sprinkle([(x - a * .3, y - a * .12), (x + a * .25, y - a * .06)], .06)
         sprinkle([(.5, .24), (.5, 1.0), (.5, .78)])
@@ -341,23 +362,29 @@ def pattern(name, form, r):
         for y0 in (.26, .56, .87):
             top = [(x, y0 + math.sin(x * 6 + y0 * 9) * .03 - x * .06 + .03) for x in np.linspace(0, 1, 24)]; p.line(top, 1.5)
             for x, y in top: p.line([(x, y), (x + r.uniform(-.01, .01), y + r.uniform(.07, .15))], .8)
+            if small: [p.line([(x, y), (x, y + .13)]) for x, y in top[2::5]]
         sprinkle([(.3, .2), (.6, .48), (.35, .8), (.7, .8), (.5, 1.08)], .07)
     elif form == 4: [mount(p, *m) for m in ((.32, .16, .19, .28), (.70, .22, .19, .28), (.5, .46, .22, .32), (.2, .62, .17, .25), (.8, .64, .18, .26))]; sprinkle([(.5, .95), (.34, 1.0), (.66, 1.0), (.5, .32)], .075)
-    elif form == 7: [mount(p, .88 - .78 * i / 6, .14 + .42 * i / 6, .17, .30) for i in range(7)]; sprinkle([(.62, .86), (.8, .72), (.5, 1.02), (.2, .3), (.34, .22)], .08)
+    elif form == 7: [mount(p, .88 - .78 * i / n, .14 + .42 * i / n, .17 if n == 6 else .22, .30 if n == 6 else .36) for n in [3 if small else 6] for i in range(n + 1)]; sprinkle([(.62, .86), (.8, .72), (.5, 1.02), (.2, .3), (.34, .22)], .08)
     else: [mount(p, *m, True) for m in ((.24, .18, .24, .44), (.77, .15, .25, .46), (.5, .06, .28, .60), (.5, .50, .36, .52))]
     return p.im
-def sea(name, r):
-    p = Pen(r)
-    if name == 'near':
+def sea(name, r, small=False):
+    p = Pen(r, small)
+    if small and name in ('near', 'open'):
+        for x, y in grid(r, 2, 5): p.line([(x + q, y + math.sin(q * 22) * .035) for q in np.linspace(-.17, .17, 24)])
+        if name == 'open': poly(p, r, .36, .42, .19, 6); poly(p, r, .68, .8, .19, 6)
+    elif small and name == 'seaice': web(p, r, 5, 30, 13)
+    elif name == 'near':
         for x, y in grid(r, 3, 9, .012): p.line([(x + q, y + math.sin(q * 36) * .017) for q in np.linspace(-.105, .105, 24)], 1.0)
     elif name == 'deep':
-        for x, y in grid(r, 2, 4, .0):
+        for x, y in [(0, 0)] * 2 if small else grid(r, 2, 4, .0):
+            if small: p.at = (.50, .33 if p.at[2] == 1 else .87, 1.75)
             k = .235; back = [(x - k + q * k * 1.45, y + .13 - .235 * math.sin(q * 1.5708) ** 1.7) for q in np.linspace(0, 1, 16)]; ex, ey = back[-1]
             curl = [(ex + math.sin(q) * .075 * (1 - q * .10), ey + .075 - math.cos(q) * .075 * (1 - q * .10)) for q in np.linspace(0, 4.3, 22)]
             p.line(back + curl, 1.6); p.line([(ex + .02, ey + .165), (ex + .07, ey + .20), (ex + .14, ey + .21)], 1.3)
-            for g in (.045, .09): p.line([(x - k * .55 + g + q * k * .75, y + .13 - .15 * math.sin(q * 1.5708) ** 1.7 + g * .35) for q in np.linspace(.1, 1, 12)], .8)
+            for g in () if small else (.045, .09): p.line([(x - k * .55 + g + q * k * .75, y + .13 - .15 * math.sin(q * 1.5708) ** 1.7 + g * .35) for q in np.linspace(.1, 1, 12)], .8)
     elif name == 'lake':
-        for i, k in enumerate((.12, .22, .32, .42)): p.arc(.5, RT / 2, k, k * .62, .2 + i, 2.7 + i, 1.0); p.arc(.5, RT / 2, k, k * .62, 3.3 + i, 5.7 + i, 1.0)
+        for i, k in enumerate((.16, .38) if small else (.12, .22, .32, .42)): p.arc(.5, RT / 2, k, k * .62, .2 + i, 2.7 + i, 1.0); p.arc(.5, RT / 2, k, k * .62, 3.3 + i, 5.7 + i, 1.0)
     elif name == 'open':
         for x, y in grid(r, 3, 8, .012): p.line([(x + q, y + math.sin(q * 36) * .017) for q in np.linspace(-.09, .09, 24)], .9)
         for x, y, k in ((.3, .35, .13), (.7, .55, .15), (.36, .85, .14)): poly(p, r, x, y, k, 6)
@@ -377,7 +404,7 @@ def seed(*k): return np.random.default_rng([sum(ord(c) * (i + 7) for i, c in enu
 def bake(job):
     kind, name, form, v = job
     if kind == 'pattern':
-        im = (sea(name, seed(name, v)) if name in WATERS else pattern(name, form, seed(name, form, v))).resize((W, H), Image.LANCZOS); a = np.asarray(im).astype(np.float32); m = np.asarray(Image.fromarray(np.uint8(step(2, 5, EDGE) * 255)).resize((W, H), Image.BOX)) / 255
+        im = (sea(name, seed(name, v), v == 1) if name in WATERS else pattern(name, form, seed(name, form, 0), v == 1)).resize((W, H), Image.LANCZOS); a = np.asarray(im).astype(np.float32); m = np.asarray(Image.fromarray(np.uint8(step(2, 5, EDGE) * 255)).resize((W, H), Image.BOX)) / 255
         return np.uint8(np.clip(a * m, 0, 255))
     rgb = water(name, seed(name, v)) if name in WATERS else terrain(name, form, seed(name, form, v)); rgb = np.clip(rgb, 0, 255)
     rgb = np.clip(rgb * (1 + SHINE * .30 * step(7, 1, EDGE))[..., None], 0, 255); alpha = step(-.5, 1.5, EDGE) * 255
@@ -387,15 +414,15 @@ def ink_png(gray):
     im = Image.fromarray(np.uint8(np.round(np.asarray(gray) / 17)), 'P'); im.putpalette([255] * 48); return im
 def main():
     only = sys.argv[1:]; keys = [(n, int(f)) for n, fs in COVERS.items() if not only or n in only for f in fs] + [(n, 0) for n in WATERS if not only or n in only]
-    art = [('art', n, f, v) for n, f in keys for v in range(3 if f == 0 else 2)]; ink = [('pattern', n, f, 0) for n, f in keys]
+    art = [('art', n, f, v) for n, f in keys for v in range(3 if f == 0 else 2)]; ink = [('pattern', n, f, v) for v in (0, 1) for n, f in keys]
     with Pool() as pool: tiles = pool.map(bake, art, 4); lines = pool.map(bake, ink, 4)
     sheet = Image.new('RGBA', (COLS * W, -(-len(art) // COLS) * H)); lined = Image.new('L', (COLS * W, -(-len(ink) // COLS) * H)); index = {}
     for i, (_, n, f, v) in enumerate(art):
-        sheet.paste(Image.fromarray(tiles[i]), (i % COLS * W, i // COLS * H)); q = index.setdefault(n, {}).setdefault(str(f), {'art': i, 'variants': 0, 'ink': 0, 'color': ''}); q['variants'] += 1
+        sheet.paste(Image.fromarray(tiles[i]), (i % COLS * W, i // COLS * H)); q = index.setdefault(n, {}).setdefault(str(f), {'art': i, 'variants': 0, 'ink': 0, 'small': 0, 'color': ''}); q['variants'] += 1
         t = tiles[i].astype(np.float32); m = t[..., 3] > 200
         if not v: q['color'] = '#%02x%02x%02x' % tuple(int(x) for x in t[m][:, :3].mean(0))
-    for i, (_, n, f, _) in enumerate(ink): lined.paste(Image.fromarray(lines[i]), (i % COLS * W, i // COLS * H)); index[n][str(f)]['ink'] = i
-    if only: sheet.save('/tmp/w/art.png'); lined.save('/tmp/w/ink.png'); return
+    for i, (_, n, f, v) in enumerate(ink): lined.paste(Image.fromarray(lines[i]), (i % COLS * W, i // COLS * H)); index[n][str(f)][('ink', 'small')[v]] = i
+    if only: sheet.save('preview-art.png'); lined.save('preview-ink.png'); return   # 지표 이름을 주면 그것만 그려 본다
     os.makedirs(os.path.join(ROOT, 'src/assets'), exist_ok=True)
     sheet.save(os.path.join(ROOT, 'src/assets/terrain.webp'), quality=82, method=6); ink_png(lined).save(os.path.join(ROOT, 'src/assets/pattern.png'), optimize=True, transparency=bytes(i * 17 for i in range(16)))
     json.dump({'width': W, 'height': H, 'columns': COLS, 'tiles': index}, open(os.path.join(ROOT, 'src/data/tiles.json'), 'w'), ensure_ascii=False, separators=(',', ':'))

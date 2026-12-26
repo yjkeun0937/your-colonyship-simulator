@@ -14,9 +14,8 @@ type Band = [number, string, string];
 const EFFICIENCY: Band[] = [[0.3, '#51366b', '30% 미만'], [0.6, '#93322f', '30~60%'], [0.8, '#cf6a26', '60~80%'], [1, '#e8b93a', '80~100%'], [1.2, '#a5cc3f', '100~120%'], [1.5, '#27a055', '120~150%'], [Infinity, '#3fdbe0', '150% 이상']];
 const BUILD: Band[] = [[1.15, '#3fdbe0', '×1.15 미만'], [1.3, '#27a055', '×1.15~1.3'], [1.5, '#a5cc3f', '×1.3~1.5'], [1.75, '#e8b93a', '×1.5~1.75'], [2.1, '#cf6a26', '×1.75~2.1'], [Infinity, '#93322f', '×2.1 이상']];
 const TEMP: Band[] = [[-20, '#4a5fd0', '−20℃ 미만'], [0, '#5fb0e8', '−20~0℃'], [15, '#4fae86', '0~15℃'], [30, '#a5cc3f', '15~30℃'], [45, '#e8b93a', '30~45℃'], [Infinity, '#c8402f', '45℃ 이상']];
-/** 값이 없거나 지을 수 없는 칸 */
-const NONE = '#19212b', NONE_SEA = '#101b27';
-const LIGHT = new Set(['#e8b93a', '#a5cc3f', '#3fdbe0', '#5fb0e8']);
+/** 히트맵: 선 무늬의 바탕색, 그 위에 덮는 구간 색의 진하기, 값이 없거나 지을 수 없는 칸을 덮는 색 */
+const BASE = '#2b333d', TINT = 0.6, NONE = '#0d141d';
 const bandsOf = (metric: string) => (metric === 'build' ? BUILD : metric === 'temp' ? TEMP : EFFICIENCY);
 const colorOf = (bands: Band[], v: number) => bands.find((b) => Math.round(v * 100) / 100 < b[0])![1];
 /** 지도에 칠할 항목. 어느 칸이든 산출이 거의 같은 시설은 건설비로 칠한다. */
@@ -27,7 +26,7 @@ function shownMetric(heat: string, facility: string | null) {
 }
 export function Legend({ heat, facility }: { heat: string; facility: string | null }) {
   const metric = shownMetric(heat, facility);
-  return metric && <div class="legend"><b>{metric === 'build' ? '건설비 배율' : METRICS[metric].name}</b>{bandsOf(metric).map(([, color, name]) => <span key={name}><i style={{ background: color }} />{name}</span>)}</div>;
+  return metric && <div class="legend"><b>{metric === 'build' ? '건설비 배율' : METRICS[metric].name}</b>{bandsOf(metric).map(([, color, name]) => <span key={name}><i style={{ background: `color-mix(in srgb, ${color} ${TINT * 100}%, ${BASE})` }} />{name}</span>)}</div>;
 }
 
 /** 지도에 그릴 공사. ghost면 빈 타일에 지을 시설을 흐리게 그린다 */
@@ -90,11 +89,16 @@ export function MapView(p: MapProps) {
         const f = facilities.get(i), m = works.get(i), val = values ? values[i] : NaN;
         const blocked = ok !== null && !ok[i];
         let color = '';
-        if (blocked) color = s.water[i] ? NONE_SEA : NONE;
-        else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (s.water[i] ? NONE_SEA : NONE) : colorOf(bands, val);
-        // 지형 지도는 그림 타일, 히트맵은 색 위에 지형을 뜻하는 선 무늬
-        if (color || !drawTile(ctx, s, i, 'art', cx, cy, W, dpr)) { path(cx, cy, 0.95); ctx.fillStyle = color || tileColor(s, i); ctx.fill(); }
-        if (color && !f && W > 13) { const dark = blocked || color === NONE || color === NONE_SEA; ctx.globalAlpha = dark ? 0.2 : 0.42; drawTile(ctx, s, i, dark ? 'white' : 'black', cx, cy, W * 0.95, dpr); ctx.globalAlpha = 1; }
+        if (blocked) color = NONE;
+        else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (NONE) : colorOf(bands, val);
+        // 지형 지도는 그림 타일, 히트맵은 흰 선 무늬 위에 구간 색을 비치게 덮는다
+        if (!color) { if (!drawTile(ctx, s, i, 'art', cx, cy, W, dpr)) { path(cx, cy, 0.95); ctx.fillStyle = tileColor(s, i); ctx.fill(); } }
+        else if (!f) {
+          const none = color === NONE;
+          path(cx, cy, 0.97); ctx.fillStyle = BASE; ctx.fill();
+          drawTile(ctx, s, i, 'ink', cx, cy, W * 0.97, dpr);
+          ctx.globalAlpha = none ? 0.8 : TINT; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
+        }
         if (f) {
           const d = facilityDef(f.type), r = q.report?.results.get(f.id), dim = f.idle || f.demolishing || f.broken || !!q.colony?.abandoned;
           path(cx, cy, 0.95); ctx.fillStyle = '#16202c'; ctx.fill();
@@ -122,8 +126,8 @@ export function MapView(p: MapProps) {
           if (values && W > 34 && !blocked && !Number.isNaN(val) && (val !== 0 || metric === 'temp')) {
             const both = def !== null && metric !== 'build' && W > 44;
             const write = (text: string, y: number) => { ctx.strokeText(text, cx, y); ctx.fillText(text, cx, y); };
-            // 무늬 위에서도 읽히도록 바탕색으로 테두리를 두른다
-            ctx.fillStyle = LIGHT.has(color) ? '#10161d' : '#fff'; ctx.strokeStyle = color; ctx.lineWidth = Math.max(2.5, W * 0.05); ctx.lineJoin = 'round';
+            // 무늬 위에서도 읽히도록 어두운 테두리를 두른다
+            ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(8,12,18,.85)'; ctx.lineWidth = Math.max(2.5, W * 0.05); ctx.lineJoin = 'round';
             // 확대할수록 글자는 천천히 커지고 아래쪽에 놓여, 위쪽의 무늬가 드러난다
             const F = Math.min(W, 58 + (W - 58) * 0.45);
             ctx.font = `700 ${Math.round(F * 0.24)}px system-ui,sans-serif`;
