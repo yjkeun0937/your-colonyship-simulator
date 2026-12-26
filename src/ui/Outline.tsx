@@ -1,0 +1,68 @@
+import { signal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
+import { RESOURCES, RULES, resource } from '../sim/data';
+import { siteOf } from '../sim/site';
+import { laborRoom } from '../sim/labor';
+import { isLocal, missionDays } from '../sim/missions';
+import { fleet, freeShuttles } from '../sim/transport';
+import type { Colony, Mission, ResourceId } from '../sim/types';
+import { goTo, landColony, place, reportOf, rev, state, tab } from '../app/store';
+import { Bar, Calc, Tip } from './bits';
+import { cargoText, missionName, placeName, showMission } from './Mission';
+import { num, toward } from './format';
+
+/** 화면 오른쪽 끝의 진행 요약 (13.9). 항목은 단계가 진행될 때마다 여기에 더한다 */
+export const outlineOpen = signal(true);
+const folded = signal<ReadonlySet<string>>(new Set());
+const fold = (keys: string[], close: boolean) => { const next = new Set(folded.value); for (const k of keys) if (close) next.add(k); else next.delete(k); folded.value = next; };
+const Arrow = ({ id, label }: { id: string; label: string }) => { const shut = folded.value.has(id); return <button class="arrow" aria-expanded={!shut} aria-label={`${label} ${shut ? '펴기' : '접기'}`} onClick={() => fold([id], !shut)}>{shut ? '▸' : '▾'}</button>; };
+/** 접고 펼 수 있는 항목. 제목 어디를 눌러도 접힌다 */
+function Group({ id, title, count, tool, children }: { id: string; title: string; count?: ComponentChildren; tool?: ComponentChildren; children: ComponentChildren }) {
+  const shut = folded.value.has(id);
+  return <section><header><button class="fold" aria-expanded={!shut} onClick={() => fold([id], !shut)}><i>{shut ? '▸' : '▾'}</i>{title}<small>{count}</small></button>{!shut && tool}</header>{!shut && children}</section>;
+}
+const LIFE: ResourceId[] = ['food', 'water', 'goods'];
+/** 부족한 것만. 식량·물·소비재는 매달 모자라는 양, 거주·편의·관리력은 모자라는 크기, 자원은 줄고 있는 가짓수 */
+function lacks(c: Colony) {
+  const r = reportOf(c), out: { icon: string; name: string; value: number; note: string }[] = [];
+  const short = (id: ResourceId) => Math.max(0, c.stock[id] - r.after[id]) + (r.missing[id] ?? 0);
+  for (const id of LIFE) if (short(id) > 0.05) out.push({ icon: resource[id].icon, name: resource[id].name, value: short(id), note: '매달 모자라는 양' });
+  const housing = c.people - r.housing, comfort = c.people * siteOf(state(), c).env - r.comfort;
+  if (housing > 0.05) out.push({ icon: '🏠', name: '거주', value: housing, note: '모자라는 자리 (단위)' });
+  if (comfort > 0.05) out.push({ icon: '🎭', name: '편의', value: comfort, note: '비율 1.00까지 모자라는 양' });
+  const falling = RESOURCES.filter((x) => !LIFE.includes(x.id) && short(x.id) > 0.05);
+  if (falling.length) out.push({ icon: '📦', name: '자원', value: falling.length, note: `줄고 있는 자원: ${falling.map((x) => `${x.name} −${num(short(x.id))}`).join(', ')}` });
+  const room = laborRoom(c, state().missions).balance;
+  if (room < -0.05) out.push({ icon: '👷', name: '관리력', value: -room, note: '모자라는 관리력' });
+  return out;
+}
+/** 그 거점에서 벌어지는 공사. 다른 곳에서 보낸 건설 묶음은 짓는 거점에 적는다 */
+const worksAt = (c: Colony) => state().missions.filter((m) => (m.kind === 'expedition' ? (m.to ?? m.colonyId) === c.id : isLocal(m) && m.colonyId === c.id));
+function WorkLine({ m }: { m: Mission }) {
+  const left = Math.ceil(missionDays(m) * (1 - m.progress));
+  return <button class="work" onClick={() => showMission(m)}><span>{missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : isLocal(m) ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
+}
+function Colonies() {
+  const g = state(), live = g.colonies.filter((c) => !c.abandoned), busy = live.filter((c) => worksAt(c).length).map((c) => `c${c.id}`), shut = busy.length > 0 && busy.every((k) => folded.value.has(k));
+  const seen = place.value === 'ship' ? 'ship' : landColony() ? 'surface' : null;
+  return <Group id="colonies" title="거점" count={g.colonies.length} tool={busy.length > 0 && <button class="all" onClick={() => fold(busy, !shut)}>{shut ? '공사 모두 펴기' : '공사 모두 접기'}</button>}>
+    {g.colonies.map((c) => {
+      const works = c.abandoned ? [] : worksAt(c), going = works.filter((m) => m.status !== 'waiting'), list = c.abandoned ? [] : lacks(c);
+      return <div class="colony" key={c.id}><div class="line">{works.length ? <Arrow id={`c${c.id}`} label={`${c.name} 공사`} /> : <span class="arrow" />}
+        <button class={`name ${seen === c.kind ? 'here' : ''}`} onClick={() => { goTo(c.kind); tab.value = 'map'; }}>{c.kind === 'ship' ? '🚀' : '🪐'} {c.name}{c.abandoned ? <small> 버려짐</small> : null}</button></div>
+        {list.length > 0 && <Tip class="lacks" body={() => <div class="trace"><b>{c.name}에서 부족한 것</b>{list.map((x) => <div key={x.name}><span>{x.icon} {x.name} {num(x.value)}</span><span class="note">{x.note}</span></div>)}</div>}>{list.map((x) => <span key={x.name}>{x.icon}{num(x.value)}</span>)}</Tip>}
+        {works.length > 0 && !folded.value.has(`c${c.id}`) && <div class="works">{going.map((m) => <WorkLine key={m.id} m={m} />)}{works.length > going.length && <button class="wait" onClick={() => { tab.value = 'missions'; }}>대기 {works.length - going.length}개</button>}</div>}</div>;
+    })}</Group>;
+}
+function Shuttles() {
+  const g = state(), D = RULES.shuttle.days, list = g.missions.flatMap((m) => (m.kind === 'transport' || m.kind === 'expedition' ? m.flights.map((f) => ({ m, f })) : [])).sort((a, b) => a.f.left - b.f.left);
+  return <Group id="shuttles" title="셔틀" count={fleet(g)}>
+    <div class="flight"><span>대기 중</span><small>{freeShuttles(g)}대</small></div>
+    {list.map(({ m, f }, i) => { const out = f.left > D, from = placeName(g, m.colonyId), to = m.colonyId === m.to && m.kind === 'transport' ? '귀환 화물' : placeName(g, m.to), days = out ? f.left - D : f.left;
+      return <button class="work" key={i} onClick={() => { tab.value = 'missions'; }}><Calc title={missionName(g, m)} rows={[['상태', out ? `${toward(to)} 가는 중` : `${toward(from)} 돌아오는 중`], ['남은 날', `${days}일`], ['실은 양', out ? `${num(f.slots)} / ${RULES.shuttle.capacity}칸` : '빈 셔틀']]} note={out && f.cargo ? cargoText(f.cargo) : undefined}>{out ? `→ ${to}` : `← ${from}`}</Calc><small>{days}일</small><Bar value={1 - days / D} kind={out ? 'good' : ''} /></button>; })}</Group>;
+}
+export function Outline() {
+  rev.value;
+  if (!outlineOpen.value) return <button class="outline-open" title="진행 요약 펴기" aria-label="진행 요약 펴기" onClick={() => { outlineOpen.value = true; }}>«</button>;
+  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies /><Shuttles /></aside>;
+}

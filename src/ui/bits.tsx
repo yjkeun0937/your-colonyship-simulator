@@ -35,5 +35,20 @@ export function Costs({ cost, stock, keep }: { cost: Amounts; stock: Record<Reso
   return <>{entries(cost).filter(([, v]) => v > 0.04).map(([r, v]) => { const short = stock[r] - keep(r) < v - 1e-6; return <Row key={r} name={`${resource[r].icon} ${resource[r].name}`}>
     <b class={short ? 'bad' : ''}>{num(stock[r])}</b>/{num(v)}{short && stock[r] >= v ? <small class="warn"> 보호량 {num(keep(r))}</small> : null}</Row>; })}</>;
 }
+/** 숫자 조절 단추의 한 번 양: 그냥 1, Shift 10, Ctrl 100, Shift+Ctrl 1,000 */
+export const stepSize = (e: MouseEvent) => (e.shiftKey ? 10 : 1) * (e.ctrlKey || e.metaKey ? 100 : 1);
+/** [−][값][+]. 범위를 넘으면 가장 가까운 값으로 맞춘다 */
+export function Step({ value, min = 0, max = Infinity, onChange, label }: { value: number; min?: number; max?: number; onChange: (n: number) => void; label: string }) {
+  const fit = (n: number) => Math.max(min, Math.min(max, Math.round(n))), hint = '클릭 1 · Shift 10 · Ctrl 100 · Shift+Ctrl 1,000';
+  return <span class="step"><button aria-label={`${label} 줄이기`} title={hint} disabled={value <= min} onClick={(e) => onChange(fit(value - stepSize(e)))}>−</button>
+    <input type="number" min={min} aria-label={label} value={value} onChange={(e) => { const el = e.currentTarget, n = fit(Number(el.value) || 0); el.value = String(n); onChange(n); }} />
+    <button aria-label={`${label} 늘리기`} title={hint} disabled={value >= max} onClick={(e) => onChange(fit(value + stepSize(e)))}>+</button></span>;
+}
+/** 숫자 조절 한 줄. 이름, 단추, 덧붙이는 말의 자리를 맞춘다 */
+export const StepRow = ({ note, name, ...step }: { name: string; note: ComponentChildren; value: number; min?: number; max?: number; onChange: (n: number) => void }) => <div class="row steps"><span>{name}</span><Step label={name} {...step} /><small class="muted">{note}</small></div>;
+/** 계산으로 나온 값. 마우스를 올리면 산출 내역이 나온다 */
+export function Calc({ title, rows, total, note, children, class: cls = '' }: { title: string; rows: [ComponentChildren, ComponentChildren][]; total?: ComponentChildren; note?: string; children: ComponentChildren; class?: string }) {
+  return <Tip class={`calc ${cls}`} body={() => <div class="trace"><b>{title}</b>{rows.map(([a, b], i) => <div key={i}><span>{a}</span><span>{b}</span></div>)}{total !== undefined && <div class="sum"><span>결과</span><span>{total}</span></div>}{note && <p>{note}</p>}</div>}>{children}</Tip>;
+}
 export const Row = ({ name, children }: { name: ComponentChildren; children: ComponentChildren }) => <div class="row"><span>{name}</span><span>{children}</span></div>;
 export const Bar = ({ value, kind = '' }: { value: number; kind?: string }) => <span class={`bar ${kind}`}><i style={{ width: `${Math.max(0, Math.min(1, value)) * 100}%` }} /></span>;

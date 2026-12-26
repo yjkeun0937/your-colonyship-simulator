@@ -23,3 +23,5 @@ export const traceValue = ([, op, v]: TraceRow, unit: string) => {
   return op === '+' ? (v >= 0 ? `+${text}` : text) : text;
 };
 export const GRADE = { auto: '자동', drone: '드론+', android: '안드+', human: '사람' } as const;
+/** 받침에 맞춘 '로/으로'. 받침이 없거나 ㄹ이면 '로' */
+export const toward = (name: string) => { const c = name.charCodeAt(name.length - 1) - 0xac00, k = c >= 0 && c < 11172 ? c % 28 : 0; return `${name}${k && k !== 8 ? '으로' : '로'}`; };

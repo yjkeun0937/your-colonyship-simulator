@@ -21,10 +21,10 @@ export function resourceTip(id: ResourceId) {
     <div class="sum"><span>합계</span><span>{num(all.reduce((a, c) => a + c.stock[id], 0))} ({signed(all.reduce((a, c) => a + reportOf(c).after[id] - c.stock[id], 0))})</span></div></div>;
   return hereTip(id);
 }
-export function hereTip(id: ResourceId) {
-  const r = report(), c = colony(), net = r.after[id] - c.stock[id];
+export function hereTip(id: ResourceId, c: Colony = colony()) {
+  const r = reportOf(c), net = r.after[id] - c.stock[id];
   const lines = r.lines.filter((l) => l.resource === id).sort((a, b) => b.amount - a.amount);
-  return <div class="trace"><b>{resource[id].icon} {resource[id].name}</b>
+  return <div class="trace"><b>{resource[id].icon} {resource[id].name} · {c.name}</b>
     <div><span>비축 / 상한</span><span>{num(c.stock[id])} / {num(r.caps[id])}</span></div>
     {lines.map((l) => <div key={l.label}><span>{l.label}{l.count > 1 ? ` ×${l.count}` : ''}</span><span>{signed(l.amount)}</span></div>)}
     {r.discarded[id] > 0.05 && <div><span>상한 초과로 버림</span><span>−{num(r.discarded[id])}</span></div>}

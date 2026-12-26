@@ -12,6 +12,7 @@ import type { GameState, WorldOptions } from '../sim/types';
 import { Row, Tip, TipLayer, hideTip } from './bits';
 import { DesignWindow } from './Design';
 import { MapTab } from './MapTab';
+import { Outline } from './Outline';
 import { Legend, MapView } from './MapView';
 import { Dialog, Menu, menuOpen, pickImport } from './Menu';
 import { FacilitiesTab, MissionsTab, PeopleTab, ResourcesTab } from './Tabs';
@@ -74,7 +75,7 @@ function Game() {
     {TABS.map(([k, n]) => <button key={k} class={tab.value === k ? 'on' : ''} disabled={none && k !== 'map' && k !== 'missions'} title={none && k !== 'map' && k !== 'missions' ? '아직 지표에 거점이 없음' : ''} onClick={() => { tab.value = k; }}>{n}{k === 'missions' && g.missions.length ? ` ${g.missions.length - waiting}/${waiting}` : ''}</button>)}
     <Tip body={() => <div>셔틀 한 대가 200칸을 싣고 편도 5일로 오갑니다.</div>}><span class="muted">셔틀 {freeShuttles(g)}/{fleet(g)}</span></Tip>
     {lack.length > 0 && <span class="lack">부족: {lack.join(', ')}</span>}{g.over && <span class="lack">살아 있는 사람이 없어 게임이 끝났습니다.</span>}</nav><AlertBar />
-    {tab.value === 'missions' ? <MissionsTab /> : tab.value === 'map' || none ? <MapTab key={place.value} /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}
+    <div class="main-row">{tab.value === 'missions' ? <MissionsTab /> : tab.value === 'map' || none ? <MapTab key={place.value} /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}<Outline /></div>
     <LogPanel /><DesignWindow /></div>;
 }
 function onKey(e: KeyboardEvent) {
