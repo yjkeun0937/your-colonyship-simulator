@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { RESOURCES, RULES, resource } from '../sim/data';
 import { siteOf } from '../sim/site';
 import { laborRoom } from '../sim/labor';
-import { isLocal, missionDays } from '../sim/missions';
+import { colonyOf, isLocal, missionDays } from '../sim/missions';
 import { fleet, freeShuttles } from '../sim/transport';
 import type { Colony, Mission, ResourceId } from '../sim/types';
 import { goTo, landColony, place, reportOf, rev, state, tab } from '../app/store';
@@ -36,19 +36,20 @@ function lacks(c: Colony) {
   if (room < -0.05) out.push({ icon: '👷', name: '관리력', value: -room, note: '모자라는 관리력' });
   return out;
 }
-/** 그 거점에서 벌어지는 공사. 다른 곳에서 보낸 건설 묶음은 짓는 거점에 적는다 */
-const worksAt = (c: Colony) => state().missions.filter((m) => (m.kind === 'expedition' ? (m.to ?? m.colonyId) === c.id : isLocal(m) && m.colonyId === c.id));
+/** 그 거점에서 벌어지는 공사와 해동. 다른 곳에서 보낸 건설 묶음은 짓는 거점에 적는다 */
+const worksAt = (c: Colony) => state().missions.filter((m) => (m.kind === 'expedition' ? (m.to ?? m.colonyId) === c.id : (isLocal(m) || m.kind === 'thaw') && m.colonyId === c.id));
 function WorkLine({ m }: { m: Mission }) {
+  const own = isLocal(m) || m.kind === 'thaw';
   const left = Math.ceil(missionDays(m) * (1 - m.progress));
-  return <button class="work" onClick={() => showMission(m)}><span>{missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : isLocal(m) ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
+  return <button class="work" onClick={() => { if (m.kind === 'thaw') { goTo(colonyOf(state(), m.colonyId).kind); tab.value = 'people'; } else showMission(m); }}><span>{m.kind === 'thaw' ? `해동 ${num(m.people)}명` : missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : own ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
 }
 function Colonies() {
   const g = state(), live = g.colonies.filter((c) => !c.abandoned), busy = live.filter((c) => worksAt(c).length).map((c) => `c${c.id}`), shut = busy.length > 0 && busy.every((k) => folded.value.has(k));
   const seen = place.value === 'ship' ? 'ship' : landColony() ? 'surface' : null;
-  return <Group id="colonies" title="거점" count={g.colonies.length} tool={busy.length > 0 && <button class="all" onClick={() => fold(busy, !shut)}>{shut ? '공사 모두 펴기' : '공사 모두 접기'}</button>}>
+  return <Group id="colonies" title="거점" count={g.colonies.length} tool={busy.length > 0 && <button class="all" onClick={() => fold(busy, !shut)}>{shut ? '진행 모두 펴기' : '진행 모두 접기'}</button>}>
     {g.colonies.map((c) => {
       const works = c.abandoned ? [] : worksAt(c), going = works.filter((m) => m.status !== 'waiting'), list = c.abandoned ? [] : lacks(c);
-      return <div class="colony" key={c.id}><div class="line">{works.length ? <Arrow id={`c${c.id}`} label={`${c.name} 공사`} /> : <span class="arrow" />}
+      return <div class="colony" key={c.id}><div class="line">{works.length ? <Arrow id={`c${c.id}`} label={`${c.name} 진행`} /> : <span class="arrow" />}
         <button class={`name ${seen === c.kind ? 'here' : ''}`} onClick={() => { goTo(c.kind); tab.value = 'map'; }}>{c.kind === 'ship' ? '🚀' : '🪐'} {c.name}{c.abandoned ? <small> 버려짐</small> : null}</button></div>
         {list.length > 0 && <Tip class="lacks" body={() => <div class="trace"><b>{c.name}에서 부족한 것</b>{list.map((x) => <div key={x.name}><span>{x.icon} {x.name} {num(x.value)}</span><span class="note">{x.note}</span></div>)}</div>}>{list.map((x) => <span key={x.name}>{x.icon}{num(x.value)}</span>)}</Tip>}
         {works.length > 0 && !folded.value.has(`c${c.id}`) && <div class="works">{going.map((m) => <WorkLine key={m.id} m={m} />)}{works.length > going.length && <button class="wait" onClick={() => { tab.value = 'missions'; }}>대기 {works.length - going.length}개</button>}</div>}</div>;
