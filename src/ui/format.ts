@@ -1,6 +1,6 @@
 import { entries, resource } from '../sim/data';
 import { dateOf } from '../sim/tick';
-import type { TraceRow } from '../world/generator.js';
+import type { TraceRow } from '../world';
 import type { Amounts, Crew, GameState } from '../sim/types';
 
 export const num = (v: number) => (Math.abs(v) < 10 && Math.abs(v % 1) > 0.049 ? v.toFixed(1) : Math.round(v).toLocaleString());

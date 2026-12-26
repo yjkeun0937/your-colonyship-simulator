@@ -1,0 +1,200 @@
+import * as THREE from 'three';
+import { hash32, noise3, rng, rowOfLat, type Body, type StarSystem, type Surface } from '../world';
+import { tileColor } from './MapView';
+
+/** 3D 항성계 (13.7). 천체를 겹치지 않게 펼쳐 놓으므로 거리와 크기는 실제 비율이 아니다 */
+export interface Placed { body: Body; radius: number; /** 별 또는 모행성에서의 거리 */ orbit: number }
+const sizeOf = (b: Body) => Math.max(b.kind === 'asteroid' ? 0.9 : 1, 2.9 * b.radius ** 0.36);
+export function layout(sys: StarSystem) {
+  const out = new Map<string, Placed>(), belts: { body: Body; orbit: number }[] = [];
+  let at = 10;
+  const mains = sys.bodies.filter((b) => b.kind === 'planet' || b.kind === 'belt').sort((a, b) => a.au - b.au);
+  for (const b of mains) {
+    if (b.kind === 'belt') { at += 4; belts.push({ body: b, orbit: at }); at += 3; continue; }
+    const radius = sizeOf(b), moons = sys.bodies.filter((m) => m.parent === b.id && m.kind === 'moon').sort((x, y) => x.dist! - y.dist!);
+    let far = radius;
+    for (const m of moons) { const r = sizeOf(m) * 0.85; far += 0.9 + r; out.set(m.id, { body: m, radius: r, orbit: far }); far += r; }
+    at += far + 1;
+    out.set(b.id, { body: b, radius, orbit: at });
+    at += far + 1;
+  }
+  for (const b of sys.bodies) if (b.kind === 'asteroid') { const belt = [...belts].sort((x, y) => Math.abs(x.body.au - b.au) - Math.abs(y.body.au - b.au))[0]; out.set(b.id, { body: b, radius: sizeOf(b), orbit: belt?.orbit ?? at }); }
+  return { placed: out, belts, size: at };
+}
+const BASE: Record<string, [string, string, string]> = {
+  terra: ['#1f5877', '#5d7a4a', '#c9d3d2'], ocean: ['#1b4f73', '#2a7394', '#b9d2d8'], arid: ['#8f7347', '#b08d52', '#6f5644'], cold: ['#7f8b93', '#a9b9bf', '#5f6b70'],
+  barren: ['#5b5753', '#77726c', '#46433f'], frozen: ['#8fa6b2', '#b4c6cd', '#6f8794'], volcanic: ['#3a3032', '#5a3a31', '#a8482a'],
+  astC: ['#3e3b38', '#4c4844', '#2f2d2b'], astM: ['#6d6a66', '#8b8781', '#565350'], astS: ['#7a6853', '#93806a', '#5f5141'],
+};
+const GAS = [['#b89468', '#d9bf97', '#8d6a48'], ['#a8875f', '#e0cda6', '#75583c'], ['#6f93b8', '#a9c6dc', '#4a6a92']];
+type Rgb = [number, number, number];
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+function paint(w: number, h: number, dot: (lat: number, lon: number) => Rgb) {
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!, img = ctx.createImageData(w, h);
+  canvas.width = w; canvas.height = h;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = dot(Math.PI / 2 - (y + 0.5) / h * Math.PI, x / w * Math.PI * 2), i = (y * w + x) * 4; img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255; }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+const mix = (a: Rgb, b: Rgb, t: number): Rgb => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as Rgb;
+/** 아직 지도가 없는 천체: 유형만 닮은 흐릿한 그림 */
+function vagueSkin(b: Body) {
+  const [c0, c1, c2] = BASE[b.type].map(rgb), seed = hash32(b.seed, 'skin');
+  return paint(64, 32, (lat, lon) => { const n = noise3(Math.cos(lat) * Math.cos(lon) * 1.6 + 9, Math.sin(lat) * 1.6 + 9, Math.cos(lat) * Math.sin(lon) * 1.6 + 9, seed); return mix(mix(c0, c1, Math.min(1, n * 1.3)), c2, Math.max(0, Math.abs(lat) - 1) * 1.2); });
+}
+function gasSkin(b: Body) {
+  const [c0, c1, c2] = GAS[b.giant === '얼음 거인' ? 2 : hash32(b.seed, 'gas') % 2].map(rgb), seed = hash32(b.seed, 'skin');
+  return paint(256, 128, (lat, lon) => {
+    const wave = noise3(Math.cos(lat) * Math.cos(lon) * 2 + 9, Math.sin(lat) * 5 + 9, Math.cos(lat) * Math.sin(lon) * 2 + 9, seed), band = Math.sin(lat * 13 + wave * 1.6 + seed % 7) * 0.5 + 0.5, fine = Math.sin(lat * 31 + wave * 2) * 0.5 + 0.5;
+    return mix(mix(c0, c1, band), c2, fine * 0.35 + Math.max(0, Math.abs(lat) - 1.1));
+  });
+}
+function mapSkin(s: Surface) {
+  const colors = Array.from({ length: s.N }, (_, i) => { const c = rgb(tileColor(s, i)); return s.water[i] ? c : mix(c, [0, 0, 0], s.relief[i] * 0.13); });
+  return paint(512, 256, (lat, lon) => { const y = rowOfLat(lat, s.h); return colors[y * s.w + Math.floor(lon / Math.PI / 2 * s.w - (y % 2 ? 0.5 : 0) + s.w) % s.w]; });
+}
+const skins = new Map<string, HTMLCanvasElement>();
+export interface Look { stage: number; surface: Surface | null }
+export interface Route { from: string; to: string; share: number }
+/** 천체의 화면 좌표. 이름표와 테두리는 HTML로 그 위에 놓는다 */
+export interface Spot { id: string; x: number; y: number; r: number; front: boolean }
+
+const camera = { az: 0.5, el: 0.75, dist: 0, focus: null as string | null, pan: new THREE.Vector3() };
+let shownWorld: StarSystem | null = null;
+export class SystemScene {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private view = new THREE.PerspectiveCamera(38, 1, 0.5, 2000);
+  private meshes = new Map<string, { mesh: THREE.Mesh; skin: string; at: THREE.Vector3; ring?: THREE.Object3D; item: Placed }>();
+  private rings: THREE.Object3D[] = [];
+  private beltDots: { dots: THREE.Points; au: number }[] = [];
+  private lines: THREE.Line[] = [];
+  private ships: THREE.Sprite[] = [];
+  /** 밤쪽도 알아볼 수 있게 보는 쪽에서 비추는 약한 빛 */
+  private lamp = new THREE.DirectionalLight('#cfe0ff', 0.9);
+  private plan: ReturnType<typeof layout>;
+  private glow: THREE.Texture;
+  private w = 1; private h = 1;
+  constructor(canvas: HTMLCanvasElement, private sys: StarSystem) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    this.scene.background = new THREE.Color('#070c13');
+    this.plan = layout(sys);
+    if (shownWorld !== sys) { shownWorld = sys; this.reset(); }
+    this.glow = new THREE.CanvasTexture(paintGlow());
+    this.build();
+  }
+  reset() { camera.az = 0.5; camera.el = 0.75; camera.dist = this.plan.size * 2.75; camera.focus = null; camera.pan.set(0, 0, 0); }
+  focus(id: string | null) { camera.focus = id; camera.pan.set(0, 0, 0); if (id) camera.dist = Math.max(14, (this.plan.placed.get(id)?.radius ?? 2) * 14); }
+  turn(dx: number, dy: number) { camera.az -= dx * 0.006; camera.el = Math.max(28 / 180 * Math.PI, Math.min(Math.PI / 2 - 0.001, camera.el + dy * 0.006)); }
+  pan(dx: number, dy: number) {
+    const k = camera.dist * Math.tan(19 / 180 * Math.PI) * 2 / this.h, c = Math.cos(camera.az), s = Math.sin(camera.az);
+    camera.pan.x += (-dx * c - dy * s / Math.sin(camera.el)) * k; camera.pan.z += (dx * s - dy * c / Math.sin(camera.el)) * k;
+  }
+  zoom(delta: number) { camera.dist = Math.max(5, Math.min(this.plan.size * 5, camera.dist * Math.exp(delta * 0.0012))); }
+  resize(w: number, h: number) { this.w = w; this.h = h; this.renderer.setSize(w, h, false); this.view.aspect = w / h; this.view.updateProjectionMatrix(); }
+  private circle(r: number, color: string) {
+    const pts = Array.from({ length: 129 }, (_, i) => new THREE.Vector3(Math.cos(i / 64 * Math.PI) * r, 0, Math.sin(i / 64 * Math.PI) * r));
+    return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color }));
+  }
+  private build() {
+    const { star } = this.sys, r = 3 + Math.min(2.5, star.mass * 2), sun = new THREE.Mesh(new THREE.SphereGeometry(r, 48, 32), new THREE.MeshBasicMaterial({ color: star.color, transparent: true }));
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: star.color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    halo.renderOrder = 1; sun.renderOrder = 2;
+    halo.scale.setScalar(r * 4.5);
+    this.scene.add(sun, halo, new THREE.AmbientLight('#a9bcd6', 1.5), new THREE.PointLight('#fff4e0', 2.8, 0, 0), this.lamp);
+    const random = rng(hash32(this.sys.seed as number, 'sky'), 'sky'), sky: number[] = [];
+    for (let i = 0; i < 900; i++) { const u = random() * 2 - 1, a = random() * Math.PI * 2, q = Math.sqrt(1 - u * u); sky.push(q * Math.cos(a) * 1500, u * 1500, q * Math.sin(a) * 1500); }
+    this.scene.add(points(sky, '#9fb0c4', 1.6, false));
+    for (const { body, orbit } of this.plan.belts) {
+      const list: number[] = [], roll = rng(body.seed, 'dots');
+      for (let i = 0; i < 700; i++) { const a = roll() * Math.PI * 2, d = orbit + (roll() + roll() - 1) * 3; list.push(Math.cos(a) * d, (roll() - 0.5) * 0.9, Math.sin(a) * d); }
+      const dots = points(list, '#8f8576', 0.28, true);
+      this.scene.add(dots); this.beltDots.push({ dots, au: body.au });
+    }
+    for (const item of this.plan.placed.values()) {
+      const { body, radius, orbit } = item, geometry = body.kind === 'asteroid' ? rock(body, radius) : new THREE.SphereGeometry(radius, 48, 32);
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial());
+      this.scene.add(mesh);
+      let ring: THREE.Object3D | undefined;
+      if (body.kind !== 'asteroid') { ring = this.circle(orbit, body.kind === 'moon' ? '#22303f' : '#34485e'); this.scene.add(ring); this.rings.push(ring); }
+      this.meshes.set(body.id, { mesh, skin: '', at: new THREE.Vector3(), ring, item });
+    }
+  }
+  /** 공개 단계에 따라 천체의 모습을 바꾼다 */
+  look(id: string, l: Look) {
+    const m = this.meshes.get(id)!, b = m.item.body, known = l.stage === 2 && (l.surface || b.type === 'gas'), skin = `${b.seed}|${b.id}|${known ? 'map' : 'vague'}`;
+    if (m.skin === skin) return;
+    m.skin = skin;
+    if (!skins.has(skin)) skins.set(skin, b.type === 'gas' ? gasSkin(b) : known ? mapSkin(l.surface!) : vagueSkin(b));
+    const material = m.mesh.material as THREE.MeshLambertMaterial, map = new THREE.CanvasTexture(skins.get(skin)!);
+    map.colorSpace = THREE.SRGBColorSpace; map.wrapS = THREE.RepeatWrapping;
+    material.map?.dispose(); material.map = map; material.color.set(known ? '#ffffff' : '#8a8f96'); material.needsUpdate = true;
+  }
+  /** day = 공전 날짜, spin = 자전을 보여 줄 초 */
+  render(day: number, routes: Route[], spots: (list: Spot[]) => void) {
+    const mass = this.sys.star.mass, angle = (b: Body) => b.phase + 2 * Math.PI * day / (360 * Math.sqrt(b.au ** 3 / mass));
+    for (const m of this.meshes.values()) if (m.item.body.kind !== 'moon') { const a = angle(m.item.body); m.at.set(Math.cos(a) * m.item.orbit, 0, -Math.sin(a) * m.item.orbit); }
+    for (const m of this.meshes.values()) {
+      const { body, orbit } = m.item;
+      // 위성의 실제 주기는 며칠이라 빠른 배속에서 눈으로 좇을 수 없다. 화면에서는 늦춰 돌린다
+      if (body.kind === 'moon') { const home = this.meshes.get(body.parent!)!.at, a = body.phase + 2 * Math.PI * day / (40 * orbit ** 0.8); m.at.set(home.x + Math.cos(a) * orbit, 0, home.z - Math.sin(a) * orbit); m.ring?.position.copy(home); }
+      m.mesh.position.copy(m.at); m.mesh.rotation.y = day * 0.012 + body.phase;
+    }
+    for (const b of this.beltDots) b.dots.rotation.y = 2 * Math.PI * day / (360 * Math.sqrt(b.au ** 3 / mass));
+    this.drawRoutes(routes);
+    const target = (camera.focus ? this.meshes.get(camera.focus)!.at.clone() : new THREE.Vector3()).add(camera.pan), flat = Math.cos(camera.el) * camera.dist;
+    this.view.position.set(target.x + Math.sin(camera.az) * flat, target.y + Math.sin(camera.el) * camera.dist, target.z + Math.cos(camera.az) * flat);
+    this.view.lookAt(target); this.lamp.position.copy(this.view.position).sub(target);
+    this.view.updateMatrixWorld();
+    this.renderer.render(this.scene, this.view);
+    const out: Spot[] = [], v = new THREE.Vector3(), scale = this.h / 2 / Math.tan(19 / 180 * Math.PI);
+    for (const [id, m] of this.meshes) {
+      const depth = v.copy(m.at).applyMatrix4(this.view.matrixWorldInverse).z; v.copy(m.at).project(this.view);
+      out.push({ id, x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h, r: m.item.radius * scale / Math.max(1, -depth), front: depth < -1 });
+    }
+    spots(out);
+  }
+  /** 탐사선이 지나는 길. 별 둘레를 돌아가는 나선 호로 그린다 */
+  private drawRoutes(routes: Route[]) {
+    while (this.lines.length < routes.length) {
+      const line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(61 * 3), 3)), new THREE.LineBasicMaterial({ color: '#6fe0ff', transparent: true, opacity: 0.55 }));
+      const ship = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: '#bff4ff', transparent: true, depthWrite: false }));
+      line.frustumCulled = false;
+      this.scene.add(line, ship); this.lines.push(line); this.ships.push(ship);
+    }
+    this.lines.forEach((line, i) => {
+      const r = routes[i], ship = this.ships[i];
+      line.visible = ship.visible = !!r;
+      if (!r) return;
+      const a = this.meshes.get(r.from)!.at, b = this.meshes.get(r.to)!.at, da = Math.hypot(a.x, a.z), db = Math.hypot(b.x, b.z), ta = Math.atan2(a.z, a.x), near = Math.hypot(a.x - b.x, a.z - b.z) < 25;
+      let turn = Math.atan2(b.z, b.x) - ta; turn -= Math.round(turn / Math.PI / 2) * Math.PI * 2; if (!near && turn > 0.6) turn -= Math.PI * 2;
+      const at = (t: number, out: THREE.Vector3) => { const d = da + (db - da) * (t * t * (3 - 2 * t)), q = ta + turn * t; return near ? out.set(a.x + (b.x - a.x) * t, Math.sin(t * Math.PI) * 1.5, a.z + (b.z - a.z) * t) : out.set(Math.cos(q) * d, 0.1, Math.sin(q) * d); };
+      const pos = line.geometry.getAttribute('position') as THREE.BufferAttribute, v = new THREE.Vector3();
+      for (let k = 0; k <= 60; k++) { at(k / 60, v); pos.setXYZ(k, v.x, v.y, v.z); }
+      pos.needsUpdate = true;
+      at(r.share, ship.position); ship.scale.setScalar(Math.max(1.2, camera.dist * 0.018));
+    });
+  }
+  dispose() {
+    this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshLambertMaterial | undefined; mat?.map?.dispose(); mat?.dispose?.(); });
+    this.renderer.dispose();
+  }
+}
+function points(list: number[], color: string, size: number, attenuate: boolean) {
+  return new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(list, 3)), new THREE.PointsMaterial({ color, size, sizeAttenuation: attenuate }));
+}
+function rock(b: Body, radius: number) {
+  const g = new THREE.IcosahedronGeometry(radius, 3), p = g.getAttribute('position'), seed = hash32(b.seed, 'rock'), v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = v.clone().normalize(), k = 0.75 + 0.5 * noise3(n.x * 1.7 + 9, n.y * 1.7 + 9, n.z * 1.7 + 9, seed); p.setXYZ(i, v.x * k * 1.25, v.y * k * 0.85, v.z * k); }
+  g.computeVertexNormals();
+  return g;
+}
+function paintGlow() {
+  const c = document.createElement('canvas'), x = c.getContext('2d')!;
+  c.width = c.height = 128;
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, '#fff'); g.addColorStop(0.35, 'rgba(255,255,255,.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  return c;
+}

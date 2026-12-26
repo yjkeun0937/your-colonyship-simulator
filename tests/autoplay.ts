@@ -23,7 +23,7 @@ export function bestTile(state: GameState, colony: Colony, type: string): number
 }
 /** 첫 묶음: 거점 기지 둘레의 가까운 땅에서 효율이 좋은 칸을 고른다 */
 export function firstBundle(state: GameState, types = ['base', 'solar', 'solar', 'waterPump', 'farm', 'house', 'mine', 'smelter']): ExpeditionDraft {
-  const s = surfaceOf(state.world, state.bodyId), site = surfaceSite(s), at = recommendSite(state.world), items: ExpeditionDraft['items'] = [];
+  const s = surfaceOf(state, state.bodyId), site = surfaceSite(s), at = recommendSite(state), items: ExpeditionDraft['items'] = [];
   const near = new Set([at]);
   for (let d = 0; d < 6; d++) for (const x of [...near]) for (let k = 0; k < 6; k++) { const j = s.ring[x * 6 + k]; if (j >= 0) near.add(j); }
   for (const type of types) {

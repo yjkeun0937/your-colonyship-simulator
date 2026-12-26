@@ -1,4 +1,4 @@
-import { calc, type Body, type Surface, type TraceRow } from '../world/generator.js';
+import { calc, type Body, type Surface, type TraceRow } from '../world';
 import shipJson from '../data/ship.json';
 import { RULES, clamp, entries, facilityDef } from './data';
 import { environment, environmentRows, extractionEnergy, getWorld, hydroEnergy, lowGravity, placeProblem, surfaceOf, tileValue, buildFactor } from './world';
@@ -22,7 +22,8 @@ export interface Site {
   value(tile: number, metric: string, trace?: TraceRow[]): number;
   hydro(tile: number): number;
   problem(tile: number, def: FacilityDef): string | null;
-  factor(tile: number, trace?: TraceRow[]): number;
+  /** 건설비 배율. def를 주면 대형 구조물의 보정까지 넣는다 */
+  factor(tile: number, trace?: TraceRow[], def?: FacilityDef): number;
   /** 거주 시설의 편의 배율 */
   comfort: number; /** 매달 저절로 식는 양 */ cooling: number; /** 방열소 효율 */ radiator: number; /** 폐열을 쌓는 곳 */ heatKey: string;
   /** 찬 포드 1단위의 매달 에너지 */
@@ -36,7 +37,7 @@ export function surfaceSite(s: Surface): Site {
     surfaceMemo.set(s, site = {
       body: b, surface: s, env: environment(b), envRows: environmentRows(b), extraction: extractionEnergy(b), lowG: lowGravity(b),
       value: (tile, metric, trace) => tileValue(s, tile, metric, trace), hydro: (tile) => hydroEnergy(s, tile),
-      problem: (tile, def) => placeProblem(s, tile, def), factor: (tile, trace) => buildFactor(s, tile, trace),
+      problem: (tile, def) => placeProblem(s, tile, def), factor: (tile, trace, def) => buildFactor(s, tile, trace, def),
       comfort: 1, cooling: b.heat, radiator: b.atm === 'none' ? 1 : RULES.heat.radiatorInAir, heatKey: b.id,
       podEnergy: RULES.pods.perUnit * (1 + (near + (b.atm === 'none' ? 0 : b.atm === 'suit' ? 0.5 : 1)) / 2),
     });
@@ -45,7 +46,7 @@ export function surfaceSite(s: Surface): Site {
 }
 const SHIP_ENV = 1.3; // 대기 없음 (5.14). 중력 보정은 거주 편의와 고테크 보너스가 대신한다
 export function siteOf(state: GameState, colony: Colony): Site {
-  if (!isShip(colony)) return surfaceSite(surfaceOf(state.world, colony.bodyId));
+  if (!isShip(colony)) return surfaceSite(surfaceOf(state, colony.bodyId));
   const body = getWorld(state.world).system.bodies.find((b) => b.id === colony.bodyId)!, cells = shipCells(state.departure), removed = colony.hull!.removed;
   const solar = body.flux * RULES.ship.solar;
   return {
@@ -64,7 +65,7 @@ export function siteOf(state: GameState, colony: Colony): Site {
 }
 export const nameIn = (colony: Colony | null, type: string) => { const d = facilityDef(type); return colony && isShip(colony) ? d.space ?? d.name : d.name; };
 export function costAt(site: Site, tile: number, def: FacilityDef): Amounts {
-  const k = site.factor(tile);
+  const k = site.factor(tile, undefined, def);
   return Object.fromEntries(entries(def.cost).map(([r, v]) => [r, Math.round(v * k)]));
 }
 
@@ -73,7 +74,7 @@ export const liftSpeed = (b: Body) => 7.9 * b.gravity + (b.gravity > 0.3 ? 1.5 :
 /** 그 거점의 거점 기지와 이착륙장 타일 가운데 가장 높은 발사 효율 */
 export function launchEfficiency(state: GameState, colony: Colony | null, trace?: TraceRow[]): number {
   if (!colony || isShip(colony)) return 1;
-  const s = surfaceOf(state.world, colony.bodyId);
+  const s = surfaceOf(state, colony.bodyId);
   let best = 0.1, at = -1;
   for (const f of colony.facilities) if (facilityDef(f.type).shuttles) { const v = calc(s, f.tile, 'launch') ?? 1; if (v > best) { best = v; at = f.tile; } }
   if (trace && at >= 0) calc(s, at, 'launch', trace);

@@ -1,11 +1,13 @@
 import { RULES, START, clamp, emptyStock, entries, facilityDef } from './data';
 import { abandonProblem, settleLabor } from './missions';
 import { inRange, shipCells, siteOf } from './site';
+import { arriveExplored, baseWidth, bodyOf, reveal, scanDays, stageOf } from './explore';
 import { homeBody, surfaceOf } from './world';
-import { hash32, layer } from '../world/generator.js';
+import { distances, hash32, layer } from '../world';
+import { noCrew } from './labor';
 import type { Amounts, Colony, Facility, GameState, LogKind, WorldOptions } from './types';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false) {
   state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
@@ -18,8 +20,8 @@ export function random(state: GameState): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 /** 가까운 칸들의 농업, 물, 광석, 태양광이 고르게 좋은 평평한 땅을 추천한다 */
-export function recommendSite(options: WorldOptions): number {
-  const s = surfaceOf(options, homeBody(options).id);
+export function recommendSite(state: GameState, bodyId = state.bodyId): number {
+  const s = surfaceOf(state, bodyId);
   const maps = ['farm', 'water', 'ore', 'solar', 'volatile'].map((k) => layer(s, k));
   const near = (i: number) => {
     const seen = new Set([i]);
@@ -30,12 +32,12 @@ export function recommendSite(options: WorldOptions): number {
   let best = -1, score = -Infinity;
   for (const i of s.land) {
     if (s.relief[i] !== 0) continue;
-    const area = near(i).filter((j) => !s.water[j]);
-    if (area.length < 24) continue;
+    const area = near(i).filter((j) => !s.water[j] && s.cover[j] !== 'lavaSea');
+    if (area.length < 24 || s.cover[i] === 'lavaSea') continue;
     const v = maps.reduce((a, m) => { const top = area.map((j) => m[j] || 0).sort((x, y) => y - x).slice(0, 5); return a + Math.sqrt(top.reduce((x, y) => x + y, 0)); }, 0) + area.length / 40;
     if (v > score) { score = v; best = i; }
   }
-  return best >= 0 ? best : s.land[0];
+  return best >= 0 ? best : s.land.find((i) => s.cover[i] !== 'lavaSea') ?? 0;
 }
 /** 확률 p인 일을 n번 굴린 결과. 수가 크면 정규 근사를 쓴다 */
 export function binomial(state: GameState, n: number, p: number): number {
@@ -58,11 +60,11 @@ export function distanceOf(options: WorldOptions): number {
   return options.preset ? keiron : Math.round((min + (max - min) * ((hash32(options.seed ?? 0, 'distance') >>> 0) / 4294967296)) * 10) / 10;
 }
 export const arrivalYear = (options: WorldOptions, departure: string) => Number(departure) + Math.floor(distanceOf(options) / START.years[departure].speed);
-/** 개척선이 궤도에 도착한 직후 (3.2, 8.6). 짐은 연도별 추천 적재로 정해져 있다 */
-export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선'): GameState {
+/** 개척선이 항성계에 도착한 직후 (3.2, 8.6). 짐은 연도별 추천 적재로 정해져 있다. arriving이면 머무를 궤도를 고를 때까지 기다린다 (13.22) */
+export function newGame(options: WorldOptions, departure = '2070', shipName = '개척선', arriving = false): GameState {
   const body = homeBody(options), year = START.years[departure];
   const state: GameState = {
-    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], heat: {},
+    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], heat: {}, arriving: true, explored: {},
     deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
   };
   const ship = emptyColony(state, 'ship', shipName);
@@ -78,14 +80,29 @@ export function newGame(options: WorldOptions, departure = '2070', shipName = '�
   ship.drones.stored = year.drones; ship.androids.stored = year.androids;
   state.colonies.push(ship);
   settleLabor(state, ship);
-  addLog(state, 'info', `${shipName}이 ${body.name} 궤도에 도착함`, ship.id);
+  arriveExplored(state);
+  if (!arriving) chooseOrbit(state, body.id);
   return state;
+}
+export function orbitProblem(state: GameState, id: string): string | null {
+  const b = bodyOf(state, id);
+  return !state.arriving ? '이미 머무를 궤도를 정함' : b.kind !== 'planet' && b.kind !== 'moon' ? '소행성 궤도에는 머물 수 없음' : null;
+}
+/** 머무를 궤도를 정한다. 한 번 정하면 바꿀 수 없고, 그 천체의 궤도 탐사는 탐사선 없이 저절로 시작된다 */
+export function chooseOrbit(state: GameState, id: string): string | null {
+  const why = orbitProblem(state, id), b = bodyOf(state, id), ship = state.colonies[0];
+  if (why) return why;
+  state.arriving = false; state.bodyId = ship.bodyId = id;
+  addLog(state, 'info', `${ship.name}이 ${b.name} 궤도에 머묾`, ship.id);
+  if (stageOf(state, id) < 2) state.missions.push({ id: state.nextId++, kind: 'survey', how: 'scan', colonyId: ship.id, target: id, tile: null, radius: 0, width: baseWidth(state.departure), legs: [['조사', scanDays(b)]], at: 0, days: 0, status: 'active', progress: 0, invest: 1, paid: {}, paidUp: true, crew: noCrew(), missing: [] });
+  return null;
 }
 /** 거점 기지가 완공되어 새 거점이 생긴다 */
 export function foundColony(state: GameState, tile: number, paid: Amounts): Colony {
-  const c = emptyColony(state, 'surface', `${homeBody(state.world).name} 거점`);
+  const c = emptyColony(state, 'surface', `${bodyOf(state, state.bodyId).name} 거점`);
   c.facilities.push(makeFacility(state, 'base', tile, paid));
   state.colonies.push(c);
+  reveal(state, c.bodyId, distances(surfaceOf(state, c.bodyId), [tile], RULES.explore.baseRadius).keys(), c.id);
   return c;
 }
 /** 거점 버리기 (4.6). 해마다 오르는 파손 확률은 버리는 순간 정한다 */

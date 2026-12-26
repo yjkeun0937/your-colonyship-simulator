@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import type { TraceRow } from '../world/generator.js';
+import type { TraceRow } from '../world';
 import { resource, entries } from '../sim/data';
 import type { Amounts, ResourceId } from '../sim/types';
 import { num, traceValue } from './format';

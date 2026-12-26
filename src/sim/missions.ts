@@ -2,25 +2,30 @@ import { RULES, clamp, entries, facilityDef, resource, scale } from './data';
 import { storageCaps } from './economy';
 import { assignLabor, crewOf, crewSize, fullSupply, noCrew } from './labor';
 import { addLog, binomial } from './state';
-import { costAt, isShip, nameIn, shipCells, shipSteps, siteOf } from './site';
-import { addGoods, cancelHaul, haulCost, haulDay, haulMissing, startHaul } from './transport';
-import type { Amounts, Colony, Crew, DismantleMission, Facility, GameState, LocalMission, Mission, ResourceId } from './types';
+import { groundDelay, groundReserve, isSurveyed, planSurvey, reveal, surveyDay, surveyFrom, surveyProblem, baseWidth } from './explore';
+import { costAt, isShip, nameIn, shipCells, shipSteps, siteOf, surfaceSite } from './site';
+import { addGoods, cancelHaul, haulCost, haulDay, haulMissing, startHaul, sumAmounts } from './transport';
+import { surfaceOf } from './world';
+import type { Amounts, Colony, Crew, DismantleMission, Facility, GameState, Late, LocalMission, Mission, ResourceId, SurveyHow, SurveyMission } from './types';
 
 const C = RULES.construction, T = RULES.thaw;
 const DAYS = RULES.time.daysPerMonth;
 export const colonyOf = (state: GameState, id: number) => state.colonies.find((c) => c.id === id)!;
 
 /** 일손을 묶어 두고 투입량과 일시 중지를 바꿀 수 있는, 거점 안의 공사 */
-export const isLocal = (m: Mission): m is LocalMission => m.kind !== 'thaw' && m.kind !== 'transport' && m.kind !== 'expedition';
+export const isLocal = (m: Mission): m is LocalMission => m.kind !== 'thaw' && m.kind !== 'transport' && m.kind !== 'expedition' && m.kind !== 'survey';
 export const sleepersOf = (c: Colony) => c.facilities.reduce((a, f) => a + (f.pods?.full ?? 0), 0);
 export const podRoom = (c: Colony) => c.facilities.reduce((a, f) => a + (f.pods && !f.demolishing && !f.broken ? facilityDef(f.type).podRoom! - f.pods.full - f.pods.empty : 0), 0);
 export const standardCrew = (m: LocalMission) => (m.kind !== 'dismantle' ? facilityDef(m.type).crew : m.step ? RULES.ship.dismantleCrew : 1);
-export function missionCrew(m: Mission) { return isLocal(m) ? standardCrew(m) * m.invest : 0; }
+/** 탐사선은 조립하는 동안만, 현지 조사는 돌아올 때까지 드론 1을 묶는다 (5.15) */
+const surveyCrew = (m: SurveyMission) => (m.how === 'field' || m.how !== 'scan' && m.at === 0 ? 1 : 0);
+export function missionCrew(m: Mission) { return isLocal(m) ? standardCrew(m) * m.invest : m.kind === 'survey' ? surveyCrew(m) : 0; }
 /** 기간 = 기준 기간 × (기준 ÷ 투입)^0.63 (4.6) */
 export function buildDays(type: string, invest: number) { return facilityDef(type).days / invest ** C.investPower; }
 export function missionDays(m: Mission) {
   if (m.kind === 'thaw') return T.months * DAYS;
   if (m.kind === 'transport' || m.kind === 'expedition') return Infinity;
+  if (m.kind === 'survey') return m.legs.reduce((a, [, d]) => a + d, 0);
   if (m.kind === 'dismantle') return m.tiles.length * RULES.ship.dismantleDays / m.invest ** C.investPower;
   return buildDays(m.type, m.invest) * { build: 1, demolish: C.demolishTime, move: 1 + C.demolishTime, repair: C.repairTime }[m.kind];
 }
@@ -29,8 +34,25 @@ export function missionCost(state: GameState, m: Mission): Amounts {
   if (m.kind === 'demolish' || m.kind === 'dismantle') return {};
   if (m.kind === 'thaw') return thawCost(m.people);
   if (m.kind === 'transport' || m.kind === 'expedition') return haulCost(m);
-  const cost = costAt(siteOf(state, colonyOf(state, m.colonyId)), m.tile, facilityDef(m.type));
+  if (m.kind === 'survey') return m.how === 'scan' ? {} : planSurvey(state, m.how, m.target, m.tile).cost;
+  const cost = fullCost(state, colonyOf(state, m.colonyId), m.tile, m.type);
   return m.kind === 'build' ? cost : Object.fromEntries(entries(cost).map(([r, v]) => [r, Math.ceil(v * (m.kind === 'move' ? C.relocateCost : C.repairCost))]));
+}
+/** 지반 여유분 (5.15): 지상 조사를 하지 않은 땅에서 먼저 받고 지반이 드러나면 정산하는 몫 */
+export function reserveCost(state: GameState, colony: Colony | null, tile: number, type: string): Amounts {
+  if (colony && isShip(colony)) return {};
+  const id = colony?.bodyId ?? state.bodyId, def = facilityDef(type), k = groundReserve(state, id, tile, def);
+  return k ? Object.fromEntries(entries(costAt(surfaceSite(surfaceOf(state, id)), tile, def)).map(([r, v]) => [r, Math.round(v * k)])) : {};
+}
+export const fullCost = (state: GameState, colony: Colony, tile: number, type: string) => sumAmounts(costAt(siteOf(state, colony), tile, facilityDef(type)), reserveCost(state, colony, tile, type));
+/** 땅을 판 뒤에 드러난 지반: 그 칸을 공개하고 늦어지는 날을 돌려준다 */
+export function breakGround(state: GameState, bodyId: string, tile: number, type: string, days: number, colonyId: number): Late | null {
+  if (isSurveyed(state, bodyId, tile)) return null;
+  const { share, why } = groundDelay(state, bodyId, tile, facilityDef(type)), late = Math.ceil(days * share);
+  reveal(state, bodyId, [tile], colonyId);
+  if (!late) return null;
+  addLog(state, 'warn', `예상하지 못한 지반 (${why}): ${facilityDef(type).name} 공사 +${late}일`, colonyId, tile);
+  return { days: late, left: late, why };
 }
 /** 미션이 건드리지 못하는 양 (4.6 보호량) */
 export function reserveOf(state: GameState, colony: Colony, r: ResourceId): number {
@@ -45,7 +67,7 @@ function planCrews(state: GameState, colony: Colony) {
   for (const k of ['ai', 'drone', 'android', 'human'] as const) spare[k] = Math.floor(spare[k] + 1e-9);
   for (const m of state.missions) {
     if (m.colonyId !== colony.id || m.status !== 'active' || !missionCrew(m)) continue;
-    const crew = takeCrew(spare, missionCrew(m));
+    const crew = takeCrew(spare, missionCrew(m), m);
     if (!crew) return null;
     crews.set(m, crew);
   }
@@ -64,10 +86,12 @@ export function settleLabor(state: GameState, colony: Colony) {
     m.stored = all[k] - m.active;
   }
 }
-function takeCrew(spare: Crew, n: number): Crew | null {
-  if (crewSize(spare) < n) return null;
+/** 현지 조사는 드론만, 나머지 일은 누구나 한다 */
+const freeFor = (spare: Crew, m: Mission) => (m.kind === 'survey' && m.how === 'field' ? spare.drone : crewSize(spare));
+function takeCrew(spare: Crew, n: number, m: Mission): Crew | null {
+  if (freeFor(spare, m) < n) return null;
   const crew = noCrew();
-  for (const k of RULES.labor.order as (keyof Crew)[]) { crew[k] = Math.min(spare[k], n); n -= crew[k]; spare[k] -= crew[k]; }
+  for (const k of (m.kind === 'survey' && m.how === 'field' ? ['drone'] : RULES.labor.order) as (keyof Crew)[]) { crew[k] = Math.min(spare[k], n); n -= crew[k]; spare[k] -= crew[k]; }
   return crew;
 }
 function missingFor(state: GameState, colony: Colony, m: Mission, cost: Amounts, spare: Crew): string[] {
@@ -80,8 +104,8 @@ function missingFor(state: GameState, colony: Colony, m: Mission, cost: Amounts,
       else if (lack > 1e-6) out.push(`${resource[r].name} ${Math.ceil(lack).toLocaleString()}`);
     }
   }
-  const lack = missionCrew(m) - crewSize(spare);
-  if (lack > 0) out.push(`관리력 ${lack}`);
+  const lack = missionCrew(m) - freeFor(spare, m);
+  if (lack > 0) out.push(m.kind === 'survey' && m.how === 'field' ? `남는 드론 ${lack}` : `관리력 ${lack}`);
   if (m.kind === 'thaw' && sleepersOf(colony) < m.people) out.push('동면 인원');
   if (m.kind === 'dismantle' && m.step && colony.hull!.steps < m.step - 1) out.push(`${m.step - 1}단계 해체`);
   return out;
@@ -178,6 +202,18 @@ export function abandonProblem(state: GameState, colony: Colony): string | null 
   if (state.missions.some((m) => m.colonyId === colony.id && m.kind === 'thaw')) return '해동 중인 사람이 있음';
   return state.missions.some((m) => (m.kind === 'transport' || m.kind === 'expedition') && (m.to === colony.id || m.colonyId === colony.id)) ? '이 거점을 오가는 미션이 있음' : null;
 }
+/** 탐사 등록 (5.15, 13.16) */
+export function orderSurvey(state: GameState, how: SurveyHow, target: string, tile: number | null): string | null {
+  const why = surveyProblem(state, how, target, tile);
+  if (why) return why;
+  const p = planSurvey(state, how, target, tile);
+  add(state, { kind: 'survey', how, colonyId: surveyFrom(state, how, target).id, target, tile: how === 'orbiter' ? null : tile, radius: p.radius, width: baseWidth(state.departure), legs: p.legs, at: 0, days: 0, invest: 1 });
+  return null;
+}
+export function surveyMissing(state: GameState, how: SurveyHow, target: string, tile: number | null): string[] {
+  const p = planSurvey(state, how, target, tile), c = surveyFrom(state, how, target);
+  return missingFor(state, c, { kind: 'survey', how, colonyId: c.id, target, tile, radius: p.radius, width: 0, legs: p.legs, at: 0, days: 0, invest: 1, id: 0, status: 'waiting', progress: 0, paid: {}, paidUp: false, crew: noCrew(), missing: [] }, p.cost, spareLabor(state, c));
+}
 export function orderThaw(state: GameState, colony: Colony, people: number): string | null {
   const pending = state.missions.reduce((a, m) => a + (m.kind === 'thaw' && m.colonyId === colony.id && m.status === 'waiting' ? m.people : 0), 0);
   people = Math.min(people, sleepersOf(colony) - pending);
@@ -203,7 +239,7 @@ export function startWaiting(state: GameState, colonyId: number) {
     const cost = missionCost(state, m);
     m.missing = missingFor(state, colony, m, cost, spare);
     if (m.missing.length) continue;
-    m.crew = takeCrew(spare, missionCrew(m))!;
+    m.crew = takeCrew(spare, missionCrew(m), m)!;
     if (!m.paidUp) {
       for (const [r, v] of entries(cost)) colony.stock[r] -= v;
       m.paid = cost; m.paidUp = true;
@@ -225,9 +261,10 @@ export function startWaiting(state: GameState, colonyId: number) {
 function trimStock(state: GameState, colony: Colony, why: string) {
   addGoods(state, colony, {}, why);
 }
-export const cancelRefund = (m: Mission): Amounts => (m.kind === 'build' || m.kind === 'move' || m.kind === 'repair' ? scale(m.paid, 1 - m.progress * C.cancelLoss) : {});
+/** 조립 중인 탐사선은 진행한 만큼 덜 돌려받고, 추진제는 모두 돌려받는다 */
+export const cancelRefund = (m: Mission): Amounts => (m.kind === 'survey' ? (m.how === 'field' ? {} : { ...scale(m.paid, 1 - m.days / m.legs[0][1] * C.cancelLoss), propellant: m.paid.propellant ?? 0 }) : m.kind === 'build' || m.kind === 'move' || m.kind === 'repair' ? scale(m.paid, 1 - m.progress * C.cancelLoss) : {});
 export const demolishRefund = (f: Facility): Amounts => scale(f.paid, f.broken ? C.brokenRefund : C.demolishRefund);
-export function canCancel(m: Mission) { return m.kind !== 'thaw' || m.status === 'waiting'; }
+export function canCancel(m: Mission) { return m.status === 'waiting' || (m.kind === 'survey' ? m.how !== 'scan' && m.at === 0 : m.kind !== 'thaw'); }
 export function cancelMission(state: GameState, id: number) {
   const m = state.missions.find((x) => x.id === id);
   if (!m || !canCancel(m)) return;
@@ -270,18 +307,38 @@ export function setIdle(state: GameState, colony: Colony, facilityId: number, id
   if (idle) trimStock(state, colony, '저장 상한이 내려가');
   startWaiting(state, colony.id);
 }
+/** 미리 낸 자재에서 실제로 드는 몫만 남기고 나머지를 돌려준다 */
+function settleGround(state: GameState, colony: Colony, m: Extract<Mission, { kind: 'build' | 'move' }>): Amounts {
+  const need = missionCost(state, m), back: Amounts = {};
+  for (const [r, v] of entries(m.paid)) if (v > (need[r] ?? 0)) { back[r] = v - (need[r] ?? 0); m.paid[r] = need[r] ?? 0; }
+  return colony.abandoned ? {} : back;
+}
 /** 하루 진행: 공사 진척, 완료 처리, 대기 미션 시작 */
 export function missionsDay(state: GameState) {
   const done: Mission[] = [];
+  let freed = false;
   for (const colony of state.colonies) {
     const tied = crewOf(state.missions, colony.id).human;
     const human = tied ? Math.min(1, colony.people / tied) : 1;
     for (const m of state.missions) {
       if (m.colonyId !== colony.id || m.status !== 'active' || m.kind === 'transport' || m.kind === 'expedition') continue;
+      if (m.kind === 'survey') {
+        const tied = missionCrew(m);
+        if (surveyDay(state, m)) done.push(m); else if (missionCrew(m) < tied) { m.crew = noCrew(); freed = true; }
+        continue;
+      }
       const n = missionCrew(m);
       const speed = n ? (m.crew.ai + m.crew.drone * colony.upkeep.drone + m.crew.android * colony.upkeep.android + m.crew.human * human) / n : 1;
-      m.progress += speed / missionDays(m);
-      if (m.progress >= 1 - 1e-9) done.push(m);
+      if ((m.kind === 'build' || m.kind === 'move') && m.late) { m.late.left -= speed; if (m.late.left <= 1e-9) done.push(m); continue; }
+      m.progress = Math.min(1, m.progress + speed / missionDays(m));
+      if (m.progress < 1 - 1e-9) continue;
+      if ((m.kind === 'build' || m.kind === 'move') && !isShip(colony)) {
+        // 일반 기간이 다 차면 지반이 드러난다. 여유분은 그때 정산한다 (5.15)
+        const late = breakGround(state, colony.bodyId, m.tile, m.type, missionDays(m), colony.id), left = settleGround(state, colony, m);
+        if (entries(left).length) addGoods(state, colony, left, '지반 여유분을 돌려받아 저장 상한을 넘어');
+        if (late) { m.late = late; continue; }
+      }
+      done.push(m);
     }
   }
   if (done.length) state.missions = state.missions.filter((m) => !done.includes(m));
@@ -314,7 +371,7 @@ export function missionsDay(state: GameState) {
     }
   }
   // 비축과 일손은 완공, 화물 도착, 매달 1일에만 달라지므로 그날에만 대기 미션을 살핀다
-  if (haulDay(state) || done.length) for (const c of state.colonies) startWaiting(state, c.id);
+  if (haulDay(state) || done.length || freed) for (const c of state.colonies) startWaiting(state, c.id);
 }
 /** 차오름 값이 1을 넘으면 단위가 늘고 −1이 되면 줄어든다 (8.5) */
 export function settleGrowth(state: GameState, colony: Colony) {
@@ -322,6 +379,6 @@ export function settleGrowth(state: GameState, colony: Colony) {
   if (up >= 1) { colony.people += up; colony.peopleGrowth -= up; }
   while (colony.peopleGrowth <= -1 && colony.people > 0) { colony.people--; colony.peopleGrowth++; state.deaths += 100; }
   if (colony.people === 0 && colony.peopleGrowth < 0) colony.peopleGrowth = 0;
-  for (const m of [colony.drones, colony.androids]) { const n = Math.floor(m.growth + 1e-9); if (n > 0) { m.active += n; m.growth -= n; } }
+  for (const m of [colony.drones, colony.androids]) { while (m.growth <= -1 && m.active + m.stored > 0) { if (m.stored) m.stored--; else m.active--; m.growth++; } const n = Math.floor(m.growth + 1e-9); if (n > 0) { m.active += n; m.growth -= n; } }
 }
 

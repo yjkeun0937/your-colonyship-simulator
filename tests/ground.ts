@@ -5,9 +5,15 @@ import { foundColony, makeFacility, newGame, recommendSite } from '../src/sim/st
 import { surfaceOf } from '../src/sim/world';
 import type { GameState, WorldOptions } from '../src/sim/types';
 
+/** 머무는 천체를 모두 지상 조사한 것으로 한다. 숨은 지반 때문에 공사가 늦어지지 않는다 */
+export function surveyAll(state: GameState): GameState {
+  const e = state.explored[state.bodyId];
+  e.tiles = Array.from({ length: surfaceOf(state, state.bodyId).N }, (_, i) => i);
+  return state;
+}
 /** 지표 거점의 경제와 공사만 보기 위한 상태: 거점 하나에 기본 시설, 자원, 사람이 갖춰져 있고 개척선은 없다 */
 export function ground(options: WorldOptions): GameState {
-  const state = newGame(options), tile = recommendSite(options), s = surfaceOf(options, state.bodyId), site = surfaceSite(s);
+  const state = surveyAll(newGame(options)), tile = recommendSite(state), s = surfaceOf(state, state.bodyId), site = surfaceSite(s);
   state.colonies = [];
   const c = foundColony(state, tile, facilityDef('base').cost);
   c.stock = emptyStock();

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { FACILITIES, RESOURCE_IDS, START, entries, facilityDef, resource } from '../src/sim/data';
-import { METRICS } from '../src/world/generator.js';
+import { METRICS } from '../src/world';
 import { storageCaps } from '../src/sim/economy';
 import { newGame } from '../src/sim/state';
 import { shipCells } from '../src/sim/site';

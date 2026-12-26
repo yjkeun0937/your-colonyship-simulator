@@ -63,7 +63,7 @@ function thawAgain(state: GameState, c: Colony) {
 }
 /** watch를 주면 매달 거점마다 계산 결과를 알려 준다 (앞날을 미리 돌려 볼 때) */
 export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport) => void) {
-  if (state.over) return;
+  if (state.over || state.arriving) return;
   state.day++;
   missionsDay(state);
   if (state.day % daysPerMonth !== 0) return;

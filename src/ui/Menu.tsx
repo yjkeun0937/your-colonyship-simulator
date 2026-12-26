@@ -29,6 +29,7 @@ export function Menu() {
       <button class="main" onClick={close}>계속하기</button>
     </div>
     <p class="muted keys">스페이스 정지·재생 · 1~5 속도 · M 미션 · Esc 닫기 · F 전체 화면</p>
+    <p class="muted keys">항성계: O 공전 켜기·끄기 · 0 시점 초기화 · Shift 누르는 동안 천체 간략 정보</p>
   </div></div>;
 }
 export function Dialog() {
@@ -37,6 +38,6 @@ export function Dialog() {
   const close = () => { dialog.value = null; };
   return <div class="shade" onClick={close}><div class="dialog" role="dialog" aria-label={d.title} onClick={(e) => e.stopPropagation()}>
     <h2>{d.title}</h2>{d.lines.map((l) => <p key={l}>{l}</p>)}
-    <div class="buttons"><button onClick={close}>그만두기</button><button class="danger" onClick={() => { close(); d.action(); }}>{d.ok}</button></div>
+    <div class="buttons">{!d.info && <button onClick={close}>그만두기</button>}<button class={d.info ? 'main' : 'danger'} onClick={() => { close(); d.action(); }}>{d.ok}</button></div>
   </div></div>;
 }

@@ -2,8 +2,9 @@ import { RULES, entries, facilityDef, resource } from './data';
 import { noCrew, running } from './labor';
 import { clampStock, storageCaps } from './economy';
 import { costAt, isShip, launchEfficiency, siteOf, surfaceSite, tripPropellant } from './site';
+import { bodyOf, stageOf } from './explore';
 import { surfaceOf } from './world';
-import { colonyOf, podRoom, reserveOf, spareLabor, startWaiting, tileTaken } from './missions';
+import { breakGround, colonyOf, reserveCost, podRoom, reserveOf, spareLabor, startWaiting, tileTaken } from './missions';
 import { addLog, foundColony, reopenColony } from './state';
 import type { Amounts, Cargo, Colony, ExpeditionMission, GameState, Mission, SiteItem, TransportMission } from './types';
 
@@ -46,22 +47,26 @@ export interface ExpeditionPlan {
   items: { cost: Amounts; arrive: number; done: number }[]; supplies: Amounts; cost: Amounts; propellant: number; fuel: Fuel[]; slots: number; trips: number; lastArrival: number; days: number;
 }
 /** 하루치 공사. 자재가 온 시설마다 기준 관리력을 넣고 남는 관리력은 위에서부터 3배까지 더한다 (4.6) */
-function workDay(items: SiteItem[], ready: (i: number) => boolean, labor: number, baseFirst: boolean): number[] {
+function workDay(items: SiteItem[], ready: (i: number) => boolean, labor: number, baseFirst: boolean, dig?: (x: SiteItem, days: number) => boolean): number[] {
   const open = items.map((_, i) => i).filter((i) => !items[i].done && ready(i) && (!baseFirst || i === 0 || items[0].done));
   const give = new Map<number, number>(), finished: number[] = [];
   for (const i of open) { const n = facilityDef(items[i].type).crew; if (labor >= n) { give.set(i, n); labor -= n; } }
   for (const [i, n] of give) { const more = Math.min(labor, facilityDef(items[i].type).crew * (X.investMax - 1)); give.set(i, n + more); labor -= more; }
   for (const [i, n] of give) {
-    const d = facilityDef(items[i].type);
-    items[i].progress += (n / d.crew) ** X.investPower / (d.days * (items[i].repair ? X.repairTime : 1));
-    if (items[i].progress >= 1 - 1e-9) { items[i].progress = 1; items[i].done = true; finished.push(i); }
+    const x = items[i], d = facilityDef(x.type), days = d.days * (x.repair ? X.repairTime : 1), speed = (n / d.crew) ** X.investPower;
+    if (x.late) { x.late.left -= speed; if (x.late.left > 1e-9) continue; }
+    else {
+      x.progress = Math.min(1, x.progress + speed / days);
+      if (x.progress < 1 - 1e-9 || dig?.(x, days)) continue;
+    }
+    x.progress = 1; x.done = true; finished.push(i);
   }
   return finished;
 }
 /** 자재, 기간, 추진제를 미리 계산한다. 셔틀을 이 미션만 쓴다고 본다 */
 export function planExpedition(state: GameState, d: ExpeditionDraft): ExpeditionPlan {
-  const site = surfaceSite(surfaceOf(state.world, state.bodyId)), target = d.to === null ? null : colonyOf(state, d.to), fresh = !target || !!target.abandoned;
-  const costs = d.items.map((x) => { const c = costAt(site, x.tile, facilityDef(x.type)); return x.repair ? Object.fromEntries(entries(c).map(([r, v]) => [r, Math.ceil(v * X.repairCost)])) as Amounts : c; });
+  const site = surfaceSite(surfaceOf(state, state.bodyId)), target = d.to === null ? null : colonyOf(state, d.to), fresh = !target || !!target.abandoned;
+  const costs = d.items.map((x) => { const c = costAt(site, x.tile, facilityDef(x.type)); return x.repair ? Object.fromEntries(entries(c).map(([r, v]) => [r, Math.ceil(v * X.repairCost)])) as Amounts : sumAmounts(c, reserveCost(state, null, x.tile, x.type)); });
   const labor = partyLabor(d.party), n = Math.max(1, d.shuttles);
   let supplies: Amounts = {}, arrive: number[] = [], done: number[] = [], days = S.days;
   for (let round = 0; round < 6; round++) {
@@ -88,11 +93,13 @@ export function planExpedition(state: GameState, d: ExpeditionDraft): Expedition
 }
 export function expeditionProblem(state: GameState, d: ExpeditionDraft): string | null {
   const land = surfaceColony(state), target = d.to === null ? null : colonyOf(state, d.to), fresh = !target || !!target.abandoned;
+  if (!bodyOf(state, state.bodyId).cols) return '표면이 없는 천체';
+  if (stageOf(state, state.bodyId) < 2) return '궤도 탐사(2단계)를 마쳐야 지을 수 있음';
   if (!d.items.length) return '지을 것이 없음';
   if (d.to === null && land) return '이 천체의 표면에는 이미 거점이 있음';
   if (fresh && state.missions.some((m) => m.kind === 'expedition' && m.fresh)) return '이미 거점을 여는 미션이 있음';
   if (d.to === null && d.items[0].type !== 'base') return '새 거점은 거점 기지부터 지어야 함';
-  const site = surfaceSite(surfaceOf(state.world, state.bodyId)), seen = new Set<number>();
+  const site = surfaceSite(surfaceOf(state, state.bodyId)), seen = new Set<number>();
   for (const x of d.items) {
     const def = facilityDef(x.type), why = x.repair ? null : seen.has(x.tile) || tileTaken(state, land ?? null, x.tile) ? '이미 쓰는 타일' : def.unique && (land || x !== d.items[0]) ? '거점마다 하나만 지을 수 있음' : site.problem(x.tile, def);
     if (why) return `${def.name}: ${why}`;
@@ -115,7 +122,7 @@ const base = (state: GameState, colonyId: number) => ({ id: state.nextId++, colo
 const makeExpedition = (state: GameState, d: ExpeditionDraft, plan: ExpeditionPlan, fresh: boolean): ExpeditionMission => ({
   ...base(state, d.from), kind: 'expedition', to: d.to, fresh, items: d.items.map((x, i) => ({ ...x, cost: plan.items[i].cost, progress: 0, done: false })), party: { ...d.party }, ration: d.ration,
   supplies: plan.supplies, propellant: plan.propellant, shuttles: Math.max(1, d.shuttles), flights: [],
-  head: partySlots(d.party) + goodsSlots(plan.supplies), total: plan.slots, sent: 0, landed: 0, partyBack: d.partyBack, goodsBack: d.goodsBack,
+  head: partySlots(d.party) + goodsSlots(plan.supplies), total: plan.slots, sent: 0, landed: 0, spare: {}, partyBack: d.partyBack, goodsBack: d.goodsBack,
 });
 /** 등록하면 바로 시작하지 못하는 이유. 비어 있으면 바로 시작한다 */
 export function expeditionMissing(state: GameState, d: ExpeditionDraft, plan: ExpeditionPlan) { const id = state.nextId, m = makeExpedition(state, d, plan, true); state.nextId = id; return haulMissing(state, m); }
@@ -266,17 +273,27 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
   let sum = m.head;
   const ready = m.items.map((x) => (sum += goodsSlots(x.cost)) <= m.landed + 1e-6);
   let hungry = false;
-  if (m.fresh) {
-    const site = surfaceSite(surfaceOf(state.world, state.bodyId)), store = m.to === null ? null : colonyOf(state, m.to);
+  // 지반 때문에 늦어지는 동안에는 물자를 더 먹지 않는다 (5.15)
+  const stuck = m.items.every((x) => x.done || x.late);
+  if (m.fresh && !stuck) {
+    const site = surfaceSite(surfaceOf(state, state.bodyId)), store = m.to === null ? null : colonyOf(state, m.to);
     for (const [r, v] of entries(ration(m.party, DAYS, 1, site.env))) {
       let need = v / DAYS;
       const a = Math.min(need, m.supplies[r] ?? 0); m.supplies[r] = (m.supplies[r] ?? 0) - a; need -= a;
       if (need > 1e-9 && store && !store.abandoned) { const b = Math.min(need, store.stock[r]); store.stock[r] -= b; need -= b; }
       if (need > 1e-6) hungry = true;
     }
-  } else m.supplies = {};
+  } else if (!m.fresh) m.supplies = {};
   // 물자가 떨어지면 절반만 일한다
-  const finished = workDay(m.items, (i) => ready[i], partyLabor(m.party) * (hungry ? 0.5 : 1), m.fresh);
+  const finished = workDay(m.items, (i) => ready[i], partyLabor(m.party) * (hungry ? 0.5 : 1), m.fresh, (x, days) => {
+    if (x.repair) return false;
+    const late = breakGround(state, state.bodyId, x.tile, x.type, days, m.to ?? m.colonyId), site = surfaceSite(surfaceOf(state, state.bodyId)), need = costAt(site, x.tile, facilityDef(x.type)), left: Amounts = {};
+    for (const [r, v] of entries(x.cost)) if (v > (need[r] ?? 0)) left[r] = v - (need[r] ?? 0);
+    x.used = need;
+    m.spare = sumAmounts(m.spare, left);
+    if (late) x.late = late;
+    return !!late;
+  });
   for (const i of finished) {
     const x = m.items[i], d = facilityDef(x.type);
     if (x.repair) {
@@ -284,17 +301,17 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
       for (const f of c.facilities) if (d.unique && f.type === x.type) f.broken = false;
       addLog(state, 'good', `${c.name}을 다시 엶`, c.id, x.tile);
     } else if (d.unique) {
-      const c = foundColony(state, x.tile, x.cost); m.to = c.id;
+      const c = foundColony(state, x.tile, x.used ?? x.cost); m.to = c.id;
       addLog(state, 'good', `${c.name}이 세워짐`, c.id, x.tile);
     } else {
-      colonyOf(state, m.to!).facilities.push({ id: state.nextId++, type: x.type, tile: x.tile, idle: false, demolishing: false, paid: x.cost, ...(d.podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
+      colonyOf(state, m.to!).facilities.push({ id: state.nextId++, type: x.type, tile: x.tile, idle: false, demolishing: false, paid: x.used ?? x.cost, ...(d.podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
       addLog(state, 'good', `${d.name} 완공`, m.to!, x.tile);
     }
   }
   m.progress = m.items.reduce((a, x) => a + x.progress, 0) / m.items.length;
   if (m.items.some((x) => !x.done)) return false;
   if (m.flights.length) return false;
-  settleParty(state, m, { ...m.supplies });
+  settleParty(state, m, sumAmounts(m.supplies, m.spare));
   addLog(state, 'good', `${colonyOf(state, m.to!).name}의 공사 묶음이 모두 끝남`, m.to!);
   return true;
 }
@@ -324,13 +341,13 @@ export function cancelHaul(state: GameState, m: Haul) {
   else sendBack(state, m.colonyId, { ...emptyCargo(), ...m.party, goods: away });
 }
 export function cancelExpeditionRefund(m: ExpeditionMission): { home: Amounts; away: Amounts } {
-  let head = m.head, home: Amounts = {}, away: Amounts = { ...m.supplies };
+  let head = m.head, home: Amounts = {}, away: Amounts = sumAmounts(m.supplies, m.spare);
   for (const x of m.items) {
     const n = goodsSlots(x.cost), gone = Math.max(0, Math.min(1, (m.sent - head) / n));
     head += n;
     if (x.done) continue;
     home = sumAmounts(home, Object.fromEntries(entries(x.cost).map(([r, v]) => [r, v * (1 - gone)])));
-    away = sumAmounts(away, Object.fromEntries(entries(x.cost).map(([r, v]) => [r, v * gone * (1 - x.progress * X.cancelLoss)])));
+    away = sumAmounts(away, Object.fromEntries(entries(x.used ?? x.cost).map(([r, v]) => [r, v * gone * (1 - x.progress * X.cancelLoss)])));
   }
   return { home, away };
 }
