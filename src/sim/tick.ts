@@ -2,7 +2,9 @@ import { RULES, resource } from './data';
 import { computeMonth, type MonthReport } from './economy';
 import { foresee } from './forecast';
 import { missionsDay, orderThaw, settleGrowth, sleepersOf, startWaiting } from './missions';
+import { beamOrder, sendBeams, startBeams } from './beam';
 import { dropModifiers } from './effects';
+import { starsMonth } from './stars';
 import { eventsDay, eventsMonth } from './events';
 import { researchMonth } from './research';
 import { societyMonth } from './society';
@@ -81,12 +83,14 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
   const reports = new Map<number, MonthReport>();
   const heat: Record<string, number> = {};
   const cooling: Record<string, number> = { [state.bodyId]: 0 };
-  for (const c of state.colonies) {
+  startBeams(state);
+  for (const c of beamOrder(state)) {
     const site = siteOf(state, c);
     cooling[site.heatKey] = site.cooling;
     c.launched = 0;
     if (c.abandoned) continue;
     const r = monthOf(state, c);
+    if (r.beamOut) sendBeams(state, c, r.beamOut);
     reports.set(c.id, r); watch?.(c, r); labs += r.research;
     heat[site.heatKey] = (heat[site.heatKey] ?? 0) + r.heatIn - r.radiated;
   }
@@ -94,6 +98,7 @@ export function advanceDay(state: GameState, watch?: (c: Colony, r: MonthReport)
   if (!watch && !state.options.calm) eventsMonth(state, reports);
   societyMonth(state, reports);
   researchMonth(state, labs);
+  if (!watch) starsMonth(state);
   for (const c of state.colonies) if (!c.abandoned) { thawAgain(state, c); startWaiting(state, c.id); }
   if (!watch) { foresee(state); for (const c of state.colonies) if (!c.abandoned) forecast(state, c); }
   const alive = state.colonies.reduce((a, c) => a + c.people + sleepersOf(c), 0)

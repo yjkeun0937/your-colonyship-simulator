@@ -14,7 +14,7 @@ import { hasLife } from '../world';
 import { loadAuto, saveAuto } from './save';
 
 export type Screen = 'title' | 'setup' | 'load' | 'voyage' | 'game';
-export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions' | 'ships' | 'research' | 'policy' | 'stats';
+export type Tab = 'map' | 'facilities' | 'people' | 'resources' | 'missions' | 'ships' | 'research' | 'policy' | 'stats' | 'mega';
 export const screen = signal<Screen>('title');
 export const tab = signal<Tab>('map');
 /** 게임 상태는 그 자리에서 바뀌고, rev가 오르면 화면을 다시 그린다 */
@@ -57,7 +57,7 @@ export function nearest(body: string, not: number | null = null, docked = false)
   const list = game!.colonies.filter((c) => !c.abandoned && c.id !== not), days = (c: Colony) => voyageDays(game!, 1, c.bodyId, body) + (inSpace(c) ? 0 : 0.5) + (c.kind === 'ship' ? -0.1 : 0) + (docked && c.bodyId !== body && !game!.ships.some((x) => x.at === c.id && x.mission === null) ? 1e5 : 0);
   return list.length ? list.reduce((a, c) => (days(c) < days(a) ? c : a)) : null;
 }
-export const colonyIcon = (c: Colony) => ({ ship: '🚀', orbit: '🛰', surface: '🏙' })[c.kind];
+export const colonyIcon = (c: Colony) => (c.habitat ? '🏞️' : { ship: '🚀', orbit: '🛰', surface: '🏙' }[c.kind]);
 export function goTo(where: Place, id = game!.bodyId) {
   if (game!.arriving) where = 'system';
   if (where === 'surface' && !canMap(id)) { pickedBody.value = id; where = 'system'; }

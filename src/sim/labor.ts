@@ -17,7 +17,7 @@ export function stageOf(type: string): number {
   return d.category === '연구' ? 6 : 5;
 }
 /** 시설 하나가 바라는 관리력. 자동화 연구가 줄인다 (8.2, 10.7) */
-export const laborNeed = (state: GameState, c: Colony, type: string) => (facilityDef(type).grade === 'auto' ? 0 : factor(state, `labor.${fieldOf(type)}`, c.id) * factor(state, 'labor.all', c.id));
+export const laborNeed = (state: GameState, c: Colony, type: string) => (facilityDef(type).grade === 'auto' ? 0 : (facilityDef(type).staff ?? 1) * factor(state, `labor.${fieldOf(type)}`, c.id) * factor(state, 'labor.all', c.id));
 /** 기계 1단위가 내는 관리력 (8.2) */
 export const mightOf = (state: GameState) => ({ drone: factor(state, 'labor.drone'), android: factor(state, 'labor.android') });
 export const running = (f: Facility) => !f.idle && !f.demolishing && !f.broken;

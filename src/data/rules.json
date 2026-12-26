@@ -150,7 +150,19 @@
    "composite",
    "fusionFuel"
   ],
-  "mend": {"days": 20, "shieldDays": 120, "cell": {"metal": 30, "parts": 15}, "shield": {"metal": 300, "parts": 50}}, "dismantleCrew": 5,
+  "mend": {
+   "days": 20,
+   "shieldDays": 120,
+   "cell": {
+    "metal": 30,
+    "parts": 15
+   },
+   "shield": {
+    "metal": 300,
+    "parts": 50
+   }
+  },
+  "dismantleCrew": 5,
   "dismantleDays": 30,
   "recover": {
    "engine": {
@@ -578,6 +590,16 @@
    0,
    25,
    50
+  ],
+  "beam": [
+   1,
+   2,
+   4
+  ],
+  "swarm": [
+   1,
+   2,
+   4
   ]
  },
  "research": {
@@ -1070,5 +1092,145 @@
     10
    ]
   }
+ },
+ "beam": {
+  "base": [
+   0.25,
+   0.5,
+   0.75
+  ],
+  "perAu": [
+   null,
+   0.05,
+   0.025
+  ]
+ },
+ "swarm": {
+  "energy": 2,
+  "launch": 15,
+  "perAu": 0.1,
+  "perLift": 0.1,
+  "batch": 2,
+  "days": 30,
+  "shadeFrom": 300,
+  "shadeChance": 0.001,
+  "shade": [
+   0.75,
+   0.9
+  ],
+  "shadeMonths": 36
+ },
+ "elevator": {
+  "slots": 3000,
+  "energy": 0.015,
+  "trial": 0.2,
+  "orbitWork": 0.85,
+  "accident": 0.002,
+  "cut": [
+   0.8,
+   0.5,
+   0.2
+  ],
+  "months": [
+   3,
+   8,
+   18
+  ]
+ },
+ "mega": {
+  "computeAll": 0.25,
+  "superAll": 0.1,
+  "yard": [
+   0,
+   0,
+   1.25,
+   1.5,
+   1.5
+  ],
+  "support": {
+   "base": 60,
+   "legit": 0.25,
+   "morale": 0.3,
+   "axis": 0.15,
+   "crisis": -10,
+   "disaster": -5,
+   "crowd": 8,
+   "crowdUnder": 1.1,
+   "after": -30,
+   "afterYears": 30,
+   "line": 50,
+   "big": [
+    -3,
+    -4
+   ],
+   "small": [
+    -1,
+    -1
+   ],
+   "years": 5
+  }
+ },
+ "stars": {
+  "count": [
+   4,
+   7
+  ],
+  "range": [
+   4,
+   12
+  ],
+  "watch": 12,
+  "watchPerLy": 2,
+  "speed": 0.2,
+  "lost": 0.15,
+  "late": [
+   5,
+   15
+  ],
+  "research": 4000,
+  "seen": [
+   [
+    0.7,
+    0.2,
+    0.1
+   ],
+   [
+    0.85,
+    0.12,
+    0.03
+   ]
+  ],
+  "ghost": [
+   [
+    0.05,
+    0.15,
+    0.8
+   ],
+   [
+    0.02,
+    0.08,
+    0.9
+   ]
+  ],
+  "stable": [
+   0.85,
+   0.95
+  ],
+  "planets": [
+   2,
+   1
+  ],
+  "giant": [
+   0.9,
+   0.97
+  ],
+  "belt": [
+   0.6,
+   0.8
+  ],
+  "sigma": [
+   0.07,
+   0.04
+  ]
  }
 }

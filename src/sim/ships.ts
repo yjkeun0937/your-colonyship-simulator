@@ -2,7 +2,8 @@ import { RULES, defOf, entries } from './data';
 import { factor } from './effects';
 import { bodyOf } from './explore';
 import { running } from './labor';
-import { controlFactor, isLowG, landSpeed, liftSpeed, tierOf, tripParts, type Port, type Way } from './site';
+import { controlFactor, isLowG, isShip, landSpeed, liftSpeed, tierOf, tripParts, type Port, type Way } from './site';
+import { elevatorAt } from './mega';
 import { hubOf, legsOf, shipDays } from './travel';
 import { getWorld, surfaceOf } from './world';
 import type { Amounts, Colony, GameState, Ship } from './types';
@@ -91,10 +92,14 @@ export function wantShips(state: GameState, a: Port | null, slots: number) {
 /** 이번 달에 남은 발사 용량과 한 칸에 드는 에너지. 에너지가 가장 적게 드는 발사대의 자리로 센다 */
 export function driverOf(state: GameState, c: Colony) {
   const D = RULES.space.driver, list = c.facilities.filter((f) => running(f) && defOf(f).launches);
-  if (c.kind !== 'surface' || c.abandoned || !list.length) return null;
+  const lift = c.abandoned || c.habitat || isShip(c) ? null : elevatorAt(state, c.bodyId);
+  if (c.abandoned || c.kind !== 'surface' && !lift || !list.length && !lift) return null;
+  const up = lift ? { slots: lift.slots, per: RULES.elevator.energy * liftSpeed(bodyOf(state, c.bodyId)) } : null;
+  if (!list.length || c.kind !== 'surface') return { all: up!.slots, room: Math.max(0, up!.slots - (c.launched ?? 0)), speed: liftSpeed(bodyOf(state, c.bodyId)), place: 1, high: 1, per: up!.per, people: lift!.people, lift: up };
   const s = surfaceOf(state, c.bodyId), body = s.body, all = list.reduce((a, f) => a + defOf(f).launches!, 0);
   const spots = list.map((f) => ({ place: 1 - D.equator * Math.cos(s.lat[Math.floor(f.tile / s.w)]), high: s.elev[f.tile] >= 2 ? 1 - D.high : 1 })), best = spots.reduce((p, x) => (x.place * x.high < p.place * p.high ? x : p));
-  return { all, room: Math.max(0, all - (c.launched ?? 0)), speed: liftSpeed(body), ...best, per: D.energy * liftSpeed(body) * best.place * best.high * list.reduce((a, f) => a + RULES.tiers.launchEnergy[(f.tier ?? 1) - 1] * defOf(f).launches!, 0) / all, people: isLowG(body) };
+  const per = D.energy * liftSpeed(body) * best.place * best.high * list.reduce((a, f) => a + RULES.tiers.launchEnergy[(f.tier ?? 1) - 1] * defOf(f).launches!, 0) / all, sum = all + (up?.slots ?? 0);
+  return { all: sum, room: Math.max(0, sum - (c.launched ?? 0)), speed: liftSpeed(body), ...best, per: (per * all + (up ? up.per * up.slots : 0)) / sum, people: isLowG(body) || !!lift?.people, lift: up };
 }
 /** 화물 가운데 발사대로 올릴 칸과 에너지 */
 export function drivenBy(state: GameState, c: Colony, goods: number, people: number, keep = 0) {

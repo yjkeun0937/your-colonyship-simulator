@@ -1,0 +1,574 @@
+{
+ "prep": {
+  "name": "건설 사이트 준비",
+  "months": 3,
+  "cost": {
+   "metal": 300,
+   "parts": 150
+  },
+  "crew": 2
+ },
+ "ark": {
+  "cargo": {
+   "food": 3000,
+   "goods": 3000,
+   "parts": 1000
+  },
+  "sizes": [
+   {
+    "name": "인구 최대 적재 + 화물 보통 적재",
+    "units": 75,
+    "k": 1
+   },
+   {
+    "name": "인구 보통 적재 + 화물 최대 적재",
+    "units": 50,
+    "k": 1.5
+   }
+  ]
+ },
+ "share": [
+  0,
+  0.4,
+  0.55,
+  0.7,
+  1
+ ],
+ "list": [
+  {
+   "id": "elevator",
+   "name": "우주 엘리베이터",
+   "icon": "🗼",
+   "where": "orbit",
+   "size": "big",
+   "axes": {
+    "expand": 1,
+    "venture": 1
+   },
+   "text": "행성 표면과 궤도 사이의 수송에 추진제 대신 에너지를 쓴다. 같은 천체계의 궤도 거대 미션이 15% 빨라지고, 열 배출 모듈을 지을 수 있다.",
+   "stages": [
+    {
+     "name": "정점 정거장",
+     "months": 12,
+     "cost": {
+      "alloy": 1500,
+      "parts": 1000
+     },
+     "crew": 6
+    },
+    {
+     "name": "평형추 소행성 견인",
+     "months": 30,
+     "cost": {
+      "propellant": 3000,
+      "alloy": 1000
+     },
+     "crew": 6,
+     "star": [
+      "하늘의 닻",
+      "견인선이 소행성을 정점 정거장 너머에 붙들어 매었습니다. 밤하늘에 움직이지 않는 별 하나가 생겼습니다."
+     ]
+    },
+    {
+     "name": "첫 리본",
+     "months": 18,
+     "cost": {
+      "composite": 3000,
+      "frame": 400,
+      "alloy": 1000
+     },
+     "crew": 6
+    },
+    {
+     "name": "지상 앵커",
+     "months": 18,
+     "cost": {
+      "metal": 3000,
+      "alloy": 1000,
+      "parts": 800
+     },
+     "crew": 8
+    },
+    {
+     "name": "리본 보강",
+     "months": 120,
+     "cost": {
+      "composite": 6000,
+      "alloy": 2000,
+      "frame": 1000
+     },
+     "crew": 6
+    },
+    {
+     "name": "운용 개시",
+     "months": 1,
+     "cost": {},
+     "crew": 4,
+     "star": [
+      "하늘로 가는 길",
+      "첫 승강기가 구름을 지나 궤도에 닿았습니다. 이제 하늘은 떠나는 곳이 아니라 오가는 곳입니다."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "megayard",
+   "name": "우주 거대 조선소",
+   "icon": "🏗️",
+   "where": "orbit",
+   "size": "small",
+   "axes": {
+    "expand": 1
+   },
+   "text": "고속 외우주 탐사선과 새 개척선을 만들 수 있다. 일반 화물선 건조는 최대 50% 빨라진다.",
+   "stages": [
+    {
+     "name": "궤도 골조",
+     "months": 12,
+     "cost": {
+      "alloy": 2000,
+      "parts": 1000
+     },
+     "crew": 6,
+     "star": [
+      "첫 골조",
+      "궤도 위에 첫 골조가 맞물렸습니다. 아직은 뼈대뿐이지만, 그림자의 크기만으로도 무엇이 될지 짐작할 수 있습니다."
+     ]
+    },
+    {
+     "name": "건조 선대",
+     "months": 18,
+     "cost": {
+      "alloy": 1500,
+      "parts": 1200
+     },
+     "crew": 6
+    },
+    {
+     "name": "공작 공장",
+     "months": 12,
+     "cost": {
+      "alloy": 800,
+      "parts": 800,
+      "precision": 800
+     },
+     "crew": 6
+    },
+    {
+     "name": "연료 저장·시험 구역",
+     "months": 8,
+     "cost": {
+      "alloy": 500,
+      "parts": 500,
+      "propellant": 2000
+     },
+     "crew": 6,
+     "star": [
+      "조선소 가동",
+      "조선소의 모든 구역에 불이 켜졌습니다. 이제 별과 별 사이를 건널 배를 지을 수 있습니다."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "probe",
+   "name": "고속 외우주 탐사선",
+   "icon": "🛸",
+   "where": "megayard",
+   "size": "small",
+   "axes": {
+    "venture": 1
+   },
+   "many": true,
+   "text": "이웃 항성계 한 곳의 실제 값을 알아낸다. 광속의 20%로 날아가고 자료는 빛의 속도로 돌아온다. 15%는 돌아오지 않는다.",
+   "stages": [
+    {
+     "name": "계측기",
+     "months": 12,
+     "cost": {
+      "parts": 800,
+      "precision": 800
+     },
+     "crew": 4
+    },
+    {
+     "name": "선체·먼지 방패",
+     "months": 8,
+     "cost": {
+      "alloy": 800,
+      "parts": 500,
+      "composite": 600
+     },
+     "crew": 4
+    },
+    {
+     "name": "추진부",
+     "months": 8,
+     "cost": {
+      "frame": 300,
+      "fusionFuel": 1500
+     },
+     "crew": 4
+    },
+    {
+     "name": "시험·목표 선정",
+     "months": 2,
+     "cost": {},
+     "crew": 4,
+     "star": [
+      "탐사선 출발",
+      "탐사선이 엔진을 켜고 어둠 속으로 멀어졌습니다. 답이 오기까지는 한 세대가 걸릴 것입니다."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ark",
+   "name": "새 개척선",
+   "icon": "🚀",
+   "where": "megayard",
+   "size": "big",
+   "axes": {
+    "expand": 2,
+    "venture": 1
+   },
+   "many": true,
+   "text": "다른 별이나 지구로 떠나는 개척선. 마지막 단계가 끝나면 사람과 화물을 싣고 바로 출항한다.",
+   "stages": [
+    {
+     "name": "선박 골격",
+     "months": 24,
+     "cost": {
+      "alloy": 5000,
+      "parts": 2500
+     },
+     "crew": 8,
+     "star": [
+      "용골을 놓다",
+      "새 개척선의 용골이 놓였습니다. 이 배에 탈 사람들 가운데 몇몇은 아직 태어나지 않았습니다."
+     ]
+    },
+    {
+     "name": "동력로·엔진",
+     "months": 24,
+     "cost": {
+      "alloy": 3000,
+      "parts": 3000,
+      "frame": 1000
+     },
+     "crew": 8
+    },
+    {
+     "name": "외장",
+     "months": 18,
+     "cost": {
+      "alloy": 2500,
+      "composite": 3000
+     },
+     "crew": 8
+    },
+    {
+     "name": "내부 시설",
+     "months": 30,
+     "cost": {
+      "parts": 3000,
+      "precision": 1500,
+      "goods": 2000
+     },
+     "crew": 8
+    },
+    {
+     "name": "화물·개척민 수송",
+     "months": 12,
+     "cost": {
+      "propellant": 6000,
+      "fusionFuel": 3000
+     },
+     "crew": 8
+    },
+    {
+     "name": "출발",
+     "months": 1,
+     "cost": {},
+     "crew": 4,
+     "star": [
+      "출항",
+      "배가 천천히 조선소를 벗어났습니다. 남은 이들은 불빛이 별들 사이에서 구별되지 않을 때까지 바라보았습니다."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "habitat",
+   "name": "우주 거대 거주구",
+   "icon": "🏞️",
+   "where": "orbit",
+   "needs": "megayard",
+   "size": "big",
+   "axes": {
+    "expand": 1,
+    "consensus": 1
+   },
+   "many": true,
+   "text": "100칸짜리 새 우주 거점. 거주를 대량으로 주고 환경 불이익이 없다.",
+   "stages": [
+    {
+     "name": "소행성 포획",
+     "months": 24,
+     "cost": {
+      "propellant": 4000,
+      "alloy": 1500
+     },
+     "crew": 6,
+     "star": [
+      "두 번째 달",
+      "붙잡은 소행성이 궤도에 자리를 잡았습니다. 아이들은 벌써 그것을 두 번째 달이라고 부릅니다."
+     ]
+    },
+    {
+     "name": "주 골격",
+     "months": 36,
+     "cost": {
+      "alloy": 5000,
+      "parts": 3000
+     },
+     "crew": 8
+    },
+    {
+     "name": "외피·차폐",
+     "months": 24,
+     "cost": {
+      "metal": 8000,
+      "ore": 8000,
+      "alloy": 1500
+     },
+     "crew": 8
+    },
+    {
+     "name": "채광창·발전",
+     "months": 18,
+     "cost": {
+      "alloy": 2000,
+      "parts": 2000,
+      "precision": 1000
+     },
+     "crew": 8
+    },
+    {
+     "name": "회전 시작",
+     "months": 6,
+     "cost": {},
+     "crew": 6,
+     "star": [
+      "하늘이 돌기 시작했다",
+      "거대한 고리가 돌기 시작하자 떠 있던 먼지가 바닥으로 내려앉았습니다. 이곳에도 위와 아래가 생겼습니다."
+     ]
+    },
+    {
+     "name": "대기 주입",
+     "months": 12,
+     "cost": {
+      "water": 8000,
+      "volatiles": 5000
+     },
+     "crew": 6
+    },
+    {
+     "name": "토양·생태",
+     "months": 12,
+     "cost": {
+      "volatiles": 2000,
+      "food": 3000,
+      "metal": 2000
+     },
+     "crew": 6,
+     "star": [
+      "첫 입주",
+      "첫 입주자들이 아직 어린 나무 사이를 걸었습니다. 고개를 들면 머리 위에도 마을이 있습니다."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "telescope",
+   "name": "거대 우주 망원경",
+   "icon": "🔭",
+   "where": "orbit",
+   "needs": "megayard",
+   "size": "small",
+   "axes": {
+    "venture": 1
+   },
+   "text": "이웃 항성계의 추정치를 얻는다. 간섭계까지 마치면 정밀도가 오른다.",
+   "stages": [
+    {
+     "name": "분할 거울",
+     "months": 18,
+     "cost": {
+      "alloy": 800,
+      "parts": 800,
+      "precision": 600
+     },
+     "crew": 4
+    },
+    {
+     "name": "배치·조립",
+     "months": 24,
+     "cost": {
+      "alloy": 1000,
+      "parts": 800,
+      "propellant": 1000
+     },
+     "crew": 4,
+     "star": [
+      "거울을 펼치다",
+      "접혀 있던 거울이 한 장씩 펼쳐졌습니다. 완성된 거울에는 우리가 떠나온 별까지 비칩니다."
+     ]
+    },
+    {
+     "name": "별가림막",
+     "months": 12,
+     "cost": {
+      "alloy": 800,
+      "parts": 500,
+      "propellant": 800
+     },
+     "crew": 4
+    },
+    {
+     "name": "분광기·냉각",
+     "months": 12,
+     "cost": {
+      "precision": 800,
+      "water": 500
+     },
+     "crew": 4,
+     "star": [
+      "첫 외계 행성 사진",
+      "흐릿한 점 하나가 화면에 떠올랐습니다. 다른 별을 도는 세상을 우리 눈으로 본 첫 순간입니다."
+     ]
+    },
+    {
+     "name": "간섭계 확장",
+     "months": 30,
+     "cost": {
+      "alloy": 1500,
+      "parts": 1200,
+      "frame": 300,
+      "propellant": 1500
+     },
+     "crew": 4,
+     "star": [
+      "간섭계 완성",
+      "여러 거울이 하나처럼 움직이기 시작했습니다. 점이던 것들이 얼굴을 갖기 시작합니다."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "compute",
+   "name": "우주 연산 센터",
+   "icon": "🧮",
+   "where": "orbit",
+   "size": "small",
+   "axes": {
+    "ai": 1
+   },
+   "text": "대량의 연구를 만들고 항성계 전체의 연구를 25% 늘린다. 첫 단계부터 일부가 켜진다.",
+   "stages": [
+    {
+     "name": "연산 핵심부",
+     "months": 18,
+     "cost": {
+      "frame": 500,
+      "precision": 1500,
+      "alloy": 1000
+     },
+     "crew": 5,
+     "star": [
+      "첫 연산",
+      "연산 핵심부가 첫 계산을 끝냈습니다. 답은 간단했지만, 걸린 시간은 누구의 예상보다 짧았습니다."
+     ]
+    },
+    {
+     "name": "극저온 방열 링",
+     "months": 18,
+     "cost": {
+      "alloy": 1500,
+      "composite": 1000,
+      "water": 2000
+     },
+     "crew": 5
+    },
+    {
+     "name": "상주 구역",
+     "months": 12,
+     "cost": {
+      "composite": 800,
+      "parts": 800,
+      "goods": 800
+     },
+     "crew": 5
+    },
+    {
+     "name": "연산 핵심부 확장",
+     "months": 24,
+     "cost": {
+      "frame": 600,
+      "precision": 2000
+     },
+     "crew": 5,
+     "star": [
+      "완성",
+      "센터의 모든 층이 깨어났습니다. 항성계의 연구자들은 이제 질문을 고르는 데 더 많은 시간을 씁니다."
+     ]
+    }
+   ]
+  },
+  {
+   "id": "supercomputer",
+   "name": "중앙 슈퍼컴퓨터",
+   "icon": "🖥️",
+   "where": "tile",
+   "size": "small",
+   "axes": {
+    "ai": 1
+   },
+   "text": "항성계 전체의 연구를 10% 늘린다. 항성계에 하나, 타일 한 칸을 쓴다.",
+   "stages": [
+    {
+     "name": "연산 동",
+     "months": 12,
+     "cost": {
+      "metal": 800,
+      "parts": 500,
+      "precision": 400
+     },
+     "crew": 4
+    },
+    {
+     "name": "냉각·전력 계통",
+     "months": 12,
+     "cost": {
+      "alloy": 400,
+      "composite": 300,
+      "water": 500
+     },
+     "crew": 4
+    },
+    {
+     "name": "항성계 통합 연결",
+     "months": 6,
+     "cost": {
+      "precision": 500
+     },
+     "crew": 4,
+     "star": [
+      "하나로 이어진 연산망",
+      "흩어져 있던 연구소들이 하나의 연산망으로 이어졌습니다. 서로 다른 천체의 밤과 낮이 같은 화면 위에 놓였습니다."
+     ]
+    }
+   ]
+  }
+ ]
+}

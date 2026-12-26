@@ -1,5 +1,5 @@
 import { facilityDef } from '../sim/data';
-import { hullCells, inSpace, isShip, orbitCells, ringOf, type CellKind, type ShipCell } from '../sim/site';
+import { cellsOf, hullCells, isShip, ringAt, spinAt, type CellKind, type ShipCell } from '../sim/site';
 import type { MonthReport } from '../sim/economy';
 import type { Colony, GameState } from '../sim/types';
 import { CATEGORY, type Work } from './MapView';
@@ -16,11 +16,11 @@ export const CELL: Record<CellKind, { name: string; icon: string; color: string;
 const W = 40, H = W * 0.866, R = W / Math.sqrt(3);
 const HEX = Array.from({ length: 6 }, (_, i) => { const t = Math.PI / 3 * i - Math.PI / 2; return `${(R * 0.95 * Math.cos(t)).toFixed(2)},${(R * 0.95 * Math.sin(t)).toFixed(2)}`; }).join(' ');
 /** 개척선이나 우주 거점의 칸. 거점이 null이면 아직 세우지 않은 7칸짜리 우주 거점이다 */
-export const spaceCells = (g: GameState, c: Colony | null): ShipCell[] => (c && isShip(c) ? hullCells(g, c) : orbitCells(c?.rings ?? 1).map((at) => ({ ...at, kind: 'cargo', first: '', step: 0 })));
-export const cellText = (g: GameState, c: Colony | null, tile: number) => (c && isShip(c) ? `${hullCells(g, c)[tile]?.x}, ${hullCells(g, c)[tile]?.y}번 칸` : tile ? `${ringOf(tile)}번째 고리` : '가운데 칸');
+export const spaceCells = (g: GameState, c: Colony | null): ShipCell[] => (c && isShip(c) ? hullCells(g, c) : cellsOf(c).map((at) => ({ ...at, kind: 'cargo', first: '', step: 0 })));
+export const cellText = (g: GameState, c: Colony | null, tile: number) => (c && isShip(c) ? `${hullCells(g, c)[tile]?.x}, ${hullCells(g, c)[tile]?.y}번 칸` : !tile ? '가운데 칸' : c?.habitat ? (tile < 19 ? '가운데 저중력 구역' : '회전하는 고리') : `${ringAt(c, tile)}번째 고리`);
 /** 개척선과 우주 거점의 칸. 개척선은 왼쪽이 앞이다 (3.2, 4.5) */
 export function ShipView(p: { cells: ShipCell[]; colony: Colony | null; report?: MonthReport; works: Work[]; selected: number | null; buildable: ((tile: number) => boolean) | null; onPick: (i: number, clientY: number) => void; onHover: (i: number | null, x: number, y: number) => void }) {
-  const { cells, colony: c0 } = p, rings = c0 && inSpace(c0) ? c0.rings ?? 0 : 0, at = cells.map((c) => ({ x: (c.x + (Math.abs(c.y) % 2 ? 0.5 : 0)) * W, y: c.y * H }));
+  const { cells, colony: c0 } = p, at = cells.map((c) => ({ x: (c.x + (Math.abs(c.y) % 2 ? 0.5 : 0)) * W, y: c.y * H }));
   const x0 = Math.min(...at.map((a) => a.x)) - W, x1 = Math.max(...at.map((a) => a.x)) + W, y0 = Math.min(...at.map((a) => a.y)) - W, y1 = Math.max(...at.map((a) => a.y)) + W;
   const facilities = new Map((c0?.facilities ?? []).map((f) => [f.tile, f])), works = new Map(p.works.map((w) => [w.tile, w]));
   return <svg class="ship" viewBox={`${x0} ${y0} ${x1 - x0} ${y1 - y0}`} role="img" aria-label="칸 지도" onMouseLeave={() => p.onHover(null, 0, 0)}>
@@ -29,7 +29,7 @@ export function ShipView(p: { cells: ShipCell[]; colony: Colony | null; report?:
       const f = facilities.get(i), w = works.get(i), d = f && facilityDef(f.type), r = f && p.report?.results.get(f.id), dark = p.buildable !== null && !p.buildable(i), off = f && (f.idle || f.demolishing || f.broken);
       const label = w?.label ?? (f?.idle ? '쉬는 중' : f?.pods ? `${Math.round(f.pods.full / d!.podRoom! * 100)}%` : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '');
       return <g key={i} transform={`translate(${at[i].x} ${at[i].y})`} class="hex" opacity={dark ? 0.3 : 1} onClick={(e) => p.onPick(i, e.clientY)} onMouseMove={(e) => p.onHover(i, e.clientX, e.clientY)}>
-        <polygon points={HEX} fill={c0?.hull?.broken?.includes(i) ? '#7a2d2d' : d ? CATEGORY[d.category] : CELL[c.kind].color} fill-opacity={d ? (off ? 0.22 : 0.6) : 1} stroke={i === p.selected ? '#fff' : w ? (w.wait ? '#ffb35c' : '#7ee0a8') : c.kind === 'ext' && !d ? '#2f8f77' : rings >= 2 && ringOf(i) === rings ? '#6d5aa8' : '#0b1119'} stroke-width={i === p.selected || w ? 2 : 1} stroke-dasharray={w?.wait ? '4 3' : undefined} />
+        <polygon points={HEX} fill={c0?.hull?.broken?.includes(i) ? '#7a2d2d' : d ? CATEGORY[d.category] : CELL[c.kind].color} fill-opacity={d ? (off ? 0.22 : 0.6) : 1} stroke={i === p.selected ? '#fff' : w ? (w.wait ? '#ffb35c' : '#7ee0a8') : c.kind === 'ext' && !d ? '#2f8f77' : c0 && !isShip(c0) && spinAt(c0, i) ? '#6d5aa8' : '#0b1119'} stroke-width={i === p.selected || w ? 2 : 1} stroke-dasharray={w?.wait ? '4 3' : undefined} />
         <text y={label ? -2 : 1} font-size={d || w?.ghost ? 17 : 13} opacity={off || w?.ghost ? 0.45 : d ? 1 : 0.6}>{w?.ghost ? facilityDef(w.type).icon : d ? d.icon : CELL[c.kind].icon}</text>
         {label && <text y={12} font-size={8.5} class="label" fill={w ? (w.wait ? '#ffb35c' : '#7ee0a8') : '#dfe7ef'}>{label}</text>}
       </g>;

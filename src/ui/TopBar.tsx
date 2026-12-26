@@ -7,6 +7,7 @@ import { RULES, TECHS, resource } from '../sim/data';
 import { crewOf, laborRoom } from '../sim/labor';
 import { monthsLeft } from '../sim/tick';
 import { sleepersOf } from '../sim/missions';
+import { has } from '../sim/research';
 import { siteOf } from '../sim/site';
 import { aboard } from '../sim/transport';
 import { colony, playing, rev, report, reportOf, scope, speed, state, tab } from '../app/store';
@@ -17,8 +18,10 @@ import { openMenu } from './Menu';
 
 const GROUPS: ResourceId[][] = [
   ['food', 'water', 'ore', 'rareOre', 'volatiles', 'carbon'], ['metal', 'polymer', 'goods', 'parts', 'precision'],
-  ['alloy', 'composite', 'frame'], ['energy', 'fissionFuel', 'fusionFuel', 'propellant'],
+  ['alloy', 'composite', 'frame', 'antimatter', 'swarm'], ['energy', 'fissionFuel', 'fusionFuel', 'propellant'],
 ];
+/** 후반 자원은 기술을 얻거나 비축이 생긴 뒤에만 보인다 */
+const LATE: Partial<Record<ResourceId, string>> = { antimatter: 'energy20', swarm: 'space23' };
 export const logOpen = signal(false);
 export function resourceTip(id: ResourceId) {
   const all = scope.value === 'all' ? living() : [];
@@ -61,7 +64,8 @@ export function TopBar() {
   const machines = (m: { active: number; stored: number }) => m.active + m.stored;
   const labor = (k: 'human' | 'drone' | 'android', total: number) => `${num(r.labor.used[k] + crew[k])}/${num(total)}`;
   const warnings = s.log.filter((l) => l.kind === 'bad' || l.kind === 'warn').length;
-  return <header class="topbar">
+  const seen = (id: ResourceId) => !LATE[id] || has(s, LATE[id]!) || s.colonies.some((x) => x.stock[id] > 0);
+  return <header class={`topbar ${seen('antimatter') || seen('swarm') ? 'late' : ''}`}>
     <div class="clock">
       <Tip body={() => <div class="trace"><b>{s.startYear}년에 도착</b><Row name="도착 이후">{sinceText(s)}</Row></div>}><b>{dateText(s)}</b></Tip>
       <div class="speeds">
@@ -74,7 +78,7 @@ export function TopBar() {
       <span>깨어 있음 <b>{num((total((x) => x.people) + away.people) * 100)}</b></span><span>동면 <b>{num(total(sleepersOf) + away.full)}</b></span><span>드론 <b>{total((x) => machines(x.drones)) + away.drones}</b> · 안드 <b>{total((x) => machines(x.androids)) + away.androids}</b></span>
     </div>
     {GROUPS.map((g, i) => <div key={i} class="cell resources" onClick={() => { tab.value = 'resources'; }}>
-      {g.map((id) => { const net = total((x) => reportOf(x).after[id] - x.stock[id]); return <Tip key={id} class={mark(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(total((x) => x.stock[id]))}</b><small class={net < -0.05 ? 'neg' : ''}>{signed(net)}</small></Tip>; })}
+      {g.filter(seen).map((id) => { const net = total((x) => reportOf(x).after[id] - x.stock[id]); return <Tip key={id} class={mark(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(total((x) => x.stock[id]))}</b><small class={net < -0.05 ? 'neg' : ''}>{signed(net)}</small></Tip>; })}
     </div>)}
     <div class="cell balance" onClick={() => { tab.value = 'people'; }}>
       <div><span title={c.name}>남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b></div>

@@ -8,6 +8,7 @@ import { costAt, inSpace, launchEfficiency, orbitSite, portAt, portOf, siteOf, s
 import { bodyOf, stageOf } from './explore';
 import { arrivalDay, backPlan, drivenBy, idleShips, joinFuel, planVoyage, runPlan, shipOf, shuttleFuel, slotsOf, trips, voyageDays, wantShips, type Voyage } from './ships';
 import { surfaceOf } from './world';
+import { lackOfSite, takeForSites } from './mega';
 import { breakGround, colonyOf, reserveCost, podRoom, reserveOf, spareLabor, startWaiting, tileTaken } from './missions';
 import { addLog, foundColony, reopenColony } from './state';
 import type { Amounts, Cargo, Colony, Cond, ExpeditionMission, GameState, Mission, Order, Run, Ship, SiteItem, TransportMission } from './types';
@@ -65,7 +66,7 @@ export interface Load { slots: number; goods: number; people: number; back: numb
 export interface Quote { propellant: number; driven: number; energy: number; out: number; back: number; voyage: Voyage | null; days: number; ships: Ship[]; ghost: boolean }
 /** 이 화물을 옮기는 데 드는 추진제와 날. ships가 비면 배가 한 척 있다고 본다 */
 export function quote(state: GameState, r: Route, load: Load, ships: Ship[], shuttles: number): Quote {
-  const up = !inSpace(r.from), drive = up && load.slots ? drivenBy(state, r.from, load.goods, load.people, reserveOf(state, r.from, 'energy')) : { slots: 0, energy: 0 };
+  const up = !inSpace(r.from), drive = (up || r.via === 'shuttle' && r.way === 'down') && load.slots ? drivenBy(state, r.from, load.goods, load.people, reserveOf(state, r.from, 'energy')) : { slots: 0, energy: 0 };
   if (r.via === 'shuttle') {
     const pad = up ? r.from : r.to, out = shuttleFuel(state, r.body, r.way, load.slots - drive.slots, pad), back = load.back ? shuttleFuel(state, r.body, r.way === 'up' ? 'down' : r.way === 'down' ? 'up' : 'level', load.back, pad) : 0;
     return { propellant: out + back, driven: drive.slots, energy: drive.energy, out, back, voyage: null, days: load.slots ? arrivalDay(load.slots, shuttles) : 0, ships: [], ghost: false };
@@ -207,7 +208,7 @@ export function transportProblem(state: GameState, d: TransportDraft): string | 
   if (to.abandoned) return '버려진 거점에는 재건 미션만 보낼 수 있음';
   const r = transportRoute(state, d.from, d.to), road = routeProblem(state, r);
   if (road) return road;
-  if (o.mode === 'fixed' ? !d.move && cargoSlots(d.cargo) <= 0 : !entries(o.levels).length) return o.mode === 'fixed' ? '실을 것이 없음' : '기준을 정한 자원이 없음';
+  if (o.mode === 'fixed' ? !d.move && cargoSlots(d.cargo) <= 0 : !entries(o.levels).length && o.site === undefined) return o.mode === 'fixed' ? '실을 것이 없음' : '기준을 정한 자원이 없음';
   if (o.mode === 'fixed' && (d.cargo.people || d.cargo.full) && !inSpace(to) && siteOf(state, to).body.gravity > 1.5) return '사람이 살 수 없는 중력(1.5 G 초과)';
   return null;
 }
@@ -243,9 +244,16 @@ export function incoming(state: GameState, to: number): Amounts {
 }
 /** 채우기·덜어 내기에서 이번에 보낼 양. reached = 실제 비축으로 이미 이룸 */
 export function wanted(state: GameState, from: Colony, to: Colony, o: Order, room: number) {
-  const caps = storageCaps(state, to), coming = incoming(state, to.id), goods: Amounts = {};
+  const caps = storageCaps(state, to), coming = incoming(state, to.id), goods: Amounts = {}, site = o.site === undefined ? null : lackOfSite(state, o.site);
   let need = 0, reached = true;
-  for (const [r, level] of entries(o.levels)) {
+  if (site) for (const [r, v] of entries(site)) {
+    // 건설 사이트로 가는 화물은 거점의 저장 상한에 걸리지 않는다. 반복하면 다음 단계의 자재까지 이어서 보낸다
+    const have = from.stock[r] - reserveOf(state, from, r), want = Math.max(0, Math.ceil(v - (coming[r] ?? 0) - Math.max(0, to.stock[r] - reserveOf(state, to, r)))), put = Math.min(want, Math.max(0, Math.floor(have)), room);
+    reached = false; need += want;
+    if (put >= 1) { goods[r] = put; room -= put; }
+  }
+  if (site && o.site !== undefined && state.megas.some((m) => m.id === o.site && m.finished === undefined)) reached = false;
+  if (!site) for (const [r, level] of entries(o.levels)) {
     const space = caps[r] - to.stock[r] - (coming[r] ?? 0), have = from.stock[r] - reserveOf(state, from, r);
     const want = Math.max(0, Math.floor(o.mode === 'fill' ? Math.min(level, caps[r]) - to.stock[r] - (coming[r] ?? 0) : Math.min(from.stock[r] - level, space, have)));
     if (o.mode === 'fill' ? to.stock[r] < Math.min(level, caps[r]) - 1 : from.stock[r] > level + 1) reached = false;
@@ -540,6 +548,7 @@ export function deliver(state: GameState, to: Colony, cargo: Cargo, why = '저�
 }
 export function addGoods(state: GameState, to: Colony, goods: Amounts, why: string) {
   for (const [r, v] of entries(goods)) to.stock[r] += v;
+  if (state.megas.length) takeForSites(state, to);
   const lost = entries(clampStock(state, to, to.stock)).filter(([, v]) => v > 0.5);
   if (lost.length) addLog(state, 'warn', `${why} 버림: ${lost.map(([r, v]) => `${resource[r].name} ${Math.round(v).toLocaleString()}`).join(', ')}`, to.id);
 }

@@ -3,14 +3,14 @@ import type { SystemOptions } from '../world';
 export type ResourceId =
   | 'energy' | 'food' | 'water' | 'ore' | 'rareOre' | 'volatiles' | 'carbon'
   | 'metal' | 'polymer' | 'goods' | 'parts' | 'precision' | 'propellant' | 'fissionFuel' | 'fusionFuel'
-  | 'alloy' | 'composite' | 'frame';
+  | 'alloy' | 'composite' | 'frame' | 'antimatter' | 'swarm';
 export type Amounts = Partial<Record<ResourceId, number>>;
 export type StorageGroup = 'energy' | 'gas' | 'liquid' | 'solid';
 export type Grade = 'auto' | 'drone' | 'android' | 'human';
 export type Category = '서비스' | '에너지' | '식량' | '채취' | '생산' | '연구' | '특수';
 export type Field = 'life' | 'energy' | 'industry' | 'space';
 /** 지을 수 있는 곳: 육지 / 물 타일 / 둘 다 / 호흡 가능·마스크 대기 / 사람이 살 수 있는 중력 / 대기 없음 / 개척선 전용(새로 짓지 못함) / 가스 행성 궤도 / 저중력 천체와 우주 / 우주만 / 소행성 표면 */
-export type Place = 'land' | 'water' | 'any' | 'breath' | 'human' | 'vacuum' | 'ship' | 'gas' | 'lowg' | 'space' | 'asteroid';
+export type Place = 'land' | 'water' | 'any' | 'breath' | 'human' | 'vacuum' | 'ship' | 'gas' | 'lowg' | 'space' | 'asteroid' | 'mega';
 
 export interface ResourceDef { id: ResourceId; name: string; icon: string; group: string; level: number; storage: StorageGroup }
 export interface FacilityDef {
@@ -31,6 +31,8 @@ export interface FacilityDef {
   /** T2부터 달라지는 입력: [새 자원, 양의 배율] */ later?: Partial<Record<ResourceId, [ResourceId, number]>>;
   /** 동면 포드가 들어갈 자리 */
   podRoom?: number; shuttles?: number; ai?: number; /** 의료 시설 */ medical?: boolean; /** 미행성에서 매달 얻는 양. 자원은 그 소행성이 정한다 */ capture?: number; /** 질량 발사대가 매달 쏘아 올리는 칸 */ launches?: number;
+  /** 에너지 전송소가 매달 보내거나 받는 양 */ beam?: number; /** 엘리베이터 열 배출 모듈이 늘리는 고유 방열량 */ cools?: number;
+  /** 거대 구조물. 거대 미션으로만 생기고 부서지거나 철거되지 않는다 */ mega?: boolean; /** 바라는 관리력의 배수 */ staff?: number;
   /** 유지비에 환경 보정을 곱하지 않음 */
   fixed?: boolean;
   /** 묶음 자원이 함께 쓰는 저장 공간 (개척선 화물 구획) */
@@ -39,7 +41,7 @@ export interface FacilityDef {
 
 export interface Crew { ai: number; human: number; drone: number; android: number }
 /** 티어는 없으면 1 */
-export interface Facility { id: number; type: string; tier?: number; tile: number; idle: boolean; demolishing: boolean; paid: Amounts; broken?: boolean; /** 지구에서 실어 온 설치 시설 */ brought?: boolean; pods?: { full: number; empty: number } }
+export interface Facility { id: number; type: string; tier?: number; tile: number; idle: boolean; demolishing: boolean; paid: Amounts; broken?: boolean; /** 지구에서 실어 온 설치 시설 */ brought?: boolean; /** 아직 다 짓지 않은 거대 구조물이 내는 몫 */ share?: number; pods?: { full: number; empty: number } }
 export interface Machines { active: number; stored: number; growth: number }
 export interface Colony {
   id: number; kind: 'surface' | 'ship' | 'orbit'; name: string; bodyId: string; facilities: Facility[]; stock: Record<ResourceId, number>;
@@ -59,6 +61,7 @@ export interface Colony {
   abandoned?: { day: number; rate: number; /** 버린 우주 거점이 추락하는 날 (숨은 값) */ fall?: number } | null;
   /** 개척선: 끝낸 해체 단계 수와 없앤 칸, 새로 붙인 골조 */
   hull?: { steps: number; removed: number[]; added: [number, number][]; /** 항해 중에 상해 기능을 잃은 칸 */ broken?: number[]; /** 동력로의 크기 (기본 적재 = 1) */ power?: number; /** 덧붙인 거주 */ room?: number };
+  /** 우주 거대 거주구 */ habitat?: boolean; /** 이번 달에 전송으로 받는 에너지 */ beamIn?: number;
   /** 우주 거점: 가운데를 뺀 고리 수. 칸은 가운데부터 바깥으로 번호를 매긴다 (4.5) */
   rings?: number;
   /** 이번 달에 질량 발사대로 쏘아 올린 칸 */
@@ -107,7 +110,7 @@ interface HaulBase extends MissionBase {
 /** 조건식: [거점][자원][이상·이하][양 또는 상한의 %] 또는 날짜 (4.2) */
 export type Cond = { kind: 'stock'; colony: number; resource: ResourceId; op: 'ge' | 'le'; value: number; pct: boolean } | { kind: 'date'; day: number };
 /** 화물의 양과 반복 (4.2). fixed = 정한 만큼, fill = 도착지 채우기, drain = 출발지 덜어 내기 */
-export interface Order { mode: 'fixed' | 'fill' | 'drain'; levels: Amounts; /** 이룬 뒤에도 계속 유지 */ keep: boolean; /** 보낼 횟수. 0이면 계속 */ times: number; every: 'back' | 'months'; months: number; when: Cond[]; until: Cond | null }
+export interface Order { mode: 'fixed' | 'fill' | 'drain'; levels: Amounts; /** 이룬 뒤에도 계속 유지 */ keep: boolean; /** 보낼 횟수. 0이면 계속 */ times: number; every: 'back' | 'months'; months: number; when: Cond[]; until: Cond | null; /** 도착지의 건설 사이트가 찰 때까지 보냄 */ site?: number }
 /** 수송. colonyId에서 to로 */
 export interface TransportMission extends HaulBase { kind: 'transport'; to: number; /** 회차마다 실을 화물 */ base: Cargo; cargo: Cargo; left: Cargo; order: Order; rounds: number; nextDay: number; /** 다음 회차 보류 */ hold: boolean; ending: boolean; told: boolean; /** 아직 떠나지 않은 빈 배 이동 */ move?: boolean }
 export interface SiteItem { type: string; tier?: number; tile: number; cost: Amounts; progress: number; done: boolean; repair?: boolean; late?: Late; /** 지반이 드러난 뒤 실제로 든 자재 */ used?: Amounts; /** 배와 함께 자재를 잃음 */ lost?: boolean }
@@ -130,7 +133,11 @@ export interface SurveyMission extends MissionBase {
   kind: 'survey'; how: SurveyHow; target: string; tile: number | null; radius: number; /** 시작할 때의 기본 폭 */ width: number;
   /** 구간과 날수, 지금 구간, 그 구간에서 지난 날 */ legs: [string, number][]; at: number; days: number;
 }
-export type LocalMission = BuildMission | DemolishMission | MoveMission | RepairMission | DismantleMission | FrameMission | ShipBuildMission | ScrapMission | UpgradeMission | RefitMission;
+/** 스웜 발사 (9.7). batch개를 한 번에 올리고 left번 되풀이한다. 0이면 계속 */
+export interface SwarmMission extends MissionBase { kind: 'swarm'; facilityId: number; tile: number; batch: number; times: number }
+/** 거대 미션의 한 단계 (3.5). 자재는 건설 사이트가 낸다 */
+export interface MegaMission extends MissionBase { kind: 'mega'; mega: number; step: number; /** 기준 관리력 */ hands: number }
+export type LocalMission = SwarmMission | MegaMission | BuildMission | DemolishMission | MoveMission | RepairMission | DismantleMission | FrameMission | ShipBuildMission | ScrapMission | UpgradeMission | RefitMission;
 export type Mission = LocalMission | ThawMission | TransportMission | ExpeditionMission | SurveyMission;
 
 export type LogKind = 'info' | 'good' | 'warn' | 'bad';
@@ -165,7 +172,21 @@ export interface GameOptions { fatal: boolean; shuffle: boolean; /** 사건이 �
 /** 항해의 한 줄 (3.3). asleep = 잃은 동면 인원 */
 export interface VoyageLine { at: number; year: number; icon: string; name: string; text: string; effect: string; tone: 'good' | 'bad' | 'none' | 'unknown'; asleep: number; cells?: number[]; /** 선행 탐사 자료 */ good?: boolean }
 export interface Voyage { lines: VoyageLine[]; before: { stock: Record<ResourceId, number>; asleep: number; drones: number; androids: number }; /** 추가 탐사선 수 */ probes: number; sent: string[] | null; extra?: string; at: number; done: boolean; /** 항성계를 숨긴 채 떠남 */ veil: boolean; rate: number; weakLoad: Record<number, { type: string; goods?: Amounts }> }
+export type MegaId = 'elevator' | 'megayard' | 'probe' | 'ark' | 'habitat' | 'telescope' | 'compute' | 'supercomputer';
+/** 거대 미션과 그 건설 사이트 (3.5). step = 끝낸 단계 수 (0이면 사이트 준비 중) */
+export interface Mega {
+  id: number; kind: MegaId; host: number; body: string; step: number; stock: Amounts; /** 거점 비축에서 저절로 채움 */ fill: boolean; begun: number; support: number; finished?: number;
+  /** 지표 타일 (앵커, 슈퍼컴퓨터) */ tile?: number; /** 시설 번호 */ facility?: number; /** 거주구의 거점 */ colony?: number; /** 탐사선과 개척선의 목적지. 지구는 earth */ star?: string;
+  /** 새 개척선에 실을 것 */ load?: { size: number; asleep: boolean }; /** 배에 탄 단위 */ crowd?: number;
+}
+/** 에너지 전송 (9.5). from이 null이면 다이슨 스웜 */
+export interface Beam { id: number; from: number | null; to: number; amount: number; eff: number; /** 지난달에 보낸 양과 받은 양 */ sent: number; got: number }
+/** 이웃 항성계 (3.5) */
+export interface StarFacts { habitable: boolean; stable: boolean; planets: number; giant: boolean; belt: boolean; fit: number }
+export interface Star { id: string; name: string; ly: number; cls: string; light: number; truth: StarFacts; guess?: { look: 'seen' | 'trace' | 'none'; stable: boolean; planets: number; giant: boolean; belt: boolean; fit: [number, number]; fine: boolean }; known?: boolean }
+export interface FarProbe { id: number; star: string; sent: number; /** 별에 닿는 날과 자료가 오는 날 */ arrive: number; due: number; lost: boolean }
 export interface GameState {
+  megas: Mega[]; beams: Beam[]; swarm: number; stars: Star[]; /** 망원경이 볼 순서. 맨 앞이 지금 보는 별 */ watch: { star: string; left: number }[]; farProbes: FarProbe[]; arks: { day: number; star: string; size: number; asleep: boolean }[]; /** 화면에 띄울 거대 미션 사건 */ scene?: { title: string; text: string; icon: string } | null;
   options: GameOptions;
   policy: PolicyState; society: Society; /** 지구 링크. 통신 모듈이 없으면 null */ link: { silent: boolean; until: number; /** 자료를 요청한 분야 */ ask: Field | null } | null;
   coming: Coming[]; /** 후속 이벤트가 마지막으로 나온 날 */ cards: Record<string, number>; /** 이정표 (11.8) */ milestones: { id: string; name: string; day: number }[]; /** 항해 중에 방어벽이 상함 */ weakShield?: boolean;

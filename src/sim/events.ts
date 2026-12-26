@@ -98,7 +98,7 @@ export function strike(state: GameState, c: Colony, b: Blow): { size: number; ha
   // 시설: 거점의 중심과 개척선 동력로는 피해를 입지 않는다
   let tile: number | undefined;
   if (b.facility) {
-    const on = (t: number) => !b.tiles || b.tiles.includes(t), hits = [...c.facilities.filter((f) => !f.broken && on(f.tile) && !defOf(f).unique && !(defOf(f).place === 'ship' && defOf(f).category === '에너지')).map((f) => ({ f, m: state.missions.find((m) => 'facilityId' in m && m.facilityId === f.id && m.status !== 'waiting')?.id })), ...state.missions.filter((m) => m.kind === 'build' && m.colonyId === c.id && m.status !== 'waiting' && on(m.tile)).map((m) => ({ f: null, m: m.id }))];
+    const on = (t: number) => !b.tiles || b.tiles.includes(t), hits = [...c.facilities.filter((f) => !f.broken && on(f.tile) && !defOf(f).unique && !defOf(f).mega && !(defOf(f).place === 'ship' && defOf(f).category === '에너지')).map((f) => ({ f, m: state.missions.find((m) => 'facilityId' in m && m.facilityId === f.id && m.status !== 'waiting')?.id })), ...state.missions.filter((m) => m.kind === 'build' && m.colonyId === c.id && m.status !== 'waiting' && on(m.tile)).map((m) => ({ f: null, m: m.id }))];
     const share = b.tiles ? [0.3, 0.6, 1][size] : span(state, (b.share ?? L.facility)[size]), scale = b.tiles ? 1 : small(E.scale.facilities, c.facilities.length), want = hits.length * share * scale * b.facility * k;
     if (hits.length && scale < 1) rows.push(['거점 규모 (시설)', times(scale)]);
     let n = Math.min(hits.length, Math.floor(want) + (random(state) < want % 1 ? 1 : 0));
@@ -202,7 +202,7 @@ export function orderCapture(state: GameState, id: number, shipId: number): stri
 export const captureShips = (state: GameState, x: Coming) => idleShips(state, portOf(state, colonies(state, x.hub)[0] ?? state.colonies[0])).filter((s) => !planCapture(state, x, s).late);
 
 // ───────────────────────── 항성 (11.2)
-export const exposed = (state: GameState, c: Colony) => inSpace(c) || bodyOf(state, c.bodyId).atm === 'none';
+export const exposed = (state: GameState, c: Colony) => !c.habitat && inSpace(c) || bodyOf(state, c.bodyId).atm === 'none';
 function flareHits(state: GameState, why: Why, size: number) {
   const F = E.flare, star = starOf(state), watch = bestTier(state, 'observatory'), harm = (F.harm as Record<string, number>)[star.cls];
   for (const c of live(state).filter((x) => exposed(state, x))) {
@@ -319,10 +319,33 @@ function lifeSupport(state: GameState, c: Colony, r: MonthReport) {
   if (why) strike(state, c, { name: '생명유지 사고', why, people: L.people, facility: L.facility });
 }
 function launchers(state: GameState, c: Colony) {
-  const n = c.facilities.filter((f) => running(f) && defOf(f).launches).length, near = colonies(state, systemOf(state, c.bodyId)).filter(inSpace);
+  const n = c.facilities.filter((f) => running(f) && (defOf(f).launches || f.type === 'swarmLauncher')).length, near = colonies(state, systemOf(state, c.bodyId)).filter(inSpace);
   if (!n || !near.length) return;
   const why = happens(state, '발사 궤도 사고', E.launcher.rate * n, [['안전 정책', factor(state, 'accident.chance', c.id)]]);
   if (why) strike(state, pickBy(state, near, (x) => x.facilities.length + 1), { name: '발사 궤도 사고', why, people: E.launcher.people, facility: 0.5 });
+}
+/** 우주 엘리베이터의 케이블 사고 (11.2): 한동안 용량이 줄어든다 */
+function cables(state: GameState) {
+  const X = RULES.elevator;
+  for (const m of state.megas) {
+    if (m.kind !== 'elevator' || m.finished === undefined || state.modifiers.some((x) => x.group === 'cable')) continue;
+    const c = state.colonies.find((x) => x.id === m.host)!, why = happens(state, '케이블 사고', X.accident, [['안전 정책', factor(state, 'accident.chance', c.id)]]);
+    if (!why) continue;
+    const dice = random(state), size = dice < E.sizes[0] ? 0 : dice < E.sizes[0] + E.sizes[1] ? 1 : 2;
+    why.rows.push(['굴린 피해 크기', SIZE[size]]);
+    addModifier(state, { source: '이벤트', group: 'cable', name: '케이블 사고', target: 'elevator', op: 'mul', value: X.cut[size], days: X.months[size] * DAYS, decay: 'flat' });
+    note(state, size ? 'bad' : 'warn', `${bodyOf(state, m.body).name} 우주 엘리베이터: 케이블 사고 (${SIZE[size]}). 용량 −${Math.round((1 - X.cut[size]) * 100)}%, ${X.months[size]}개월`, why, c);
+  }
+}
+/** 스웜이 많아지면 행성의 햇빛을 가리는 일이 생긴다. 궤도를 고치며 서서히 되돌아온다 (9.7) */
+function shade(state: GameState) {
+  const X = RULES.swarm, over = state.swarm - X.shadeFrom;
+  if (over <= 0 || state.modifiers.some((x) => x.group === 'shade')) return;
+  const why = happens(state, '행성 차광', X.shadeChance, [[`스웜 ${state.swarm.toLocaleString()}구획`, 1 + over / X.shadeFrom]]);
+  if (!why) return;
+  const hub = systemOf(state, state.bodyId), value = X.shade[1] - (X.shade[1] - X.shade[0]) * Math.min(1, over / (X.shadeFrom * 3));
+  for (const c of colonies(state, hub)) addModifier(state, { source: '이벤트', group: 'shade', name: '행성 차광', target: 'out.solar', op: 'mul', value, days: X.shadeMonths * DAYS, decay: 'linear', colonyId: c.id });
+  note(state, 'warn', `다이슨 스웜의 그림자가 ${hubName(state, hub)}에 걸침. 태양광 산출 −${Math.round((1 - value) * 100)}%, ${X.shadeMonths / 12}년에 걸쳐 되돌아옴`, why);
 }
 /** 공사 사고 (4.6) */
 function workAccidents(state: GameState) {
@@ -407,7 +430,7 @@ export function eventsDay(state: GameState) {
   }
 }
 export function eventsMonth(state: GameState, reports: Map<number, MonthReport>) {
-  skies(state); flares(state); debris(state); workAccidents(state);
+  skies(state); flares(state); debris(state); workAccidents(state); cables(state); shade(state);
   for (const c of live(state)) {
     const r = reports.get(c.id);
     ground(state, c); launchers(state, c);

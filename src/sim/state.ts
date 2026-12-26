@@ -6,12 +6,13 @@ import { homeBody, surfaceOf } from './world';
 import { countOf, gradeOf, isMachine, loadTiles, powerOf, recommended, supplies, type Load, type Rush } from './departure';
 import { distances, hash32, layer } from '../world';
 import { noCrew } from './labor';
+import { neighbours } from './stars';
 import { newPolicies } from './policy';
 import { newSociety, startMorale } from './society';
 import { newResearch, openTier } from './research';
 import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, Why, WorldOptions } from './types';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop = false, why?: Why) {
   state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop } : {}), ...(why ? { why } : {}) });
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
@@ -69,7 +70,7 @@ export function newGame(options: WorldOptions, departure = '2070', shipName = 'ê
   const body = homeBody(options), year = START.years[departure], load = trip.load ?? recommended(departure), rush = trip.rush ?? 0, sum = supplies(departure, load);
   const state: GameState = {
     options: { fatal: true, shuffle: false, ...rules }, policy: newPolicies(), society: newSociety(options.seed ?? 7, !!rush), link: null, research: newResearch(departure), modifiers: [], rev: 0, coming: [], cards: {}, milestones: [], boarded: countOf(load, 'sleep') * facilityDef('sleep').podRoom!, voyage: null, hidden: [], rush, grade: gradeOf(options, departure, rush, load).index,
-    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {},
+    version: SAVE_VERSION, world: options, bodyId: body.id, departure, shipName, startYear: arrivalYear(options, departure), day: 0, colonies: [], missions: [], ships: [], shipCount: 0, debris: {}, heat: {}, arriving: true, explored: {}, megas: [], beams: [], swarm: 0, stars: neighbours(options), watch: [], farProbes: [], arks: [],
     deaths: 0, accident: year.accident, log: [], nextId: 1, rng: (options.seed ?? 7) >>> 0, over: false,
   };
   const ship = emptyColony(state, 'ship', shipName);

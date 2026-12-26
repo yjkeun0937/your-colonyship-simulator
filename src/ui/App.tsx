@@ -12,6 +12,7 @@ import { Tip, TipLayer, hideTip } from './bits';
 import { DesignWindow } from './Design';
 import { MapTab } from './MapTab';
 import { Outline } from './Outline';
+import { MegaTab, SceneDialog } from './Mega';
 import { SystemView, lookAt, spinning } from './SystemView';
 import { ResearchTab } from './Research';
 import { PolicyTab, StatsTab } from './Society';
@@ -30,7 +31,7 @@ const saved = signal<GameState | null>(null), saveNote = signal('');
 const lookSaved = () => loadGame().then((s) => { saved.value = s; }).catch((e: Error) => { saveNote.value = e.message; });
 function Title() {
   useEffect(() => { void lookSaved(); }, []);
-  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 8단계 시험판: 새 게임, 적재, 항해</p>
+  return <main class="title"><h1>우주정착 시뮬레이션 <span>2.0</span></h1><p>v{__VERSION__} · 9단계 시험판: 후반</p>
     <div class="stack">
       {saved.value && <button class="main" onClick={() => setGame(saved.value!)}>이어서 하기 <small>{colonyLine(saved.value)}</small></button>}
       <button class={saved.value ? '' : 'main'} onClick={() => { screen.value = 'setup'; }}>새로 하기</button>
@@ -39,9 +40,9 @@ function Title() {
     <p class="muted">개척선에 짐을 싣고 다른 별로 떠나, 도착한 항성계에 정착합니다.</p></main>;
 }
 const colonyLine = (s: GameState) => `${s.startYear + Math.floor(s.day / 360)}년 · ${s.shipName}`;
-const TABS: [Tab, string][] = [['map', '지도'], ['facilities', '시설 관리'], ['people', '인구·관리력'], ['resources', '자원'], ['missions', '미션 (M)'], ['research', '연구 (R)'], ['ships', '우주선 (V)'], ['policy', '정책 (P)'], ['stats', '통계']];
+const TABS: [Tab, string][] = [['map', '지도'], ['facilities', '시설 관리'], ['people', '인구·관리력'], ['resources', '자원'], ['missions', '미션 (M)'], ['research', '연구 (R)'], ['ships', '우주선 (V)'], ['policy', '정책 (P)'], ['mega', '거대 미션 (G)'], ['stats', '통계']];
 /** 거점을 가리지 않는 큰 창. Tab으로 넘긴다 (13.4) */
-const BIG: Tab[] = ['missions', 'research', 'ships', 'policy', 'stats'];
+const BIG: Tab[] = ['missions', 'research', 'ships', 'policy', 'mega', 'stats'];
 /** 부족 예보 (6.6): 고를 때까지 남는다 */
 function AlertBar() {
   const g = state();
@@ -67,13 +68,13 @@ function Game() {
     {TABS.map(([k, n]) => <button key={k} class={tab.value === k ? 'on' : ''} disabled={none && !wide(k)} title={none && !wide(k) ? (at === 'system' ? '거점을 고르면 볼 수 있음' : '아직 여기에 거점이 없음') : ''} onClick={() => { tab.value = k; }}>{n}{k === 'missions' && g.missions.length ? ` ${g.missions.length - waiting}/${waiting}` : ''}{k === 'ships' && g.ships.length ? ` ${shipCount()}` : ''}</button>)}
     <Tip body={() => <div>셔틀 한 대가 200칸을 싣고 편도 5일로 오갑니다.</div>}><span class="muted">셔틀 {freeShuttles(g, body.id)}/{fleet(g, body.id)}</span></Tip>
     {lack.length > 0 && <span class="lack">부족: {lack.join(', ')}</span>}{g.over && <span class="lack">살아 있는 사람이 없어 게임이 끝났습니다.</span>}</nav><AlertBar />
-    <div class="main-row">{tab.value === 'policy' ? <PolicyTab /> : tab.value === 'stats' ? <StatsTab /> : tab.value === 'research' ? <ResearchTab /> : tab.value === 'missions' ? <MissionsTab /> : tab.value === 'ships' ? <ShipsTab /> : tab.value === 'map' || none ? <MapTab /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}<Outline /></div>
-    <LogPanel /><DesignWindow /><NewShip /><Refit /></div>;
+    <div class="main-row">{tab.value === 'policy' ? <PolicyTab /> : tab.value === 'mega' ? <MegaTab /> : tab.value === 'stats' ? <StatsTab /> : tab.value === 'research' ? <ResearchTab /> : tab.value === 'missions' ? <MissionsTab /> : tab.value === 'ships' ? <ShipsTab /> : tab.value === 'map' || none ? <MapTab /> : tab.value === 'facilities' ? <FacilitiesTab /> : tab.value === 'people' ? <PeopleTab /> : <ResourcesTab />}<Outline /></div>
+    <LogPanel /><DesignWindow /><NewShip /><Refit /><SceneDialog /></div>;
 }
 function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
   if (e.key === 'Escape') {
-    if (dialog.value) dialog.value = null; else if (chase.value) chase.value = null; else if (screen.value === 'load') escLoad(); else if (newShip.value) newShip.value = null; else if (refit.value) refit.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
+    if (dialog.value) dialog.value = null; else if (screen.value === 'game' && state().scene) act((x) => { x.scene = null; }); else if (chase.value) chase.value = null; else if (screen.value === 'load') escLoad(); else if (newShip.value) newShip.value = null; else if (refit.value) refit.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
     else if (pickedFacility.value || moving.value !== null) clearPick(); else if (tab.value !== 'map') tab.value = 'map'; else if (place.value === 'system') pickedBody.value = null; else pickedTile.value = null;
     return;
   }
@@ -94,6 +95,7 @@ function onKey(e: KeyboardEvent) {
   }
   else if (e.code === 'KeyP') tab.value = tab.value === 'policy' ? 'map' : 'policy';
   else if (e.code === 'KeyR') tab.value = tab.value === 'research' ? 'map' : 'research';
+  else if (e.code === 'KeyG') tab.value = tab.value === 'mega' ? 'map' : 'mega';
   else if (e.code === 'KeyV') tab.value = tab.value === 'ships' ? 'map' : 'ships';
   else if (tab.value === 'ships' && e.code === 'KeyZ') shipsTab.value = 'ships';
   else if (tab.value === 'ships' && e.code === 'KeyX') shipsTab.value = 'shuttles';

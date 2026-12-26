@@ -10,6 +10,7 @@ import { bodyOf } from '../sim/explore';
 import { FIELDS, FIELD_NAME, amountOf, effectText } from '../sim/effects';
 import { POLICIES, policyDef } from '../sim/policy';
 import { ComingLines } from './Events';
+import { MegaLines, megaCount, openLate } from './Mega';
 import { leftText, statTab } from './Society';
 import { incomeOf } from '../sim/research';
 import { IncomeTrace, labsNow, progressOf } from './Research';
@@ -107,9 +108,10 @@ function Surveys() {
     {list.map((m) => { const left = Math.ceil(missionDays(state(), m) * (1 - m.progress)); return <button class="work" key={m.id} onClick={() => showMission(m)}><Calc title={missionName(g, m)} rows={m.status === 'waiting' ? [['상태', '대기'], ['모자람', m.missing.join(', ') || '차례를 기다림']] : m.legs.map(([n, d], i) => [n, i < m.at ? '마침' : i === m.at ? `${d - m.days}일 남음` : `${d}일`])}>{missionName(g, m)}</Calc><small>{m.status === 'waiting' ? '대기' : `${num(left)}일`}</small><Bar value={m.progress} kind={m.status === 'waiting' ? '' : 'good'} /></button>; })}
     {!list.length && <div class="flight"><small>진행 중인 탐사 없음</small></div>}</Group>;
 }
+const Megas = () => <Group id="megas" title="거대 미션" count={megaCount(state())} tool={<button class="all" onClick={() => openLate('megas')}>거대 (G)</button>}><MegaLines /></Group>;
 const Coming = () => <Group id="coming" title="다가오는 사건" count={state().coming.length}><ComingLines /></Group>;
 export function Outline() {
   rev.value;
   if (!outlineOpen.value) return <button class="outline-open" title="진행 요약 펴기" aria-label="진행 요약 펴기" onClick={() => { outlineOpen.value = true; }}>«</button>;
-  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies />{!state().arriving && <Studies />}<Ships /><Shuttles />{!state().arriving && <><Surveys /><Coming /><Policies /><Modifiers /></>}</aside>;
+  return <aside class="outline" aria-label="진행 요약"><header class="top"><b>진행 요약</b><button title="진행 요약 접기" aria-label="진행 요약 접기" onClick={() => { outlineOpen.value = false; }}>»</button></header><Colonies />{!state().arriving && <Studies />}<Ships /><Shuttles />{!state().arriving && <><Surveys /><Coming /><Policies /><Modifiers /><Megas /></>}</aside>;
 }
