@@ -113,6 +113,7 @@ const MARKS = () => <div class="trace wide marks"><b>지도의 표시</b>
   <div><span class="sign"><i class="line" style={{ borderColor: '#fff', borderWidth: '1.5px' }} /></span><p><b>흰색 테두리</b><span>지상 조사를 마친 곳</span></p></div>
   <div><span class="sign"><i class="hatch" /></span><p><b>탁한 색과 빗금</b><span>아직 지상 조사를 하지 않은 곳</span></p></div>
   <div><span class="sign"><i class="line" style={{ borderColor: '#cfd6dd', borderWidth: '3px' }} /></span><p><b>굵은 회색 테두리</b><span>시설이 있는 곳</span></p></div>
+  <div><span class="sign"><i class="hatch" style={{ background: '#c8322f' }} /></span><p><b>붉은 칸</b><span>파손된 시설. 복구 공사를 해야 다시 쓸 수 있습니다.</span></p></div>
   <div><span class="sign"><i class="line" style={{ borderColor: '#7ee0a8' }} /></span><p><b>녹색 / 주황 점선 테두리</b><span>공사 중 / 대기 중</span></p></div>
 </div>;
 function TileInfo({ s, tile }: { s: Surface; tile: number }) {

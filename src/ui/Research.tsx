@@ -1,3 +1,4 @@
+import { glides } from './glide';
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
@@ -96,7 +97,10 @@ export function ResearchTab() {
     el.scrollLeft = scrollAt.value;
     const wheel = (e: WheelEvent) => { if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; e.preventDefault(); el.scrollLeft += e.deltaY; };
     el.addEventListener('wheel', wheel, { passive: false });
-    return () => el.removeEventListener('wheel', wheel);
+    // 화면은 정수 픽셀로만 움직이므로 남은 소수는 다음으로 넘긴다
+    let rx = 0, ry = 0;
+    const letGo = glides((dx, dy) => { rx += dx; ry += dy; const x = Math.trunc(rx), y = Math.trunc(ry); rx -= x; ry -= y; el.scrollLeft += x; el.scrollTop += y; hideTip(); });
+    return () => { letGo(); el.removeEventListener('wheel', wheel); };
   }, []);
   useEffect(() => { if (!wanted?.size) return; const cols = TECHS.filter((t) => wanted.has(t.id) && (q || !has(g, t.id))).map(colOf); if (cols.length) box.current!.scrollTo({ left: Math.max(0, (Math.min(...cols) - 1) * WIDE), behavior: 'smooth' }); }, [q, mega.value]);
   const wants = mega.value ? TECHS.filter((t) => t.mega?.includes(mega.value)) : [];

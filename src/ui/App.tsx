@@ -29,6 +29,7 @@ import { FacilitiesTab, MissionsTab, PeopleTab, ResourcesTab } from './Tabs';
 import { LogPanel, Toasts } from './Toasts';
 import { TopBar, logOpen, setPlaying } from './TopBar';
 import { dateText, num, pct } from './format';
+import { glideKey, glideStop, glideUp } from './glide';
 
 const saved = signal<GameState | null>(null), saveNote = signal('');
 const lookSaved = () => loadGame().then((s) => { saved.value = s; }).catch((e: Error) => { saveNote.value = e.message; });
@@ -86,6 +87,7 @@ function onKey(e: KeyboardEvent) {
   if (e.code === 'KeyF' && e.shiftKey) { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { notice.value = { id: Date.now(), text: '여기서는 전체 화면을 쓸 수 없음' }; }); return; }
   if (screen.value === 'voyage') { voyageKey(e); return; }
   if (screen.value !== 'game') return;
+  if (glideKey(e.code)) return;
   if (e.code === 'Space' && !state().arriving) { e.preventDefault(); if (el instanceof HTMLButtonElement) el.blur(); setPlaying(!playing.value); }
   else if (/^Digit[1-5]$/.test(e.code) && !state().arriving) { speed.value = Number(e.code[5]) - 1; setPlaying(true); }
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'KeyO') spinning.value = !spinning.value;
@@ -108,7 +110,11 @@ function onKey(e: KeyboardEvent) {
   else if (e.code === 'KeyJ') tab.value = tab.value === 'missions' ? 'map' : 'missions';
 }
 export function App() {
-  useEffect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);
+  useEffect(() => {
+    const up = (e: KeyboardEvent) => glideUp(e.code);
+    window.addEventListener('keydown', onKey); window.addEventListener('keyup', up); window.addEventListener('blur', glideStop);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', up); window.removeEventListener('blur', glideStop); };
+  }, []);
   const view = screen.value;
   useEffect(() => { hideTip(); if (view === 'title') void lookSaved(); }, [view, tab.value]);
   return <>{view === 'title' ? <Title /> : view === 'setup' ? <Setup /> : view === 'load' ? <LoadScreen /> : view === 'voyage' ? <VoyageScreen /> : <Game />}<Ending /><Menu /><Settings /><Dialog /><Chase /><ReturnAsk /><Toasts /><TipLayer /></>;

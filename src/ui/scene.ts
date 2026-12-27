@@ -99,6 +99,8 @@ export class SystemScene {
     // 옆에서 볼 때는 세로로 끄는 만큼이 끝없이 커지지 않게 한다. 아래에서 올려다볼 때는 앞뒤가 뒤바뀐다
     const tilt = (camera.el < 0 ? -1 : 1) * Math.max(0.35, Math.abs(Math.sin(camera.el)));
     camera.pan.x += (-dx * c - dy * s / tilt) * k; camera.pan.z += (dx * s - dy * c / tilt) * k;
+    // 항성계가 화면 밖으로 완전히 벗어나지 않게 한다
+    camera.pan.clampLength(0, this.plan.size * 1.1);
   }
   zoom(delta: number) { camera.dist = Math.max(5, Math.min(this.plan.size * 5, camera.dist * Math.exp(delta * 0.0012))); }
   resize(w: number, h: number) { this.w = w; this.h = h; this.renderer.setSize(w, h, false); this.view.aspect = w / h; this.view.updateProjectionMatrix(); }
