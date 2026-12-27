@@ -81,8 +81,9 @@ function FieldCell({ f, income }: { f: Field; income: Income }) {
   const g = state(), p = progressOf(g, f, income), q = g.research.queue[f];
   return <div class="field"><b>{FIELD_ICON[f]} {FIELD_NAME[f]} <Tip class="calc" body={() => <IncomeTrace g={g} f={f} income={income} />}>+{num(income.total[f])}</Tip></b>
     {p ? <><span class="now">{p.name}</span><Bar value={p.share} kind="full" /><small>{num(p.got)} / {num(p.need)} · {monthsText(p.months)}</small></> : <FIRST />}
-    {q.slice(1).map((id, i) => <small key={i} class="muted">{MARK[i + 1]} {nameOfResearch(g, id)}</small>)}
-    {allDone(g, f) && <label class="check"><input type="checkbox" checked={g.research.again[f]} onChange={(e) => act((s) => { s.research.again[f] = e.currentTarget.checked; })} /> 같은 계열 이어서</label>}</div>;
+    
+    {allDone(g, f) && <label class="check"><input type="checkbox" checked={g.research.again[f]} onChange={(e) => act((s) => { s.research.again[f] = e.currentTarget.checked; })} /> 같은 계열 이어서</label>}
+    {q.length > 1 && <div class="queued">{q.slice(1).map((id, i) => <span key={i} class="now">{MARK[i + 1]} {nameOfResearch(g, id)}</span>)}</div>}</div>;
 }
 export function ResearchTab() {
   rev.value;

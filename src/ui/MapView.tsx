@@ -40,7 +40,9 @@ export interface MapProps {
 }
 /** 이웃한 여섯 칸의 방향과, 그쪽 변의 두 꼭짓점 */
 const SIDES = [[1, 0, 1, 2], [0, -1, 0, 1], [-1, -1, 5, 0], [-1, 0, 4, 5], [-1, 1, 3, 4], [0, 1, 2, 3]];
-const SIGN_COLOR: Record<string, string> = { 방사선: '#d7f05a', 중력: '#d59bff', 수분: '#7fd0ff' };
+/** 특이 지형을 알리는 점의 색 */
+export const FEATURE_DOT = '#ffe14d';
+export const SIGN_COLOR: Record<string, string> = { 방사선: '#d7f05a', 중력: '#d59bff', 수분: '#7fd0ff' };
 export function MapView(p: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef({ x: 0, y: 0, size: 0, hover: -1, drag: null as null | { x: number; y: number; moved: boolean; button: number }, w: 0, h: 0 });
@@ -128,7 +130,7 @@ export function MapView(p: MapProps) {
             write(span ? `${Math.round(span[0] * 100)}~${Math.round(span[1] * 100)}` : metric === 'temp' ? `${Math.round(val)}°` : metric === 'build' ? `×${val.toFixed(2)}` : `${Math.round(val * 100)}%`, cy + W * (both ? 0 : 0.17));
             if (both) { ctx.font = `500 ${Math.round(F * 0.18)}px system-ui,sans-serif`; write(`건설 ×${factor[i].toFixed(2)}`, cy + F * 0.23); }
           }
-          if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.8, W * 0.1), 0, 7); ctx.fillStyle = '#ffe14d'; ctx.fill(); ctx.lineWidth = Math.max(1, W * 0.035); ctx.strokeStyle = '#16120a'; ctx.stroke(); }
+          if (s.feature[i] && !values && W > 9) { ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.8, W * 0.1), 0, 7); ctx.fillStyle = FEATURE_DOT; ctx.fill(); ctx.lineWidth = Math.max(1, W * 0.035); ctx.strokeStyle = '#16120a'; ctx.stroke(); }
         }
         if (q.debris?.includes(i)) top.push(() => { path(cx, cy, 0.9); ctx.fillStyle = 'rgba(40,16,12,.75)'; ctx.fill(); if (W > 12) { ctx.font = `${Math.round(W * 0.42)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText('💥', cx, cy); } });
         const edge = (inside: (i: number) => boolean, color: string, width: number, dash: number[] = []) => {
@@ -140,6 +142,7 @@ export function MapView(p: MapProps) {
           }
         };
         if (q.known?.size && q.known.size < s.N) edge((j) => q.known!.has(j), '#ffffffb0', 1.5);
+        if (f) edge((j) => facilities.has(j), '#cfd6dd', 3);
         if (q.zone) { edge((j) => q.zone!.has(j), '#6fe0ff', 2.5); if (q.zone.has(i)) { path(cx, cy, 0.95); ctx.fillStyle = 'rgba(111,224,255,.16)'; ctx.fill(); } }
         for (const a of q.signs ?? []) {
           let z = cache.current.zones.get(a.tile);

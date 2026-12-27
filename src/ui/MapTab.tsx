@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { METRICS, calc, featureName, tileName, FEATURES, type Surface, type TraceRow } from '../world';
+import { METRICS, calc, distances, featureName, tileName, FEATURES, type Surface, type TraceRow } from '../world';
 import { FACILITIES, RULES, defOf, entries, facilityDef, resource, techFor, topTier } from '../sim/data';
 import { mendPlan, orderMend, frameProblem, orderFrame, buildDays, buildMissing, demolishRefund, dismantleRefund, facilityBusy, orderBuild, orderDemolish, orderDismantle, orderMove, orderRepair, orderUpgrade, keepsRunning, upgradeCost, upgradeDays, reserveCost, reserveOf, scrapPods, setIdle, spareLabor, tileProblem, tileTaken } from '../sim/missions';
 import { QUAKES, guardAt } from '../sim/events';
@@ -9,7 +9,7 @@ import { has, openTier, tierProblem } from '../sim/research';
 import { recommendSite } from '../sim/state';
 import { defAt, costAt, costFactor, framePlan, inSpace, isShip, nameIn, edgeAt, spinAt, shipCells, shipSteps, siteOf, surfaceSite, type Site } from '../sim/site';
 import { surfaceOf } from '../sim/world';
-import { anomaliesOf, bodyOf, howFor, isSurveyed, rangeOf, surveyedTiles } from '../sim/explore';
+import { ANOMALY, anomaliesOf, bodyOf, howFor, isSurveyed, rangeOf, surveyedTiles } from '../sim/explore';
 import { placeSite, sumAmounts, surfaceColony } from '../sim/transport';
 import { driverOf } from '../sim/ships';
 import { ColonyPick } from './Design';
@@ -21,7 +21,7 @@ import type { Amounts, Colony, Facility, FacilityDef } from '../sim/types';
 import { act, clearPick, colony, colonyById, dialog, draft, heatmap, hereColony, invest, liveHere, mapBody, moving, nearest, newDraft, openDesign, openSurvey, openTransport, pickedFacility, pickedTile, place as where, report, reportOf, rev, shipColony, showAll, showBody, spaceId, state } from '../app/store';
 import { Costs, Row, Tip, Trace, hideTip, showTip } from './bits';
 import { CATEGORY } from './marks';
-import { Legend, MapView } from './MapView';
+import { FEATURE_DOT, Legend, MapView, SIGN_COLOR } from './MapView';
 import { SwarmPad, openLate } from './Mega';
 import { linkRoom, linkUsed } from '../sim/beam';
 import { InvestButtons, MissionInfo, missionAt, worksOf } from './Mission';
@@ -96,13 +96,31 @@ function Hazard({ s, tile }: { s: Surface; tile: number }) {
   const cut = c?.kind === 'surface' ? guardAt(state(), c, tile) : 0, base = RULES.events.crust[kind];
   return <span class="warn">{QUAKES[kind]} 위험: {['volcano', 'fault'].includes(kind) ? '이 칸이나 둘레에' : '이 칸에'} 시설이 있으면 해마다 {(base * (1 - cut) * 100).toFixed(1)}%{cut ? ` (방재소 −${Math.round(cut * 100)}%)` : ''}</span>;
 }
+/** 고른 타일에 있는 지도 표시의 뜻 (13.6) */
+function Marks({ s, tile }: { s: Surface; tile: number }) {
+  const g = state(), feature = s.feature[tile], dot = <i class="dot" style={{ background: FEATURE_DOT }} />;
+  const near = anomaliesOf(g, s.body.id).map((a) => ({ a, far: distances(s, [a.tile], RULES.explore.anomalies.radius).get(tile) })).filter((x) => x.far !== undefined);
+  const list: [ComponentChildren, string, string, string?][] = [
+    ...near.map(({ a, far }) => [ANOMALY[a.kind].icon, far ? `${ANOMALY[a.kind].name} 구역 (중심에서 ${far}칸)` : ANOMALY[a.kind].name, `${ANOMALY[a.kind].note} 점선 안을 지상 조사하면 확인할 수 있습니다. 헛징후일 수도 있습니다.`, SIGN_COLOR[a.kind]] as [ComponentChildren, string, string, string]),
+    ...(g.debris[s.body.id]?.includes(tile) ? [['💥', '우주 거점의 잔해', '추락한 우주 거점이 막은 칸이라 지을 수 없습니다.'] as [string, string, string]] : [])];
+  if (feature) list.push([dot, `특이 지형: ${featureName(s, tile)}`, FEATURES[feature].note]);
+  return list.length > 0 && <div class="marks">{list.map(([icon, name, note, color], i) => <div key={i}><span class="sign" style={{ color }}>{icon}</span><p><b style={{ color }}>{name}</b><span>{note}</span>{icon === dot && <Hazard s={s} tile={tile} />}</p></div>)}</div>;
+}
+/** 지형 지도의 표시 설명 */
+const MARKS = () => <div class="trace wide marks"><b>지도의 표시</b>
+  <div><span class="sign"><i class="dot" style={{ background: FEATURE_DOT }} /></span><p><b>특이 지형</b><span>타일을 누르면 이름과 효과가 나옵니다.</span></p></div>
+  {Object.entries(ANOMALY).map(([k, a]) => <div key={k}><span class="sign" style={{ color: SIGN_COLOR[k] }}>{a.icon}</span><p><b style={{ color: SIGN_COLOR[k] }}>{a.name}</b><span>{a.note} 점선은 둘레 {RULES.explore.anomalies.radius}칸입니다.</span></p></div>)}
+  <div><span class="sign">💥</span><p><b>우주 거점의 잔해</b><span>지을 수 없는 칸입니다.</span></p></div>
+  <div><span class="sign"><i class="line" style={{ borderColor: '#fff', borderWidth: '1.5px' }} /></span><p><b>흰색 테두리</b><span>지상 조사를 마친 곳</span></p></div>
+  <div><span class="sign"><i class="line" style={{ borderColor: '#cfd6dd', borderWidth: '3px' }} /></span><p><b>굵은 회색 테두리</b><span>시설이 있는 곳</span></p></div>
+  <div><span class="sign"><i class="line" style={{ borderColor: '#7ee0a8' }} /></span><p><b>녹색 / 주황 점선 테두리</b><span>공사 중 / 대기 중</span></p></div>
+</div>;
 function TileInfo({ s, tile }: { s: Surface; tile: number }) {
-  const feature = s.feature[tile];
   const known = isSurveyed(state(), s.body.id, tile), land = !s.water[tile] && s.cover[tile] !== 'lavaSea';
   const list = ['solar', 'wind', 'geo', 'tide', 'farm', 'water', 'ore', 'rare', 'volatile', 'carbon', 'fission', 'fusion', 'build', 'temp'];
   return <section><h3>{tileName(s, tile)}</h3>
     <p class={known ? 'muted' : 'warn'}>{known ? '지상 조사를 마친 칸' : '지상 조사 안 됨: 예상과 다를 수 있음'}</p>
-    {feature && <div class="feature"><b>◆ {featureName(s, tile)}</b><span>{FEATURES[feature].note}</span><Hazard s={s} tile={tile} /></div>}
+    <Marks s={s} tile={tile} />
     <div class="metrics">{list.map((k) => {
       const v = calc(s, tile, k);
       if (v === null || (v === 0 && k !== 'temp')) return null;
@@ -376,12 +394,11 @@ function SurfaceTab() {
         : <section><h3>건설</h3><p class="muted">아래에서 시설을 고르면 지을 수 있는 칸만 밝아집니다. 칸을 고르고 {far ? '묶음에 담기' : '건설'} 버튼을 누르세요.</p><p class="muted">시설을 고르지 않고 타일을 누르면 지형과 효율이 나옵니다.</p><p class="muted">휠: 확대·축소 · 끌기: 이동. 동서 끝은 이어져 있습니다.</p></section>}
     </BuildPanel>
     <div class="mapwrap">
-      <div class="heats"><button title="이 천체의 정보 창" onClick={() => showBody(id)}>ⓘ {body.name}</button><button disabled={!howFor(g, id)} onClick={() => openSurvey(id, tile)}>지상 조사…</button>{HEATS.map((k) => <button key={k} class={!type && heatmap.value === k ? 'on' : ''} onClick={() => { heatmap.value = k; clearPick(); }}>{k === 'terrain' ? '지형' : k === 'build' ? '건설비' : METRICS[k].name}</button>)}</div>
+      <div class="heats"><button title="이 천체의 정보 창" onClick={() => showBody(id)}>ⓘ {body.name}</button><button disabled={!howFor(g, id)} onClick={() => openSurvey(id, tile)}>지상 조사…</button>{HEATS.map((k) => <button key={k} class={!type && heatmap.value === k ? 'on' : ''} onClick={() => { heatmap.value = k; clearPick(); }}>{k === 'terrain' ? '지형' : k === 'build' ? '건설비' : METRICS[k].name}</button>)}<Tip body={MARKS}><button>표시 설명 ?</button></Tip></div>
       <MapView surface={s} colony={shown} works={[...worksOf(g, shown, id, 'surface'), ...ghosts]} report={land ? reportOf(land) : undefined} selected={tile} heat={heatmap.value} facility={type ?? mover?.type ?? null} onPick={pick} onHover={hover} focus={shown?.facilities[0].tile ?? bestSite(id)} version={rev.value} debris={g.debris[id]} {...seenProps(s)} />
       <Legend heat={heatmap.value} facility={type ?? mover?.type ?? null} />
       {tile !== null && <TileBox>
         {item && <Bundled item={item} />}
-        {g.debris[id]?.includes(tile) && <p class="warn">추락한 우주 거점의 잔해가 있어 지을 수 없습니다.</p>}
         {work && <MissionInfo m={work} />}
         {facility && <FacilityInfo s={site} f={facility} />}
         <TileInfo s={s} tile={tile} />

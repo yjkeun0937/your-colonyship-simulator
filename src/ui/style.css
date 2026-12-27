@@ -203,3 +203,8 @@ table.site-stock { margin: 8px 0; font-size: calc(13px * var(--text-size)); } ta
  .same { font-size: inherit; }
 @media (min-width: 1880px) { .topbar:not(.late) .resources .tip { grid-template-columns: 20px 46px 44px; } }
 @media (max-height: 900px) { .techs { overflow: auto; grid-template-rows: 26px repeat(4, minmax(196px, 1fr)); } .techs .zone-row { position: sticky; top: 0; z-index: 4; background: var(--panel); } }
+.queued { margin-top: auto; padding-top: 6px; display: grid; gap: 2px; border-top: 1px solid var(--line); } .queued .now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.marks { margin: 8px 0; } .marks > div:not(.sum) { display: flex; justify-content: flex-start; gap: 9px; align-items: flex-start; padding: 5px 0; } .marks p { margin: 0; color: var(--text); } .marks p > span { display: block; font-size: calc(12.5px * var(--text-size)); } .marks .sign { flex: none; width: 24px; text-align: center; font-size: calc(17px * var(--text-size)); line-height: 1.2; } .marks .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #16120a; } .marks .line { display: inline-block; width: 17px; height: 14px; border: 2px solid; border-radius: 3px; }
+.tilebox .marks { background: #1b2532; border: 1px solid #40536a; border-radius: 7px; padding: 3px 10px; }
+.bodybox .craft { display: flex; align-items: center; gap: 8px; background: #1b2f42; border: 1px solid #40688c; border-radius: 7px; padding: 7px 10px; } .bodybox .craft .muted { flex: 1; } .name-tag.craft b { font-weight: 500; color: #ffe2b0; }
+.tabs > .lack { flex: 0 1 auto; min-width: 60px; } @media (max-width: 1500px) { .tabs { flex-wrap: wrap; row-gap: 5px; } .tabs > .places { max-width: 100%; } }

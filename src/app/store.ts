@@ -42,9 +42,12 @@ export const spaceId = signal<number | null>(null);
 const lastColony = signal(0);
 /** 3D 항성계에서 고른 천체와, 지도로 보고 있는 천체 */
 export const pickedBody = signal<string | null>(null);
+/** 3D 항성계에서 고른 개척선이나 우주 거점. 고른 천체를 돌고 있을 때만 뜻이 있다 */
+export const pickedCraft = signal<number | null>(null);
 export const mapBody = signal('');
 export const canMap = (id: string) => stageOf(game!, id) === 2 && bodyOf(game!, id).cols > 0;
 export const shipColony = () => game!.colonies.find((c) => c.kind === 'ship')!;
+export const craftNow = () => game!.colonies.find((c) => c.id === pickedCraft.value && c.kind !== 'surface' && c.bodyId === pickedBody.value) ?? null;
 export const colonyById = (id: number | null) => game!.colonies.find((c) => c.id === id);
 /** 보고 있는 자리의 거점. 버려진 거점도 돌려준다 */
 export const hereColony = (): Colony | null => (place.value === 'surface' ? surfaceColony(game!, mapBody.value) : place.value === 'space' ? colonyById(spaceId.value) : undefined) ?? null;
@@ -86,7 +89,16 @@ export function planOrbit(body: string) {
   draft.value ??= newDraft();
 }
 /** 3D 항성계에서 그 천체를 골라 보여 준다 */
-export function showBody(id: string) { pickedBody.value = id; tab.value = 'map'; goTo('system'); }
+export function showBody(id: string) { pickedBody.value = id; pickedCraft.value = null; tab.value = 'map'; goTo('system'); }
+/** 항성계에서 고른 거점이나 천체의 지도를 연다. 지표 지도가 없으면 그 궤도의 거점을 연다 */
+export function openPicked() {
+  const id = pickedBody.value, say = (text: string) => { notice.value = { id: ++noticeId, text }; };
+  if (!id) { say('천체나 거점을 먼저 고르세요'); return; }
+  const c = craftNow() ?? (canMap(id) ? null : game!.colonies.find((x) => x.bodyId === id && x.kind !== 'surface'));
+  if (game!.arriving || !c && !canMap(id)) { say(game!.arriving ? '머무를 궤도를 정한 뒤 볼 수 있음' : bodyOf(game!, id).cols ? '궤도 탐사를 마치면 지도가 나옴' : '표면이 없는 천체'); return; }
+  if (c) visitColony(c); else goTo('surface', id);
+  tab.value = 'map';
+}
 /** 옮겨 지을 시설 */
 export const moving = signal<number | null>(null);
 /** 상단 바 자원: 모든 거점 합계 또는 보고 있는 거점 */
@@ -97,7 +109,7 @@ export const scopeNow = () => (watching() ? 'all' : scope.value);
 export function setGame(next: GameState) {
   game = next;
   for (const c of next.colonies) settleLabor(next, c);
-  playing.value = false; tab.value = 'map'; stash.clear(); draftKey = ''; place.value = next.arriving ? 'system' : 'space'; spaceId.value = lastColony.value = next.colonies[0].id; mapBody.value = next.bodyId; pickedBody.value = null; survey.value = null; draft.value = null; haul.value = null; design.value = null; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
+  playing.value = false; tab.value = 'map'; stash.clear(); draftKey = ''; place.value = next.arriving ? 'system' : 'space'; spaceId.value = lastColony.value = next.colonies[0].id; mapBody.value = next.bodyId; pickedBody.value = null; pickedCraft.value = null; survey.value = null; draft.value = null; haul.value = null; design.value = null; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
   screen.value = next.voyage && !next.voyage.done ? 'voyage' : 'game';
   rev.value++;
 }
@@ -181,6 +193,8 @@ export async function autosave() { if (game) saveFailed.value = !(await saveAuto
 /** 이 게임에서 처음 확인한 생명인지. 도착할 때 이미 알던 천체가 있으면 아니다 */
 const firstLife = (logId: number) => { const g = game!, found = bodiesOf(g).filter((b) => stageOf(g, b.id) > 0 && hasLife(b)); return found.length === 1 && !g.log.some((l) => l.id < logId && l.text.startsWith(LIFE_WORDS)); };
 let last = 0, debt = 0, savedAt = 0;
+/** 하루 안의 흐름까지 담은 날짜. 천체를 부드럽게 움직이는 데 쓴다 */
+export const smoothDay = () => game!.day + Math.min(1, debt);
 const { secondsPerDay, speeds, daysPerMonth } = RULES.time;
 function frame(now: number) {
   const dt = Math.min(0.25, (now - last) / 1000);
