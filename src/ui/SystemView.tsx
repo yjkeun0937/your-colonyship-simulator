@@ -5,16 +5,20 @@ import { bodiesOf, stageOf } from '../sim/explore';
 import { getWorld, surfaceOf } from '../sim/world';
 import { isHaul } from '../sim/transport';
 import { RULES } from '../sim/data';
-import { canMap, colonyIcon, dialog, design, pickedBody, rev, state } from '../app/store';
+import { canMap, colonyIcon, craftNow, dialog, design, openPicked, pickedBody, pickedCraft, rev, smoothDay, state } from '../app/store';
 import { openShips } from './Ships';
 import { BodyPanel, brief, stageText } from './Body';
-import { SystemScene, type Route, type Spot } from './scene';
+import { SystemScene, type Craft, type Route, type Spot } from './scene';
 
 export const spinning = signal(true);
 const infoOn = signal(true);
 /** 화면 밖에서 시점을 바꾸는 부탁: 'reset' 또는 천체 id */
 export const aim = signal<{ n: number; to: string | null } | null>(null);
 export const lookAt = (to: string | null) => { aim.value = { n: (aim.value?.n ?? 0) + 1, to }; };
+/** 3D 화면에서 개척선과 우주 거점을 가리키는 이름 */
+export const craftId = (colony: number) => `@${colony}`;
+const craftsOf = (): Craft[] => (state().arriving ? [] : state().colonies.filter((c) => c.kind !== 'surface').map((c) => ({ id: craftId(c.id), body: c.bodyId, kind: c.kind === 'ship' ? 'ship' : c.habitat ? 'habitat' : 'orbit', faint: !!c.abandoned })));
+function pickSpot(id: string | null) { const c = id?.[0] === '@' ? state().colonies.find((x) => x.id === Number(id.slice(1))) : undefined; pickedCraft.value = c?.id ?? null; pickedBody.value = c?.bodyId ?? id; }
 let orbitDay = 0, lastDay = -1;
 
 /** 화물선이 다니는 길: 같은 두 천체 사이의 배를 한 줄로 모은다. 굵기는 한 번에 나르는 양 */
@@ -49,16 +53,16 @@ export function SystemView() {
     const fit = () => { view.resize(wrap.clientWidth, wrap.clientHeight); dirty.current = true; };
     const watch = new ResizeObserver(fit);
     watch.observe(wrap); fit();
-    if (lastDay < 0 || Math.abs(orbitDay - state().day) > 2000) orbitDay = state().day;
-    lastDay = state().day;
-    let handle = 0, tick = 0;
+    if (lastDay < 0 || Math.abs(orbitDay - smoothDay()) > 2000) orbitDay = smoothDay();
+    lastDay = smoothDay();
+    let handle = 0, tick = 0, still = true;
     const place = (list: Spot[]) => {
       spots.current = list;
-      const taken: [number, number, number, number][] = [], order = [...list].sort((a, b) => b.r - a.r), crowd = tick++ % 6 === 0;
+      const taken: [number, number, number, number][] = [], order = [...list].sort((a, b) => b.r - a.r), crowd = tick++ % 6 === 0 || still;
       for (const s of order) {
         const label = labels.current.get(s.id);
         if (!label) continue;
-        label.style.transform = `translate(${Math.round(s.x)}px, ${Math.round(s.y + s.r + 3)}px)`;
+        label.style.transform = `translate(${s.x.toFixed(1)}px, ${(s.y + s.r + 3).toFixed(1)}px)`;
         label.hidden = !s.front;
         if (!crowd) continue;
         // 겹치면 작은 천체의 정보부터 숨긴다
@@ -67,20 +71,24 @@ export function SystemView() {
         label.classList.toggle('brief', full && !name); label.classList.toggle('gone', name);
         if (!name) taken.push([s.x - w / 2, s.y + s.r, s.x + w / 2, s.y + s.r + (full ? 16 : h)]);
       }
-      const target = list.find((s) => s.id === (hover.current ?? pickedBody.value)), f = frame.current!;
+      const target = list.find((s) => s.id === (hover.current ?? (craftNow() ? craftId(craftNow()!.id) : pickedBody.value))), f = frame.current!;
       f.hidden = !target || !target.front;
       if (target) { const half = Math.max(12, target.r + 7); f.style.transform = `translate(${target.x - half}px, ${target.y - half}px)`; f.style.width = f.style.height = `${half * 2}px`; f.classList.toggle('soft', !hover.current); }
     };
     const loop = () => {
       handle = requestAnimationFrame(loop);
-      const day = state().day, moved = day - lastDay;
+      const day = smoothDay(), moved = day - lastDay;
       lastDay = day;
       if (spinning.value) { debt += moved; }
       const step = debt * 0.18;
       if (Math.abs(step) > 1e-3) { debt -= step; orbitDay += step; dirty.current = true; }
+      // 움직이는 동안에는 이름표가 겹치는지를 가끔만 살핀다
+      const rest = Math.abs(step) <= 1e-3;
+      if (rest && !still) dirty.current = true;
+      still = rest;
       if (!dirty.current) return;
       dirty.current = false;
-      view.render(orbitDay, routes(), place);
+      view.render(orbitDay, routes(), craftsOf(), place);
     };
     let debt = 0;
     loop();
@@ -99,8 +107,8 @@ export function SystemView() {
         dirty.current = true;
       } else { const id = e.target === el ? near(e) : null; if (id !== hover.current) { hover.current = id; el.style.cursor = id ? 'pointer' : ''; dirty.current = true; } }
     };
-    const up = (e: MouseEvent) => { const d = drag; drag = null; if (d && !d.moved && d.button === 0) pickedBody.value = near(e); };
-    const twice = (e: MouseEvent) => { const id = near(e); if (id) { view.focus(id); dirty.current = true; } };
+    const up = (e: MouseEvent) => { const d = drag; drag = null; if (d && !d.moved && d.button === 0) pickSpot(near(e)); };
+    const twice = (e: MouseEvent) => { const id = near(e); if (!id) return; if (state().arriving) { view.focus(id); dirty.current = true; } else { pickSpot(id); openPicked(); } };
     const wheel = (e: WheelEvent) => { e.preventDefault(); view.zoom(e.deltaY); dirty.current = true; };
     el.addEventListener('mousedown', down); el.addEventListener('dblclick', twice); el.addEventListener('wheel', wheel, { passive: false }); window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
     return () => { cancelAnimationFrame(handle); watch.disconnect(); el.removeEventListener('mousedown', down); el.removeEventListener('dblclick', twice); el.removeEventListener('wheel', wheel); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); view.dispose(); scene.current = null; };
@@ -118,12 +126,13 @@ export function SystemView() {
   const picked = pickedBody.value, going = new Set(g.missions.flatMap((m) => (m.kind === 'survey' && m.status !== 'waiting' ? [m.target] : []))), opening = (id: string) => g.missions.find((m) => m.kind === 'expedition' && m.fresh && m.body === id), docked = (id: string) => g.ships.filter((x) => x.body === id && x.at !== null);
   return <div class="system" ref={box}>
     <canvas ref={canvas} class="map" />
-    {broken.value ? <div class="flat"><p class="warn">이 브라우저에서는 3D 화면을 열 수 없어 목록으로 보여 줍니다.</p>{bodies.map((b) => <button key={b.id} class={picked === b.id ? 'on' : ''} onClick={() => { pickedBody.value = b.id; }}>{b.name} <small>{brief(g, b)} · {stageText(g, b)}</small></button>)}</div>
+    {broken.value ? <div class="flat"><p class="warn">이 브라우저에서는 3D 화면을 열 수 없어 목록으로 보여 줍니다.</p>{bodies.map((b) => <button key={b.id} class={picked === b.id ? 'on' : ''} onClick={() => pickSpot(b.id)}>{b.name} <small>{brief(g, b)} · {stageText(g, b)}</small></button>)}</div>
       : <div class={`names ${infoOn.value ? '' : 'plain'}`}>{bodies.map((b) => <div key={b.id} class={`name-tag ${b.kind} ${stageOf(g, b.id) < 2 ? 'dim' : ''}`} ref={(el) => { if (el) labels.current.set(b.id, el); else labels.current.delete(b.id); }}>
-        <b>{b.name}{!g.arriving && g.colonies.filter((c) => c.bodyId === b.id).map((c) => <i key={c.id} class={c.abandoned ? 'faint' : ''}>{colonyIcon(c)}</i>)}{opening(b.id) && <i class="faint" title="거점을 짓는 중">🏗 {Math.floor(opening(b.id)!.progress * 100)}%</i>}{docked(b.id).length > 0 && <button class="dock" title="정박한 화물선 보기" onClick={() => openShips(docked(b.id).map((x) => x.id))}>⛴{docked(b.id).length}</button>}{going.has(b.id) && <i>🛰</i>}<em>{stageText(g, b)}</em></b><span title={`${TYPES[b.type].name}`}>{brief(g, b)}</span></div>)}</div>}
+        <b>{b.name}{!g.arriving && g.colonies.filter((c) => c.bodyId === b.id).map((c) => <i key={c.id} class={c.abandoned ? 'faint' : ''}>{colonyIcon(c)}</i>)}{opening(b.id) && <i class="faint" title="거점을 짓는 중">🏗 {Math.floor(opening(b.id)!.progress * 100)}%</i>}{docked(b.id).length > 0 && <button class="dock" title="정박한 화물선 보기" onClick={() => openShips(docked(b.id).map((x) => x.id))}>⛴{docked(b.id).length}</button>}{going.has(b.id) && <i>🛰</i>}<em>{stageText(g, b)}</em></b><span title={`${TYPES[b.type].name}`}>{brief(g, b)}</span></div>)}
+        {craftsOf().map((x) => <div key={x.id} class="name-tag craft" ref={(el) => { if (el) labels.current.set(x.id, el); else labels.current.delete(x.id); }}><b>{g.colonies.find((c) => craftId(c.id) === x.id)!.name}</b></div>)}</div>}
     <div class="aim" ref={frame} hidden><i /><i /><i /><i /></div>
     {g.arriving && <div class="arrive"><b>개척선이 머무를 궤도를 고르세요</b><span>한 번 정하면 바꿀 수 없습니다. 행성과 위성을 고를 수 있습니다. 천체를 누르면 자세한 정보가 나옵니다.</span></div>}
-    <div class="sky-tools"><button class={spinning.value ? 'on' : ''} title="O" onClick={() => { spinning.value = !spinning.value; }}>공전</button><button class={infoOn.value ? 'on' : ''} title="꺼져 있어도 Shift를 누르는 동안 보입니다" onClick={() => { infoOn.value = !infoOn.value; dirty.current = true; }}>천체 정보</button><button title="0" onClick={() => lookAt(null)}>시점 초기화</button><span class="muted">끌기: 회전·기울기 · 가운데 단추로 끌기: 이동 · 휠: 확대 · 두 번 누르기: 그 천체로</span></div>
-    {picked && <BodyPanel id={picked} onFocus={broken.value ? undefined : () => lookAt(picked)} />}
+    <div class="sky-tools"><button class={spinning.value ? 'on' : ''} title="O" onClick={() => { spinning.value = !spinning.value; }}>공전</button><button class={infoOn.value ? 'on' : ''} title="꺼져 있어도 Shift를 누르는 동안 보입니다" onClick={() => { infoOn.value = !infoOn.value; dirty.current = true; }}>천체 정보</button><button title="0" onClick={() => lookAt(null)}>시점 초기화</button><span class="muted">끌기: 회전·기울기 · 가운데 단추로 끌기: 이동 · 휠: 확대{g.arriving ? ' · 두 번 누르기: 그 천체로' : ' · 두 번 누르기나 M: 지도 · F: 시점 옮기기'}</span></div>
+    {picked && <BodyPanel id={picked} onFocus={broken.value ? undefined : () => { const c = craftNow(); lookAt(c ? craftId(c.id) : picked); }} />}
   </div>;
 }

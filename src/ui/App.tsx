@@ -7,14 +7,14 @@ import { bodyOf } from '../sim/explore';
 import { ENDS } from '../sim/score';
 import { fleet, freeShuttles, surfaceColony } from '../sim/transport';
 import { getWorld } from '../sim/world';
-import { act, canMap, clearPick, closeDesign, colonyIcon, design, dialog, goTo, hereColony, liveHere, loadGame, mapBody, moving, nearest, notice, openTransport, pickedBody, pickedFacility, pickedTile, place, playing, report, rev, screen, setGame, speed, state, tab, visitColony, type Tab } from '../app/store';
+import { act, canMap, clearPick, closeDesign, colonyIcon, design, dialog, goTo, hereColony, liveHere, loadGame, mapBody, moving, craftNow, nearest, notice, openPicked, openTransport, pickedBody, pickedFacility, pickedTile, place, playing, report, rev, screen, setGame, speed, state, tab, visitColony, type Tab } from '../app/store';
 import type { GameState } from '../sim/types';
 import { Tip, TipLayer, hideTip } from './bits';
 import { DesignWindow } from './Design';
 import { MapTab } from './MapTab';
 import { Outline } from './Outline';
 import { MegaTab, SceneDialog } from './Mega';
-import { SystemView, lookAt, spinning } from './SystemView';
+import { SystemView, craftId, lookAt, spinning } from './SystemView';
 import { ResearchTab } from './Research';
 import { PolicyTab, StatsTab } from './Society';
 import { Setup } from './Setup';
@@ -44,7 +44,7 @@ function Title() {
     <p class="muted">개척선에 짐을 싣고 다른 별로 떠나, 도착한 항성계에 정착합니다.</p></main>;
 }
 const colonyLine = (s: GameState) => `${s.startYear + Math.floor(s.day / 360)}년 · ${s.shipName}`;
-const TABS: [Tab, string][] = [['map', '지도'], ['facilities', '시설 관리'], ['people', '인구·관리력'], ['resources', '자원'], ['missions', '미션 (M)'], ['research', '연구 (R)'], ['ships', '우주선 (V)'], ['policy', '정책 (P)'], ['mega', '거대 미션 (G)'], ['stats', '통계']];
+const TABS: [Tab, string][] = [['map', '지도 (M)'], ['facilities', '시설 관리'], ['people', '인구·관리력'], ['resources', '자원'], ['missions', '미션 (J)'], ['research', '연구 (R)'], ['ships', '우주선 (V)'], ['policy', '정책 (P)'], ['mega', '거대 미션 (G)'], ['stats', '통계']];
 /** 거점을 가리지 않는 큰 창. Tab으로 넘긴다 (13.4) */
 const BIG: Tab[] = ['missions', 'research', 'ships', 'policy', 'mega', 'stats'];
 /** 부족 예보 (6.6): 고를 때까지 남는다 */
@@ -79,17 +79,18 @@ function onKey(e: KeyboardEvent) {
   const el = e.target as HTMLElement;
   if (e.key === 'Escape') {
     if (dialog.value) dialog.value = null; else if (settingsOpen.value) settingsOpen.value = false; else if (screen.value === 'game' && state().scene) act((x) => { x.scene = null; }); else if (chase.value) chase.value = null; else if (screen.value === 'load') escLoad(); else if (newShip.value) newShip.value = null; else if (refit.value) refit.value = null; else if (menuOpen.value) menuOpen.value = false; else if (design.value) closeDesign(); else if (logOpen.value) logOpen.value = false;
-    else if (pickedFacility.value || moving.value !== null) clearPick(); else if (tab.value !== 'map') tab.value = 'map'; else if (place.value === 'system') pickedBody.value = null; else pickedTile.value = null;
+    else if (pickedFacility.value || moving.value !== null) clearPick(); else if (tab.value !== 'map') tab.value = 'map'; else if (place.value === 'system') pickedBody.value = null; else if (pickedTile.value !== null) pickedTile.value = null; else goTo('system');
     return;
   }
   if (el.matches('input:not([type=range]):not([type=checkbox]), select') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || chase.value || menuOpen.value || settingsOpen.value || (screen.value === 'game' && state().end?.seen === false) || design.value || newShip.value || refit.value) return;
-  if (e.code === 'KeyF') { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { notice.value = { id: Date.now(), text: '여기서는 전체 화면을 쓸 수 없음' }; }); return; }
+  if (e.code === 'KeyF' && e.shiftKey) { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { notice.value = { id: Date.now(), text: '여기서는 전체 화면을 쓸 수 없음' }; }); return; }
   if (screen.value === 'voyage') { voyageKey(e); return; }
   if (screen.value !== 'game') return;
   if (e.code === 'Space' && !state().arriving) { e.preventDefault(); if (el instanceof HTMLButtonElement) el.blur(); setPlaying(!playing.value); }
   else if (/^Digit[1-5]$/.test(e.code) && !state().arriving) { speed.value = Number(e.code[5]) - 1; setPlaying(true); }
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'KeyO') spinning.value = !spinning.value;
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'Digit0') lookAt(null);
+  else if (place.value === 'system' && tab.value === 'map' && e.code === 'KeyF') { const id = pickedBody.value, c = craftNow(); if (id) lookAt(c ? craftId(c.id) : id); else notice.value = { id: Date.now(), text: '천체나 거점을 먼저 고르세요' }; }
   else if (state().arriving) return;
   else if (e.code === 'Tab') {
     e.preventDefault();
@@ -103,7 +104,8 @@ function onKey(e: KeyboardEvent) {
   else if (e.code === 'KeyV') tab.value = tab.value === 'ships' ? 'map' : 'ships';
   else if (tab.value === 'ships' && e.code === 'KeyZ') shipsTab.value = 'ships';
   else if (tab.value === 'ships' && e.code === 'KeyX') shipsTab.value = 'shuttles';
-  else if (e.code === 'KeyM') tab.value = tab.value === 'missions' ? 'map' : 'missions';
+  else if (e.code === 'KeyM') { if (place.value === 'system' && tab.value === 'map') openPicked(); else tab.value = 'map'; }
+  else if (e.code === 'KeyJ') tab.value = tab.value === 'missions' ? 'map' : 'missions';
 }
 export function App() {
   useEffect(() => { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey); }, []);

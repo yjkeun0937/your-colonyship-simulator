@@ -60,6 +60,9 @@ export interface Route { from: string; to: string; ships: { share: number; tier:
 /** 천체의 화면 좌표. 이름표와 테두리는 HTML로 그 위에 놓는다 */
 export interface Spot { id: string; x: number; y: number; r: number; front: boolean }
 
+/** 궤도에 떠 있는 개척선이나 우주 거점 */
+export interface Craft { id: string; body: string; kind: 'ship' | 'orbit' | 'habitat'; faint: boolean }
+
 const camera = { az: 0.5, el: 0.75, dist: 0, focus: null as string | null, pan: new THREE.Vector3() };
 let shownWorld: StarSystem | null = null;
 export class SystemScene {
@@ -71,6 +74,7 @@ export class SystemScene {
   private beltDots: { dots: THREE.Points; au: number }[] = [];
   private lines: { body: THREE.Mesh; arrows: THREE.Mesh[] }[] = [];
   private ships: THREE.Mesh[] = [];
+  private crafts = new Map<string, { mesh: THREE.Group; path: THREE.Object3D; kind: Craft['kind']; size: number }>();
   /** 밤쪽도 알아볼 수 있게 보는 쪽에서 비추는 약한 빛 */
   private lamp = new THREE.DirectionalLight('#cfe0ff', 0.9);
   private plan: ReturnType<typeof layout>;
@@ -86,7 +90,7 @@ export class SystemScene {
     this.build();
   }
   reset() { camera.az = 0.5; camera.el = 0.75; camera.dist = this.plan.size * 2.75; camera.focus = null; camera.pan.set(0, 0, 0); }
-  focus(id: string | null) { camera.focus = id; camera.pan.set(0, 0, 0); if (id) camera.dist = Math.max(14, (this.plan.placed.get(id)?.radius ?? 2) * 14); }
+  focus(id: string | null) { camera.focus = id; camera.pan.set(0, 0, 0); if (id) camera.dist = this.crafts.has(id) ? 7 : Math.max(14, (this.plan.placed.get(id)?.radius ?? 2) * 14); }
   turn(dx: number, dy: number) { camera.az -= dx * 0.006; camera.el = Math.max(28 / 180 * Math.PI, Math.min(Math.PI / 2 - 0.001, camera.el + dy * 0.006)); }
   pan(dx: number, dy: number) {
     const k = camera.dist * Math.tan(19 / 180 * Math.PI) * 2 / this.h, c = Math.cos(camera.az), s = Math.sin(camera.az);
@@ -133,7 +137,7 @@ export class SystemScene {
     material.map?.dispose(); material.map = map; material.color.set(known ? '#ffffff' : '#8a8f96'); material.needsUpdate = true;
   }
   /** day = 공전 날짜, spin = 자전을 보여 줄 초 */
-  render(day: number, routes: Route[], spots: (list: Spot[]) => void) {
+  render(day: number, routes: Route[], crafts: Craft[], spots: (list: Spot[]) => void) {
     const mass = this.sys.star.mass, angle = (b: Body) => b.phase + 2 * Math.PI * day / (360 * Math.sqrt(b.au ** 3 / mass));
     for (const m of this.meshes.values()) if (m.item.body.kind !== 'moon') { const a = angle(m.item.body); m.at.set(Math.cos(a) * m.item.orbit, 0, -Math.sin(a) * m.item.orbit); }
     for (const m of this.meshes.values()) {
@@ -143,8 +147,9 @@ export class SystemScene {
       m.mesh.position.copy(m.at); m.mesh.rotation.y = day * 0.012 + body.phase;
     }
     for (const b of this.beltDots) b.dots.rotation.y = 2 * Math.PI * day / (360 * Math.sqrt(b.au ** 3 / mass));
-    this.drawRoutes(routes);
-    const target = (camera.focus ? this.meshes.get(camera.focus)!.at.clone() : new THREE.Vector3()).add(camera.pan), flat = Math.cos(camera.el) * camera.dist;
+    this.drawRoutes(routes); this.drawCrafts(day, crafts);
+    const watched = camera.focus ? this.meshes.get(camera.focus)?.at ?? this.crafts.get(camera.focus)?.mesh.position : undefined;
+    const target = (watched ? watched.clone() : new THREE.Vector3()).add(camera.pan), flat = Math.cos(camera.el) * camera.dist;
     this.view.position.set(target.x + Math.sin(camera.az) * flat, target.y + Math.sin(camera.el) * camera.dist, target.z + Math.cos(camera.az) * flat);
     this.view.lookAt(target); this.lamp.position.copy(this.view.position).sub(target);
     this.view.updateMatrixWorld();
@@ -154,7 +159,27 @@ export class SystemScene {
       const depth = v.copy(m.at).applyMatrix4(this.view.matrixWorldInverse).z; v.copy(m.at).project(this.view);
       out.push({ id, x: (v.x + 1) / 2 * this.w, y: (1 - v.y) / 2 * this.h, r: m.item.radius * scale / Math.max(1, -depth), front: depth < -1 });
     }
+    for (const c of crafts) {
+      const { mesh, size } = this.crafts.get(c.id)!, home = out.find((s) => s.id === c.body)!, back = v.copy(this.meshes.get(c.body)!.at).applyMatrix4(this.view.matrixWorldInverse).z;
+      const depth = v.copy(mesh.position).applyMatrix4(this.view.matrixWorldInverse).z; v.copy(mesh.position).project(this.view);
+      const x = (v.x + 1) / 2 * this.w, y = (1 - v.y) / 2 * this.h, hidden = depth < back && Math.hypot(x - home.x, y - home.y) < home.r;
+      out.push({ id: c.id, x, y, r: size * scale / Math.max(1, -depth), front: depth < -1 && !hidden });
+    }
     spots(out);
+  }
+  /** 개척선과 우주 거점은 천체 가까이를 천천히 돈다. 멀리서도 보이도록 축소할수록 실제보다 크게 그린다 */
+  private drawCrafts(day: number, list: Craft[]) {
+    for (const [id, c] of this.crafts) if (!list.some((x) => x.id === id && x.kind === c.kind)) { this.scene.remove(c.mesh, c.path); this.crafts.delete(id); if (camera.focus === id) camera.focus = null; }
+    list.forEach((x) => {
+      let c = this.crafts.get(x.id);
+      if (!c) { this.crafts.set(x.id, c = { mesh: x.kind === 'ship' ? colonyShip() : station(x.kind === 'habitat'), path: this.circle(1, '#4a5d70'), kind: x.kind, size: 0 }); this.scene.add(c.mesh, c.path); }
+      const home = this.meshes.get(x.body)!, mates = list.filter((y) => y.body === x.body), a = home.item.body.phase + 2 * Math.PI * (day / 240 + mates.indexOf(x) / mates.length), size = Math.max(0.24, camera.dist * 0.0075), orbit = home.item.radius + Math.max(0.5, size * 1.15);
+      c.size = size;
+      c.mesh.position.set(home.at.x + Math.cos(a) * orbit, 0, home.at.z - Math.sin(a) * orbit); c.mesh.scale.setScalar(size);
+      if (x.kind === 'ship') c.mesh.rotation.y = a + Math.PI; else c.mesh.rotation.set(0.5, day * 0.05, 0);
+      c.path.position.copy(home.at); c.path.scale.setScalar(orbit);
+      c.mesh.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if (m) { m.transparent = x.faint; m.opacity = x.faint ? 0.45 : 1; } });
+    });
   }
   /** 탐사선과 화물선이 지나는 길. 별 둘레를 돌아가는 나선 호를 띠로 그린다. 띠의 굵기는 나르는 양이다 */
   private drawRoutes(routes: Route[]) {
@@ -201,6 +226,31 @@ function hullMesh() {
   const pos = list.flatMap((g) => [...g.getAttribute('position').array]), out = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   out.computeVertexNormals();
   return new THREE.Mesh(out, new THREE.MeshLambertMaterial({ color: '#e8f2ff', emissive: '#5d7f9f' }));
+}
+const shell = (color: string, glow: string) => new THREE.MeshLambertMaterial({ color, emissive: glow });
+/** 개척선: 앞의 방어벽, 줄지은 화물탑재부, 연료 탱크와 추진부. +z가 앞이고 전체 길이가 약 2다 */
+function colonyShip() {
+  const out = new THREE.Group(), pale = shell('#eef3f8', '#56616d'), dark = shell('#8794a3', '#343d48'), gold = shell('#e0b45c', '#5e4617'), fire = shell('#ff9a52', '#c2521a');
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, z: number, x = 0, y = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); out.add(o); };
+  const tube = (front: number, back: number, length: number) => new THREE.CylinderGeometry(front, back, length, 12).rotateX(Math.PI / 2);
+  add(tube(0.1, 0.1, 1.7), dark, 0);
+  add(tube(0.2, 0.34, 0.14), dark, 0.93);
+  for (const z of [0.66, 0.36, 0.06]) add(tube(0.3, 0.3, 0.25), pale, z);
+  for (const [x, y] of [[0.2, 0], [-0.2, 0], [0, 0.2], [0, -0.2]]) add(new THREE.SphereGeometry(0.17, 12, 8), gold, -0.32, x, y);
+  add(new THREE.BoxGeometry(1.3, 0.03, 0.26), dark, -0.12);
+  add(tube(0.16, 0.26, 0.28), dark, -0.72);
+  add(tube(0.2, 0.24, 0.05), fire, -0.89);
+  return out;
+}
+/** 우주 거점: 가운데 모듈과 바퀴살, 바깥 고리, 태양광 판. 거대 거주구는 고리가 둘이다 */
+function station(habitat: boolean) {
+  const out = new THREE.Group(), pale = shell('#e6eef6', '#56616d'), dark = shell('#8794a3', '#343d48'), blue = shell('#4f86d8', '#1f3f78');
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); out.add(o); return o; };
+  add(new THREE.CylinderGeometry(0.2, 0.2, 0.6, 12), pale);
+  for (const y of habitat ? [-0.16, 0.16] : [0]) add(new THREE.TorusGeometry(0.72, habitat ? 0.13 : 0.09, 8, 36).rotateX(Math.PI / 2), pale, 0, y);
+  for (const k of [0, 1]) add(new THREE.BoxGeometry(1.4, 0.05, 0.05), dark).rotation.y = k * Math.PI / 2;
+  for (const y of [-0.5, 0.5]) add(new THREE.BoxGeometry(0.9, 0.02, 0.3), blue, 0, y);
+  return out;
 }
 function points(list: number[], color: string, size: number, attenuate: boolean) {
   return new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(list, 3)), new THREE.PointsMaterial({ color, size, sizeAttenuation: attenuate }));
