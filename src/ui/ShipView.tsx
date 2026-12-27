@@ -2,7 +2,8 @@ import { facilityDef } from '../sim/data';
 import { cellsOf, hullCells, isShip, ringAt, spinAt, type CellKind, type ShipCell } from '../sim/site';
 import type { MonthReport } from '../sim/economy';
 import type { Colony, GameState } from '../sim/types';
-import { CATEGORY, type Work } from './MapView';
+import { CATEGORY } from './marks';
+import type { Work } from './MapView';
 
 export const CELL: Record<CellKind, { name: string; icon: string; color: string; desc: string }> = {
   cargo: { name: '빈 칸', icon: '', color: '#1b2a38', desc: '화물탑재부의 빈 칸입니다. 우주 모듈을 지을 수 있습니다.' },

@@ -10,7 +10,7 @@ import { dialog, launch, notice, screen } from '../app/store';
 import { crew, departure, dropLoad, keepLoad, load, named, rush, secret, setLoad, shipName, trip, world } from '../app/trip';
 import { Calc, Step, Tip } from './bits';
 import { amounts, num, signed } from './format';
-import { CATEGORY } from './MapView';
+import { CATEGORY } from './marks';
 import { GradeText } from './Setup';
 import { CELL } from './ShipView';
 

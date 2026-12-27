@@ -20,7 +20,8 @@ import { crewSize, laborRoom } from '../sim/labor';
 import type { Amounts, Colony, Facility, FacilityDef } from '../sim/types';
 import { act, clearPick, colony, colonyById, dialog, draft, heatmap, hereColony, invest, liveHere, mapBody, moving, nearest, newDraft, openDesign, openSurvey, openTransport, pickedFacility, pickedTile, place as where, report, reportOf, rev, shipColony, showAll, showBody, spaceId, state } from '../app/store';
 import { Costs, Row, Tip, Trace, hideTip, showTip } from './bits';
-import { CATEGORY, Legend, MapView } from './MapView';
+import { CATEGORY } from './marks';
+import { Legend, MapView } from './MapView';
 import { SwarmPad, openLate } from './Mega';
 import { linkRoom, linkUsed } from '../sim/beam';
 import { InvestButtons, MissionInfo, missionAt, worksOf } from './Mission';
@@ -309,7 +310,7 @@ function SpaceTab() {
   rev.value;
   const g = state(), c = hereColony(), live = liveHere(), { site: s, body } = here(), far = isFar(), d = draft.value, tile = pickedTile.value, type = pickedFacility.value, cells = spaceCells(g, c), ship = !!c && isShip(c);
   const cell = tile === null ? undefined : cells[tile], facility = c?.facilities.find((f) => f.tile === tile), work = tile === null ? undefined : missionAt(g, c, tile, body.id, 'orbit'), mover = live?.facilities.find((f) => f.id === moving.value), item = d?.items.find((x) => x.tile === tile);
-  const ghosts = d?.items.filter((x) => !x.repair).map((x) => ({ tile: x.tile, type: x.type, label: '묶음', wait: true, ghost: true })) ?? [], opening = g.missions.find((m) => m.kind === 'expedition' && m.fresh && m.body === body.id && m.where === 'orbit');
+  const ghosts = d?.items.filter((x) => !x.repair).map((x) => ({ tile: x.tile, type: x.type, tier: x.tier, label: '묶음', wait: true, ghost: true })) ?? [], opening = g.missions.find((m) => m.kind === 'expedition' && m.fresh && m.body === body.id && m.where === 'orbit');
   const pick = (i: number, clientY: number) => {
     placeBox(clientY);
     pickedTile.value = i;
@@ -354,7 +355,7 @@ function SurfaceTab() {
   const g = state(), id = mapBody.value, land = liveHere(), shown = surfaceColony(g, id) ?? null, ruin = shown?.abandoned ? shown : null, s = surfaceOf(g, id), site = surfaceSite(s), body = bodyOf(g, id);
   const tile = pickedTile.value, type = pickedFacility.value, far = isFar(), d = draft.value, opening = g.missions.find((m) => m.kind === 'expedition' && m.fresh && m.body === id && m.where === 'surface');
   const facility = tile === null ? undefined : shown?.facilities.find((f) => f.tile === tile), work = tile === null ? undefined : missionAt(g, shown, tile, id, 'surface'), item = d?.items.find((x) => x.tile === tile), mover = land?.facilities.find((f) => f.id === moving.value);
-  const ghosts = d?.items.filter((x) => !x.repair).map((x) => ({ tile: x.tile, type: x.type, label: '묶음', wait: true, ghost: true })) ?? [];
+  const ghosts = d?.items.filter((x) => !x.repair).map((x) => ({ tile: x.tile, type: x.type, tier: x.tier, label: '묶음', wait: true, ghost: true })) ?? [];
   const pick = (i: number, clientY: number) => {
     placeBox(clientY);
     pickedTile.value = i;

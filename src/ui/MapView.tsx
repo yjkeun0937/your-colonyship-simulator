@@ -6,9 +6,9 @@ import type { Colony } from '../sim/types';
 import type { MonthReport } from '../sim/economy';
 import { ANOMALY, type Anomaly } from '../sim/explore';
 import { distances } from '../world';
+import { drawFacility, drawNote } from './marks';
 import { drawTile, onTilesReady, tileColor } from './tiles';
 
-export const CATEGORY: Record<string, string> = { 서비스: '#4d86c9', 에너지: '#c9a13a', 식량: '#5fa052', 채취: '#a8744a', 생산: '#7a68b8', 연구: '#3f9d9d', 특수: '#8a8f99' };
 /** 히트맵 구간: [이 값 미만, 색, 이름]. 이웃한 구간의 색상과 밝기가 뚜렷이 다르다. */
 type Band = [number, string, string];
 const EFFICIENCY: Band[] = [[0.3, '#51366b', '30% 미만'], [0.6, '#93322f', '30~60%'], [0.8, '#cf6a26', '60~80%'], [1, '#e8b93a', '80~100%'], [1.2, '#a5cc3f', '100~120%'], [1.5, '#27a055', '120~150%'], [Infinity, '#3fdbe0', '150% 이상']];
@@ -30,7 +30,7 @@ export function Legend({ heat, facility }: { heat: string; facility: string | nu
 }
 
 /** 지도에 그릴 공사. ghost면 빈 타일에 지을 시설을 흐리게 그린다 */
-export interface Work { tile: number; type: string; label: string; wait: boolean; ghost: boolean }
+export interface Work { tile: number; type: string; label: string; wait: boolean; ghost: boolean; tier?: number }
 export interface MapProps {
   /** 추락한 우주 거점의 잔해가 막은 칸 */ debris?: number[];
   surface: Surface; colony?: Colony | null; works?: Work[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
@@ -94,33 +94,23 @@ export function MapView(p: MapProps) {
         else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (NONE) : colorOf(bands, val);
         // 지형 지도는 그림 타일, 히트맵은 흰 선 무늬 위에 구간 색을 비치게 덮는다
         if (!color) { if (!drawTile(ctx, s, i, 'art', cx, cy, W, dpr)) { path(cx, cy, 0.95); ctx.fillStyle = tileColor(s, i); ctx.fill(); } }
-        else if (!f) {
+        else {
           const none = color === NONE;
           path(cx, cy, 0.97); ctx.fillStyle = BASE; ctx.fill();
           drawTile(ctx, s, i, 'ink', cx, cy, W * 0.97, dpr);
           ctx.globalAlpha = none ? 0.8 : TINT; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
         }
         if (f) {
-          const d = facilityDef(f.type), r = q.report?.results.get(f.id), dim = f.idle || f.demolishing || f.broken || !!q.colony?.abandoned;
-          path(cx, cy, 0.95); ctx.fillStyle = '#16202c'; ctx.fill();
-          ctx.globalAlpha = dim ? 0.35 : 1;
-          path(cx, cy, 0.88); ctx.fillStyle = CATEGORY[d.category]; ctx.globalAlpha *= 0.55; ctx.fill();
-          ctx.globalAlpha = dim ? 0.4 : 1;
-          if (W > 15) { ctx.font = `${Math.round(W * 0.46)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(d.icon, cx, cy - (W > 58 ? W * 0.05 : 0)); }
-          ctx.globalAlpha = 1;
-          if (W > 40) {
-            ctx.font = `600 ${Math.round(W * 0.15)}px system-ui,sans-serif`; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.fillText('I', cx + W * 0.36, cy + W * 0.24);
-            const label = f.demolishing ? '' : f.broken ? '파손' : f.idle ? '쉬는 중' : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '';
-            if (label) { ctx.fillStyle = r?.capped ? '#a9b4c0' : f.idle ? '#a9b4c0' : '#ffb35c'; ctx.font = `600 ${Math.round(W * 0.17)}px system-ui,sans-serif`; ctx.fillText(label, cx, cy + W * 0.33); }
-          } else if (r && r.rate < 0.5 && !r.capped && !dim) { ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(cx + W * 0.27, cy - W * 0.27, W * 0.1, 0, 7); ctx.fill(); }
+          const r = q.report?.results.get(f.id), dim = f.idle || f.demolishing || f.broken || !!q.colony?.abandoned;
+          drawFacility(ctx, f.type, f.tier ?? 1, cx, cy, W, dim ? 0.4 : 1);
+          const label = f.demolishing ? '' : f.broken ? '파손' : f.idle ? '쉬는 중' : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '';
+          if (W > 40) { if (label && !m) top.push(() => drawNote(ctx, label, r?.capped || f.idle ? '#c3ccd6' : '#ffb35c', cx, cy, W)); }
+          else if (r && r.rate < 0.5 && !r.capped && !dim) { ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(cx - W * 0.27, cy - W * 0.27, W * 0.1, 0, 7); ctx.fill(); }
         }
         if (m) {
           const wait = m.wait;
-          if (m.ghost) {
-            path(cx, cy, 0.95); ctx.fillStyle = '#16202c'; ctx.fill();
-            if (W > 15) { ctx.globalAlpha = 0.4; ctx.font = `${Math.round(W * 0.42)}px "Segoe UI Emoji","Noto Color Emoji",sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(facilityDef(m.type).icon, cx, cy - W * 0.08); ctx.globalAlpha = 1; }
-          }
-          if (W > 34) { ctx.font = `600 ${Math.round(W * 0.19)}px system-ui,sans-serif`; ctx.fillStyle = wait ? '#ffb35c' : '#7ee0a8'; ctx.fillText(m.label, cx, cy + W * 0.3); }
+          if (m.ghost) drawFacility(ctx, m.type, m.tier ?? 1, cx, cy, W, 0.45);
+          if (W > 34) top.push(() => drawNote(ctx, m.label, wait ? '#ffb35c' : '#7ee0a8', cx, cy, W));
           top.push(() => { path(cx, cy, 0.9); ctx.setLineDash(wait ? [W * 0.12, W * 0.08] : []); ctx.lineWidth = Math.max(1.2, W * 0.04); ctx.strokeStyle = wait ? '#ffb35c' : '#7ee0a8'; ctx.stroke(); ctx.setLineDash([]); });
         }
         if (!f && !m) {
