@@ -4,6 +4,7 @@ import { depart, recommended } from '../src/sim/departure';
 import { bodiesOf } from '../src/sim/explore';
 import { finish, headcount, reachOf, scoreOf } from '../src/sim/score';
 import { foundColony, makeFacility, newGame } from '../src/sim/state';
+import { orderThaw } from '../src/sim/missions';
 import { advanceDay } from '../src/sim/tick';
 
 const fresh = (rules = {}) => newGame({ preset: 'keiron', seed: 7 } as never, '2070', '개척선', false, { calm: true, ...rules });
@@ -59,4 +60,12 @@ test('사람이 모두 사라지면: 기계가 남으면 10년 뒤 AI만 생존,
 test('항해의 총점이 운 보정이 된다', () => {
   const s = depart({ world: { preset: 'keiron' }, departure: '2070', shipName: 'x', load: recommended('2070'), rush: 0, luck: 'blessed', crew: false, rules: {} } as never, 5);
   expect(s.luck).toBeGreaterThan(20); expect(scoreOf(s).factors[2][1]).toBeCloseTo(1 - s.luck / 200, 9);
+});
+test('자재와 인원을 덜어 내기 전의 미션은 총인구를 바꾸지 않는다', () => {
+  const s = fresh(), before = headcount(s);
+  expect(before.asleep).toBeGreaterThan(200);
+  expect(orderThaw(s, s.colonies[0], 200)).toBeNull();
+  const m = s.missions.find((x) => x.kind === 'thaw')!;
+  m.status = 'waiting'; m.paidUp = false;
+  expect(headcount(s)).toEqual(before);
 });

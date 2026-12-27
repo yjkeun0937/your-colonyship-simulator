@@ -23,7 +23,9 @@ export const isFailure = (kind: EndId) => kind === 'wiped' || kind === 'machines
 export function headcount(state: GameState) {
   let awake = 0, asleep = 0;
   for (const c of state.colonies) { awake += c.people * 100; asleep += sleepersOf(c); }
+  // 아직 자재와 인원을 덜어 내지 않은 미션의 사람은 거점에서 이미 셌다
   for (const m of state.missions) {
+    if (m.status === 'waiting' && !m.paidUp) continue;
     if (m.kind === 'thaw') asleep += m.people;
     else if (m.kind === 'transport') { const x = aboard(m); awake += x.people * 100; asleep += x.full; }
     else if (m.kind === 'expedition') awake += m.party.people * 100;

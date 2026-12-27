@@ -68,10 +68,10 @@ export function play(options: WorldOptions, years: number, o: { departure?: stri
     if (size(c) >= 9 && c.stock.polymer < 400 && (b.polymer ?? 0) < 6 && put(c.stock.volatiles > 400 || (b.volatiles ?? 0) > 5 ? 'polymerPlant' : 'volatileWell')) return;
     // 데려올 때 한 단위마다 소비재 4~5가 든다
     if (sleepersOf(ship) > 500 && size(c) >= 12 && c.stock.goods < c.people * 4 + 100 && (b.goods ?? 0) < 12) { if (put('goodsFactory')) return; if (c.stock.goods < 60 && w.length) return; }
-    // 동면 인원이 남아 있고 일손이 넉넉하지 않으면 집을 지어 깨울 자리를 만든다. 돈이 모자라면 모은다
-    if (sleepersOf(ship) > 500 && size(c) >= 12 && room < 5 && (o.rush || hands < 10) && has('house') + has('dome') < size(c) * (o.rush ? 0.6 : 0.35)) { put(hasTech(s, 'dome') && size(c) > 25 ? 'dome' : 'house', true); return; }
     // 연구를 챙기는 진행: 시설 열두 채마다 연구소 하나
     if (o.study && size(c) >= 16 && has('lab') < size(c) / 12) { if (put('lab', true)) return; if ((b.precision ?? 0) < 8 && put('precisionFab')) return; }
+    // 동면 인원이 남아 있고 일손이 넉넉하지 않으면 집을 지어 깨울 자리를 만든다. 돈이 모자라면 모은다
+    if (sleepersOf(ship) > 500 && size(c) >= 12 && room < 5 && (o.rush || hands < 10) && has('house') + has('dome') < size(c) * (o.rush ? 0.6 : 0.35)) { put(hasTech(s, 'dome') && size(c) > 25 ? 'dome' : 'house', true); return; }
     // 일손이 남으면 금속부터 늘린다
     const metalWant = 14 * k + Math.max(0, hands - 4) * (o.metalRush ?? 1);
     if (hands > 4 && (b.metal ?? 0) < metalWant && c.stock.metal < 1500) { if ((b.ore ?? 0) < 28 ? need('ore') : need('metal')) return; return; }
