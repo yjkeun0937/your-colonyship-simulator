@@ -16,7 +16,7 @@ export type Place = 'land' | 'water' | 'any' | 'breath' | 'human' | 'vacuum' | '
 export interface ResourceDef { id: ResourceId; name: string; icon: string; group: string; level: number; storage: StorageGroup }
 export interface FacilityDef {
   id: string; name: string; icon: string; category: Category; grade: Grade; tech: string; desc: string;
-  /** 1티어 비용 */ cost: Amounts; /** 할인 전의 비용. 높은 티어는 이 값에서 셈한다 */ full?: Amounts; /** 1티어에서만 따로 정한 비용 */ first?: Amounts; days: number; crew: number;
+  /** 1티어 비용 */ cost: Amounts; /** 할인 전의 비용. 높은 티어는 이 값에서 셈한다 */ full?: Amounts; days: number; crew: number;
   /** 매달 입력. raw에 든 것은 원료, 나머지는 유지비 */
   inputs: Amounts; raw: ResourceId[]; outputs: Amounts;
   /** 산출에 곱하는 타일 효율 항목 */
