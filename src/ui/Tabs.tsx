@@ -8,13 +8,15 @@ import { openTier } from '../sim/research';
 import { inSpace, nameIn, siteOf } from '../sim/site';
 import { surfaceColony } from '../sim/transport';
 import type { Mission, ResourceId } from '../sim/types';
-import { act, canMap, colony, draft, goTo, nearest, openDesign, openSurvey, openTransport, pickedTile, report, rev, state, tab } from '../app/store';
+import { reportOf, act, canMap, colony, draft, goTo, nearest, openDesign, openSurvey, openTransport, pickedTile, report, rev, state, tab } from '../app/store';
 import { Bar, Calc, Costs, Row, Step, Tip, Trace } from './bits';
 import { CATEGORY } from './marks';
 import { facilityTip } from './MapTab';
 import { MissionInfo, showMission } from './Mission';
-import { crewText, num, pct, signed, signedInt, toward } from './format';
-import { hereTip } from './TopBar';
+import { amounts, crewText, num, pct, signed, signedInt, toward } from './format';
+import { Net, hereTip } from './TopBar';
+import { ColonyPick } from './Design';
+import { emptyCargo, fleet, planTransport, sumAmounts, transportProblem } from '../sim/transport';
 
 export function FacilitiesTab() {
   rev.value;
@@ -35,11 +37,14 @@ export function FacilitiesTab() {
     })}</tbody></table></div>;
 }
 const wake = signal(5);
+/** 깨운 뒤 보낼 거점. 0이면 그대로 머문다 */
+const sendTo = signal(0);
 export const balanceText = (v: number) => (v < 0 ? '모자람' : v > 0 ? '여유' : '딱 맞음');
 export function PeopleTab() {
   rev.value;
   const g = state(), c = colony(), r = report(), crew = crewOf(g.missions, c.id), room = laborRoom(g, c);
   const asleep = sleepersOf(c), units = Math.max(1, Math.min(wake.value, Math.ceil(asleep / 100))), people = Math.min(units * 100, asleep), other = nearest(c.bodyId, c.id), cost = thawCost(g, people);
+  const goal = g.colonies.find((x) => x.id === sendTo.value && !x.abandoned && x.id !== c.id), trip = goal && { from: c.id, to: goal.id, cargo: { ...emptyCargo(), people: units }, shuttles: Math.max(1, fleet(g, c.bodyId)) }, way = trip && planTransport(g, trip), stop = trip ? transportProblem(g, trip) : null, home = goal ?? c, homes = reportOf(home).housing;
   const might = mightOf(g), env = siteOf(g, c).env, L = RULES.labor;
   const made = (k: 'housing' | 'comfort'): [string, string][] => FACILITIES.flatMap((d) => { const list = c.facilities.filter((f) => f.type === d.id), v = list.reduce((a, f) => a + (r.results.get(f.id)?.[k] ?? 0), 0); return v ? [[`${nameIn(c, d.id)}${list.length > 1 ? ` ×${list.length}` : ''}`, `+${num(v)}`] as [string, string]] : []; });
   const machine = (kind: 'drones' | 'androids', name: string, use: string) => { const m = c[kind], busy = crew[kind === 'drones' ? 'drone' : 'android']; return <section class="card"><h3>{name}</h3>
@@ -59,8 +64,11 @@ export function PeopleTab() {
       <Row name={`${c.name}의 동면 인원`}>{num(asleep)}명</Row>
       <div class="stepper"><Step label="깨울 단위" value={units} min={1} max={Math.max(1, Math.ceil(asleep / 100))} onChange={(n) => { wake.value = n; }} /><b>{num(people)}명</b></div>
       <Row name="기간">{num(thawDays(g) / 30)}개월</Row><h4>먼저 드는 자원 <small>현재량/필요량</small></h4><Costs cost={cost} stock={c.stock} keep={(x) => reserveOf(g, c, x)} /><Row name="해동 사고">약 {pct(g.accident * factor(g, 'thaw.accident'))}</Row>
-      {c.people + people / 100 > r.housing && <p class="warn">깨우면 거주가 {num(c.people + people / 100 - r.housing)}단위 모자랍니다.</p>}
-      <button class="main" disabled={!people} onClick={() => act((s, x) => orderThaw(s, x, people))}>깨우기</button>
+      <Row name="깨어난 뒤"><span class="choices"><button class={goal ? '' : 'on'} onClick={() => { sendTo.value = 0; }}>여기에 머묾</button><button class={goal ? 'on' : ''} disabled={!other} title={other ? '' : '다른 거점이 아직 없음'} onClick={() => { sendTo.value = goal?.id ?? other!.id; }}>바로 다른 거점으로</button></span></Row>
+      {goal && way && <><Row name="보낼 거점"><ColonyPick label="깨어난 사람을 보낼 거점" value={goal.id} not={c.id} onPick={(id) => { sendTo.value = id; }} /></Row>
+        {stop ? <p class="bad">보낼 수 없습니다: {stop}</p> : <><Row name="떠난 뒤 도착까지">{Number.isFinite(way.days) ? `${num(way.days)}일` : '-'}</Row><Row name="떠날 때 드는 자원">{amounts(sumAmounts(way.food, { propellant: way.propellant }))}</Row><p class="muted">깨어나는 날 수송 미션이 저절로 만들어집니다. 그때 자원이나 셔틀, 화물선이 모자라면 갖춰질 때까지 기다렸다가 떠납니다.</p></>}</>}
+      {home.people + people / 100 > homes && <p class="warn">{goal ? `도착하면 ${goal.name}의` : '깨우면'} 거주가 {num(home.people + people / 100 - homes)}단위 모자랍니다.</p>}
+      <button class="main" disabled={!people || !!stop} onClick={() => act((s, x) => orderThaw(s, x, people, goal?.id))}>{goal ? '깨워서 보내기' : '깨우기'}</button>
       <h4>자동으로 깨우기</h4><div class="stepper"><Step label="매달 깨울 단위" value={c.autoThaw} max={Math.max(c.autoThaw, Math.ceil(asleep / 100))} onChange={(n) => act((_, x) => { x.autoThaw = n; })} /><b>{c.autoThaw ? `매달 ${num(c.autoThaw * 100)}명까지` : '끔'}</b></div>
       <p class="muted">매달 1일, 거주에 빈자리가 있고 식량과 물이 넉넉할 때만 깨웁니다.</p></section>
     {machine('drones', '드론', '에너지 1, 금속 1, 부품 1')}{machine('androids', '안드로이드', '에너지 1, 중합체 1, 정밀부품 1')}
@@ -81,7 +89,7 @@ export function ResourcesTab() {
   return <div class="page"><table><thead><tr><th>자원</th><th>비축 / 상한</th><th></th><th>생산</th><th>소비</th><th>다음 달 변동</th><th>바닥날 때까지</th><th>최근 5년</th><th>보호량</th></tr></thead><tbody>
     {RESOURCES.map((x) => { const net = r.after[x.id] - c.stock[x.id], left = monthsLeft(c.stock[x.id], net); return <tr key={x.id}>
       <td><Tip body={() => hereTip(x.id)}>{x.icon} {x.name}</Tip></td><td class={c.stock[x.id] >= r.caps[x.id] - 0.5 ? 'full' : ''}>{num(c.stock[x.id])} / {num(r.caps[x.id])}</td><td><Bar value={c.stock[x.id] / (r.caps[x.id] || 1)} /></td>
-      <td>{flow(x.id, 1)}</td><td>{flow(x.id, -1)}</td><td class={net < -0.05 ? 'neg' : net > 0.05 ? 'pos' : ''}><Tip class="calc" body={() => hereTip(x.id)}>{signed(net)}</Tip></td>
+      <td>{flow(x.id, 1)}</td><td>{flow(x.id, -1)}</td><td><Tip class="calc" body={() => hereTip(x.id)}><Net id={x.id} list={[c]} cls="same" /></Tip></td>
       <td class={left !== null && left < 12 ? 'warn' : ''}>{left === null ? '-' : <Calc title="바닥날 때까지" rows={[['비축', num(c.stock[x.id])], ['매달 줄어드는 양', num(-net)]]} total={`${num(Math.floor(left))}개월`}>{left > 1200 ? '100년 넘게' : `${Math.floor(left)}개월`}</Calc>}</td><td><Spark id={x.id} /></td>
       <td><Step label={`${x.name} 보호량`} value={Math.round(reserveOf(state(), c, x.id))} onChange={(n) => act((_, k) => { k.reserve[x.id] = n; })} /></td></tr>; })}
   </tbody></table><p class="muted">보호량은 공사와 깨우기가 가져가지 못하는 양입니다. 시설의 매달 소비에는 걸리지 않습니다.</p></div>;

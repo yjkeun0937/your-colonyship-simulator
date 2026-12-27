@@ -20,7 +20,7 @@ export const cargoText = (c: Cargo) => [c.people && `사람 ${c.people}단위`, 
 export const placeName = (g: GameState, to: number | null) => (to === null ? '새 거점' : colonyOf(g, to).name);
 export function missionName(g: GameState, m: Mission): string {
   const c = colonyOf(g, m.colonyId);
-  if (m.kind === 'thaw') return `동면 인원 ${num(m.people)}명 깨우기`;
+  if (m.kind === 'thaw') return `동면 인원 ${num(m.people)}명 깨우기${m.to === undefined ? '' : `, 깨어나면 ${placeName(g, m.to)}에 보내기`}`;
   if (m.kind === 'transport') return m.colonyId === m.to ? '되돌아오는 화물' : m.rounds && !cargoSlots(m.base) && !cargoSlots(m.cargo) && isSimple(m.order) ? `${toward(placeName(g, m.to))} 배 이동` : `${toward(placeName(g, m.to))} ${isSimple(m.order) ? '수송' : '반복 수송'}`;
   if (m.kind === 'expedition') return m.items[0]?.repair ? `${placeName(g, m.to)} 재건` : m.fresh ? `${bodyOf(g, m.body).name} ${m.where === 'orbit' ? '우주 거점 세우기' : '새 거점 열기'}` : `${placeName(g, m.to)}에 시설 ${m.items.length}개 건설`;
   if (m.kind === 'survey') return `${bodyOf(g, m.target).name} ${m.how === 'scan' || m.how === 'orbiter' ? '궤도 탐사' : m.how === 'field' ? '현지 조사' : '지상 조사'}`;
@@ -36,6 +36,8 @@ export function missionName(g: GameState, m: Mission): string {
 }
 export const tileText = (g: GameState, c: Colony | null, tile: number) => (!c || inSpace(c) ? cellText(g, c, tile) : (() => { const s = surfaceOf(g, c.bodyId); return `${tileName(s, tile)}${s.feature[tile] ? ` · ${featureName(s, tile)}` : ''}`; })());
 const status = (m: Mission) => ('late' in m && m.late ? `지반 +${Math.ceil(m.late.left)}일` : m.status === 'paused' ? '중지' : m.status === 'waiting' ? '대기' : `${Math.floor(m.progress * 100)}%`);
+/** 공사의 진행 바와 짧은 글. 진행률은 숫자로 적지 않는다 (13.6) */
+const shown = (m: Mission, word = '') => { const active = m.status === 'active', text = active && !('late' in m && m.late) ? '' : status(m); return { label: [word, text].filter(Boolean).join(' '), share: active || m.progress > 0 ? m.progress : undefined }; };
 /** 그 거점의 지도에 그릴 공사. 거점이 없는 지표는 null */
 /** 이 자리의 시설을 짓는 원정인지. 거점이 없으면 천체와 자리로 찾는다 */
 const aims = (m: Mission, c: Colony | null, body: string, at: 'surface' | 'orbit') => m.kind === 'expedition' && (c ? m.to === c.id : m.to === null && m.body === body && m.where === at);
@@ -43,11 +45,11 @@ export function worksOf(g: GameState, c: Colony | null, body = c?.bodyId ?? g.bo
   const out: Work[] = [];
   for (const m of g.missions) {
     const wait = m.status !== 'active';
-    if (m.kind === 'expedition' && aims(m, c, body, at)) for (const x of m.items) if (!x.done) out.push({ tile: x.tile, type: x.type, tier: x.tier, label: wait ? '대기' : x.late ? `지반 +${Math.ceil(x.late.left)}일` : x.progress ? `${Math.floor(x.progress * 100)}%` : '자재 대기', wait: wait || !x.progress, ghost: !x.repair });
+    if (m.kind === 'expedition' && aims(m, c, body, at)) for (const x of m.items) if (!x.done) out.push({ tile: x.tile, type: x.type, tier: x.tier, label: wait ? '대기' : x.late ? `지반 +${Math.ceil(x.late.left)}일` : x.progress ? '' : '자재 대기', share: x.progress || undefined, wait: wait || !x.progress, ghost: !x.repair });
     if (m.colonyId !== c?.id) continue;
-    if (m.kind === 'build' || m.kind === 'move') out.push({ tile: m.tile, type: m.type, tier: m.tier, label: status(m), wait, ghost: true });
-    if (m.kind === 'demolish' || m.kind === 'repair') out.push({ tile: m.tile, type: m.type, label: `${m.kind === 'repair' ? '복구' : '철거'} ${status(m)}`, wait, ghost: false });
-    if (m.kind === 'dismantle') for (const t of m.tiles) out.push({ tile: t, type: '', label: `해체 ${status(m)}`, wait, ghost: false });
+    if (m.kind === 'build' || m.kind === 'move') out.push({ tile: m.tile, type: m.type, tier: m.tier, ...shown(m), wait, ghost: true });
+    if (m.kind === 'demolish' || m.kind === 'repair') out.push({ tile: m.tile, type: m.type, ...shown(m, m.kind === 'repair' ? '복구' : '철거'), wait, ghost: false });
+    if (m.kind === 'dismantle') for (const t of m.tiles) out.push({ tile: t, type: '', ...shown(m, '해체'), wait, ghost: false });
   }
   return out;
 }

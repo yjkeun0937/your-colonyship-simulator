@@ -26,18 +26,18 @@ export const logOpen = signal(false);
 export function resourceTip(id: ResourceId) {
   const all = scopeNow() === 'all' ? living() : [];
   if (all.length > 1) return <div class="trace"><b>{resource[id].icon} {resource[id].name} · 모든 거점</b>
-    {all.map((c) => { const r = reportOf(c); return <div key={c.id}><span>{c.name}</span><span class={resourceClass(id, c)}>{num(c.stock[id])} / {num(r.caps[id])} ({signed(r.after[id] - c.stock[id])})</span></div>; })}
+    {all.map((c) => { const r = reportOf(c); return <div key={c.id}><span>{c.name}</span><span class={resourceClass(id, c)}>{num(c.stock[id])} / {num(r.caps[id])} <Net id={id} list={[c]} /></span></div>; })}
     <div class="sum"><span>합계</span><span>{num(all.reduce((a, c) => a + c.stock[id], 0))} ({signed(all.reduce((a, c) => a + reportOf(c).after[id] - c.stock[id], 0))})</span></div></div>;
   return hereTip(id);
 }
 export function hereTip(id: ResourceId, c: Colony = colony()) {
-  const r = reportOf(c), net = r.after[id] - c.stock[id];
+  const r = reportOf(c), { net, room } = netOf(id, c);
   const lines = r.lines.filter((l) => l.resource === id).sort((a, b) => b.amount - a.amount);
   return <div class="trace"><b>{resource[id].icon} {resource[id].name} · {c.name}</b>
     <div><span>비축 / 상한</span><span>{num(c.stock[id])} / {num(r.caps[id])}</span></div>
     {lines.map((l) => <div key={l.label}><span>{l.label}{l.count > 1 ? ` ×${l.count}` : ''}</span><span>{signed(l.amount)}</span></div>)}
     {r.discarded[id] > 0.05 && <div><span>상한 초과로 버림</span><span>−{num(r.discarded[id])}</span></div>}
-    <div class="sum"><span>다음 달 변동</span><span>{signed(net)}</span></div></div>;
+    <div class="sum"><span>다음 달 변동</span><span>{signed(net)}</span></div>{room !== null && <div><span>가득 차서 줄인 가동률이 100%라면</span><span>({signed(room)})</span></div>}</div>;
 }
 /** 셔틀에 타고 있거나 다른 곳에서 공사하는 사람과 기계 */
 function inTransit(g: GameState) {
@@ -45,6 +45,16 @@ function inTransit(g: GameState) {
   const add = (x: Partial<typeof out>) => { for (const k of ['people', 'drones', 'androids', 'full'] as const) out[k] += x[k] ?? 0; };
   for (const m of g.missions) if (m.status === 'active') { if (m.kind === 'expedition') add(m.party); if (m.kind === 'transport') add(aboard(m)); }
   return out;
+}
+/** 다음 달 증감. room = 가득 차서 시설이 덜 도는 동안, 모두 돌렸다면 늘었을 양. 아니면 null */
+export function netOf(id: ResourceId, c: Colony) {
+  const r = reportOf(c), net = r.after[id] - c.stock[id];
+  return { net, room: r.after[id] >= r.caps[id] - 0.5 && r.free[id] > Math.max(0, net) + 0.05 ? r.free[id] : null };
+}
+/** 증감 글자: 늘면 녹색, 줄면 적색, 가득 찬 자원은 괄호 안에 여유량 */
+export function Net({ id, list, cls = '' }: { id: ResourceId; list: Colony[]; cls?: string }) {
+  const all = list.map((c) => netOf(id, c)), full = all.some((x) => x.room !== null), v = all.reduce((a, x) => a + (x.room ?? x.net), 0);
+  return <small class={`${cls} ${v < -0.05 ? 'neg' : v > 0.05 ? 'pos' : 'muted'} ${full ? 'room' : ''}`}>{full ? `(${signed(v)})` : signed(v)}</small>;
 }
 const living = () => state().colonies.filter((c) => !c.abandoned);
 function resourceClass(id: ResourceId, c: Colony) {
@@ -78,7 +88,7 @@ export function TopBar() {
       <span>깨어 있음 <b>{num((total((x) => x.people) + away.people) * 100)}</b></span><span>동면 <b>{num(total(sleepersOf) + away.full)}</b></span><span>드론 <b>{total((x) => machines(x.drones)) + away.drones}</b> · 안드 <b>{total((x) => machines(x.androids)) + away.androids}</b></span>
     </div>
     {GROUPS.map((g, i) => <div key={i} class="cell resources" onClick={() => { tab.value = 'resources'; }}>
-      {g.filter(seen).map((id) => { const net = total((x) => reportOf(x).after[id] - x.stock[id]); return <Tip key={id} class={mark(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(total((x) => x.stock[id]))}</b><small class={net < -0.05 ? 'neg' : ''}>{signed(net)}</small></Tip>; })}
+      {g.filter(seen).map((id) => { return <Tip key={id} class={mark(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(total((x) => x.stock[id]))}</b><Net id={id} list={list} /></Tip>; })}
     </div>)}
     <div class="cell balance" onClick={() => { tab.value = 'people'; }}>
       <div><span title={c.name}>남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b></div>

@@ -51,7 +51,7 @@ const worksAt = (c: Colony) => state().missions.filter((m) => (m.kind === 'exped
 function WorkLine({ m }: { m: Mission }) {
   const own = isLocal(m) || m.kind === 'thaw';
   const late = (m.kind === 'build' || m.kind === 'move') && m.late, left = Math.ceil(late ? late.left : missionDays(state(), m) * (1 - m.progress));
-  return <button class="work" onClick={() => { if (m.kind === 'thaw') { visitColony(colonyOf(state(), m.colonyId)); tab.value = 'people'; } else showMission(m); }}><span>{m.kind === 'thaw' ? `해동 ${num(m.people)}명` : missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : late ? <span class="warn">지반 +{left}일</span> : own ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
+  return <button class="work" onClick={() => { if (m.kind === 'thaw') { visitColony(colonyOf(state(), m.colonyId)); tab.value = 'people'; } else showMission(m); }}><span>{m.kind === 'thaw' ? `해동 ${num(m.people)}명${m.to === undefined ? '' : ` → ${colonyOf(state(), m.to).name}`}` : missionName(state(), m)}</span><small>{m.status === 'paused' ? '중지' : late ? <span class="warn">지반 +{left}일</span> : own ? `${num(left)}일` : `${Math.floor(m.progress * 100)}%`}</small><Bar value={m.progress} kind={m.status === 'paused' ? '' : 'good'} /></button>;
 }
 function askAbandon(c: Colony) {
   const why = abandonProblem(state(), c), machines = (m: { active: number; stored: number }) => m.active + m.stored;

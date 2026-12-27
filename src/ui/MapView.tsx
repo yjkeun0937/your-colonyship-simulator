@@ -6,7 +6,7 @@ import type { Colony } from '../sim/types';
 import type { MonthReport } from '../sim/economy';
 import { ANOMALY, type Anomaly } from '../sim/explore';
 import { distances } from '../world';
-import { drawFacility, drawNote } from './marks';
+import { drawFacility, drawNote, drawShare } from './marks';
 import { drawTile, onTilesReady, tileColor } from './tiles';
 
 /** 히트맵 구간: [이 값 미만, 색, 이름]. 이웃한 구간의 색상과 밝기가 뚜렷이 다르다. */
@@ -30,7 +30,7 @@ export function Legend({ heat, facility }: { heat: string; facility: string | nu
 }
 
 /** 지도에 그릴 공사. ghost면 빈 타일에 지을 시설을 흐리게 그린다 */
-export interface Work { tile: number; type: string; label: string; wait: boolean; ghost: boolean; tier?: number }
+export interface Work { tile: number; type: string; label: string; wait: boolean; ghost: boolean; tier?: number; /** 진행 바에 채울 몫 0~1 */ share?: number }
 export interface MapProps {
   /** 추락한 우주 거점의 잔해가 막은 칸 */ debris?: number[];
   surface: Surface; colony?: Colony | null; works?: Work[]; report?: MonthReport; selected: number | null; heat: string; facility: string | null;
@@ -104,13 +104,14 @@ export function MapView(p: MapProps) {
           const r = q.report?.results.get(f.id), dim = f.idle || f.demolishing || f.broken || !!q.colony?.abandoned;
           drawFacility(ctx, f.type, f.tier ?? 1, cx, cy, W, dim ? 0.4 : 1);
           const label = f.demolishing ? '' : f.broken ? '파손' : f.idle ? '쉬는 중' : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '';
-          if (W > 40) { if (label && !m) top.push(() => drawNote(ctx, label, r?.capped || f.idle ? '#c3ccd6' : '#ffb35c', cx, cy, W)); }
+          if (W > 40) { if (label && !m) top.push(() => drawNote(ctx, label, r?.capped || f.idle ? '#c3ccd6' : '#ffb35c', cx, cy, W, label.endsWith('%'))); }
           else if (r && r.rate < 0.5 && !r.capped && !dim) { ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(cx - W * 0.27, cy - W * 0.27, W * 0.1, 0, 7); ctx.fill(); }
         }
         if (m) {
           const wait = m.wait;
           if (m.ghost) drawFacility(ctx, m.type, m.tier ?? 1, cx, cy, W, 0.45);
-          if (W > 34) top.push(() => drawNote(ctx, m.label, wait ? '#ffb35c' : '#7ee0a8', cx, cy, W));
+          if (m.share !== undefined) top.push(() => drawShare(ctx, m.share!, wait ? '#ffb35c' : '#7ee0a8', cx, cy, W));
+          if (W > 34 && m.label) top.push(() => drawNote(ctx, m.label, wait ? '#ffb35c' : '#7ee0a8', cx, cy, W));
           top.push(() => { path(cx, cy, 0.9); ctx.setLineDash(wait ? [W * 0.12, W * 0.08] : []); ctx.lineWidth = Math.max(1.2, W * 0.04); ctx.strokeStyle = wait ? '#ffb35c' : '#7ee0a8'; ctx.stroke(); ctx.setLineDash([]); });
         }
         if (!f && !m) {

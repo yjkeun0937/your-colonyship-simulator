@@ -10,7 +10,7 @@ import { addLog, binomial } from './state';
 import { groundDelay, groundReserve, isSurveyed, planSurvey, reveal, surveyDay, surveyFrom, surveyProblem, baseWidth } from './explore';
 import { costAt, framePlan, inSpace, isShip, nameIn, nextHullCells, portOf, shipCells, shipSteps, siteOf, surfaceSite } from './site';
 import { scrapRefund, shipOf, yards } from './ships';
-import { addGoods, cancelHaul, haulCost, haulDay, haulMissing, isHaul, missionRoute, leaveMission, orderShipMove, rejoin, startHaul, sumAmounts } from './transport';
+import { addGoods, cancelHaul, haulCost, haulDay, haulMissing, isHaul, emptyCargo, fleet, orderTransport, missionRoute, leaveMission, orderShipMove, rejoin, startHaul, sumAmounts } from './transport';
 import { surfaceOf } from './world';
 import type { Amounts, Colony, Crew, DismantleMission, Facility, GameState, Late, LocalMission, Mission, ResourceId, SurveyHow, SurveyMission } from './types';
 
@@ -350,11 +350,12 @@ export function surveyMissing(state: GameState, how: SurveyHow, target: string, 
   const p = planSurvey(state, how, target, tile), c = surveyFrom(state, how, target);
   return missingFor(state, c, { kind: 'survey', how, colonyId: c.id, target, tile, radius: p.radius, width: 0, legs: p.legs, at: 0, days: 0, invest: 1, id: 0, status: 'waiting', progress: 0, paid: {}, paidUp: false, crew: noCrew(), missing: [] }, p.cost, spareLabor(state, c));
 }
-export function orderThaw(state: GameState, colony: Colony, people: number): string | null {
+/** to가 있으면 깨어난 사람을 바로 그 거점으로 보낸다 (8.6) */
+export function orderThaw(state: GameState, colony: Colony, people: number, to?: number): string | null {
   const pending = state.missions.reduce((a, m) => a + (m.kind === 'thaw' && m.colonyId === colony.id && m.status === 'waiting' ? m.people : 0), 0);
   people = Math.min(people, sleepersOf(colony) - pending);
   if (people <= 0) return '깨울 동면 인원이 없음';
-  add(state, { kind: 'thaw', colonyId: colony.id, people, invest: 1 });
+  add(state, { kind: 'thaw', colonyId: colony.id, people, invest: 1, ...(to === undefined ? {} : { to }) });
   return null;
 }
 
@@ -537,13 +538,20 @@ export function missionsDay(state: GameState) {
       state.deaths += lost;
       mixMorale(colony, (m.people - lost) / 100, meanMorale(state));
       colony.peopleGrowth += (m.people - lost) / 100;
+      const before = colony.people;
       settleGrowth(colony);
       addLog(state, lost ? 'warn' : 'good', `${(m.people - lost).toLocaleString()}명이 깨어남${lost ? `, ${lost}명은 깨어나지 못함` : ''}`, colony.id, undefined, 'work');
+      if (m.to !== undefined) sendAwake(state, colony, m.to, colony.people - before);
     }
   }
   // 비축과 일손은 완공, 화물 도착, 매달 1일에만 달라지므로 그날에만 대기 미션을 살핀다
   if (state.megas.length) megaDay(state);
   if (haulDay(state) || done.length || freed) for (const c of state.colonies) startWaiting(state, c.id);
+}
+/** 깨어난 사람을 보내는 수송. 셔틀, 추진제, 식량이 모자라면 대기로 남는다 */
+function sendAwake(state: GameState, from: Colony, to: number, people: number) {
+  const name = colonyOf(state, to).name, why = people < 1 ? '깨어난 사람이 100명이 안 됨' : orderTransport(state, { from: from.id, to, cargo: { ...emptyCargo(), people }, shuttles: Math.max(1, fleet(state, from.bodyId)) });
+  if (why) addLog(state, 'warn', `깨어난 사람을 ${name}에 보내지 못함: ${why}`, from.id);
 }
 /** 차오름 값이 1을 넘으면 단위가 늘고 −1이 되면 줄어든다 (8.5) */
 export function settleGrowth(colony: Colony) {

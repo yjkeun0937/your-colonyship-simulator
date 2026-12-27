@@ -16,7 +16,7 @@ export interface FacilityResult {
 }
 export interface MonthReport {
   results: Map<number, FacilityResult>; labor: LaborPlan;
-  produced: Record<ResourceId, number>; consumed: Record<ResourceId, number>; discarded: Record<ResourceId, number>;
+  produced: Record<ResourceId, number>; consumed: Record<ResourceId, number>; discarded: Record<ResourceId, number>; /** 저장 상한에 걸려 줄어든 가동률을 되돌렸을 때의 증감 */ free: Record<ResourceId, number>;
   after: Record<ResourceId, number>; caps: Record<ResourceId, number>;
   lines: { label: string; resource: ResourceId; amount: number; count: number }[];
   /** 자원별 부족률 (필요량 대비) */
@@ -239,6 +239,9 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     return { made, used, out };
   };
   let flow = flows();
+  // 상한에 걸리지 않고 모두 돌렸을 때의 증감
+  const free = emptyStock();
+  for (const r of RESOURCE_IDS) free[r] = flow.made[r] - flow.used[r];
   for (let round = 0; round < 40; round++) {
     const keep = {} as Record<ResourceId, number>;
     for (const r of RESOURCE_IDS) {
@@ -333,7 +336,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   if (!colony.people) bornHere = growth.people;
   const lifeEnergy = byRes.get('energy')?.filter((c) => c.stage === 1) ?? [];
   return {
-    results, labor, produced: flow.made, consumed: flow.used, discarded, after, caps, lines: [...lineMap.values()], shortage, missing, life,
+    results, labor, produced: flow.made, consumed: flow.used, discarded, free, after, caps, lines: [...lineMap.values()], shortage, missing, life,
     blackout: lifeEnergy.length ? 1 - lowest(lifeEnergy) : 0, upkeep, housing, comfort, housingRatio, comfortRatio, idlePeople, lifeFactor,
     born: bornHere, starved, sick, growth, growthRows, research, beamOut: flow.out, podShort: podUse.length ? 1 - podUse[0].ratio : 0, wasteHeat, heatIn, radiated, overheat, heatLoss,
   };
