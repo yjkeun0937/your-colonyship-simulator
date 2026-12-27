@@ -58,7 +58,7 @@ export interface Site {
   /** 건설비 배율. def를 주면 대형 구조물의 보정까지 넣는다 */
   factor(tile: number, trace?: TraceRow[], def?: FacilityDef): number;
   /** 거주 시설의 편의 배율 */
-  comfort(tile: number): number; /** 매달 저절로 식는 양 */ cooling: number; /** 방열소 효율 */ radiator(tile: number): number; /** 폐열을 쌓는 곳 */ heatKey: string;
+  comfort(tile: number): number; /** 매달 저절로 식는 양 */ cooling: number; /** 방열소 효율. 우주의 방열 모듈은 지표보다 많이 내보낸다 */ radiator(tile: number): number; /** 폐열을 쌓는 곳 */ heatKey: string;
   /** 찬 포드 1단위의 매달 에너지 */
   podEnergy: number;
 }
@@ -100,7 +100,7 @@ export function orbitSite(state: GameState, bodyId: string, rings: number, heatK
       return (def.tile === 'solar' || def.radiates) && !edge(tile) ? '가장 바깥 칸에만 지을 수 있음' : null;
     },
     factor(_, trace) { trace?.push(['대기 없음', '', SHIP_ENV]); return SHIP_ENV; },
-    comfort: (tile) => (spins(rings, tile) ? 1 : RULES.ship.comfort), cooling: cellCount(rings) * RULES.space.station.cooling, radiator: (tile) => (edge(tile) ? 1 : 0), heatKey, podEnergy: RULES.pods.perUnit,
+    comfort: (tile) => (spins(rings, tile) ? 1 : RULES.ship.comfort), cooling: cellCount(rings) * RULES.space.station.cooling, radiator: (tile) => (edge(tile) ? RULES.heat.radiatorInSpace : 0), heatKey, podEnergy: RULES.pods.perUnit,
   };
 }
 /** 거대 거주구는 환경 불이익이 없고 고리 전체에 중력이 있다 */
@@ -115,7 +115,7 @@ function habitatSite(state: GameState, c: Colony): Site {
       if (def.place === 'gas' && base.body.type !== 'gas') return '가스 행성 궤도의 우주 거점에만 지을 수 있음';
       return (def.tile === 'solar' || def.radiates) && !edgeAt(c, tile) ? '가장 바깥 칸에만 지을 수 있음' : null;
     },
-    factor: () => 1, comfort: (tile) => (spinAt(c, tile) ? 1 : RULES.ship.comfort), cooling: HABITAT.cells * RULES.space.station.cooling, radiator: (tile) => (edgeAt(c, tile) ? 1 : 0),
+    factor: () => 1, comfort: (tile) => (spinAt(c, tile) ? 1 : RULES.ship.comfort), cooling: HABITAT.cells * RULES.space.station.cooling, radiator: (tile) => (edgeAt(c, tile) ? RULES.heat.radiatorInSpace : 0),
   };
 }
 /** 그 행성의 열을 궤도에서 식히는 엘리베이터 열 배출 모듈 (9.4) */
@@ -137,7 +137,7 @@ export function siteOf(state: GameState, colony: Colony): Site {
       return def.place === 'gas' ? '가스 행성 궤도의 우주 거점에만 지을 수 있음' : def.space ? null : '개척선에는 지을 수 없음';
     },
     factor(_, trace) { trace?.push(['대기 없음', '', SHIP_ENV]); return SHIP_ENV; },
-    comfort: () => RULES.ship.comfort, cooling: (cells.length - removed.length) * RULES.ship.heatPerCell, radiator: () => 1, heatKey: 'ship', podEnergy: RULES.pods.perUnit,
+    comfort: () => RULES.ship.comfort, cooling: (cells.length - removed.length) * RULES.ship.heatPerCell, radiator: () => RULES.heat.radiatorInSpace, heatKey: 'ship', podEnergy: RULES.pods.perUnit,
   };
 }
 const caught = new Map<string, FacilityDef>();
