@@ -7,6 +7,7 @@ import type { MonthReport } from '../sim/economy';
 import { ANOMALY, type Anomaly } from '../sim/explore';
 import { distances } from '../world';
 import { drawFacility, drawNote, drawShare } from './marks';
+import { glides } from './glide';
 import { drawTile, onTilesReady, tileColor } from './tiles';
 
 /** 히트맵 구간: [이 값 미만, 색, 이름]. 이웃한 구간의 색상과 밝기가 뚜렷이 다르다. */
@@ -40,6 +41,8 @@ export interface MapProps {
 }
 /** 이웃한 여섯 칸의 방향과, 그쪽 변의 두 꼭짓점 */
 const SIDES = [[1, 0, 1, 2], [0, -1, 0, 1], [-1, -1, 5, 0], [-1, 0, 4, 5], [-1, 1, 3, 4], [0, 1, 2, 3]];
+/** 파손된 시설의 칸을 덮는 색 */
+export const BROKEN = 'rgba(226,32,32,.55)';
 /** 특이 지형을 알리는 점의 색 */
 export const FEATURE_DOT = '#ffe14d';
 export const SIGN_COLOR: Record<string, string> = { 방사선: '#d7f05a', 중력: '#d59bff', 수분: '#7fd0ff' };
@@ -114,9 +117,10 @@ export function MapView(p: MapProps) {
         }
         if (f) {
           const r = q.report?.results.get(f.id), dim = f.idle || f.demolishing || f.broken || !!q.colony?.abandoned;
-          drawFacility(ctx, f.type, f.tier ?? 1, cx, cy, W, dim ? 0.4 : 1);
+          drawFacility(ctx, f.type, f.tier ?? 1, cx, cy, W, f.broken ? 0.75 : dim ? 0.4 : 1);
+          if (f.broken) { path(cx, cy, 1); ctx.fillStyle = BROKEN; ctx.fill(); }
           const label = f.demolishing ? '' : f.broken ? '파손' : f.idle ? '쉬는 중' : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '';
-          if (W > 40) { if (label && !m) top.push(() => drawNote(ctx, label, r?.capped || f.idle ? '#c3ccd6' : '#ffb35c', cx, cy, W, label.endsWith('%'))); }
+          if (W > 40) { if (label && !m) top.push(() => drawNote(ctx, label, f.broken ? '#ffd0c8' : r?.capped || f.idle ? '#c3ccd6' : '#ffb35c', cx, cy, W, label.endsWith('%'))); }
           else if (r && r.rate < 0.5 && !r.capped && !dim) { ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(cx - W * 0.27, cy - W * 0.27, W * 0.1, 0, 7); ctx.fill(); }
         }
         if (m) {
@@ -228,7 +232,8 @@ export function MapView(p: MapProps) {
     };
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
     el.addEventListener('wheel', wheel, { passive: false });
-    return () => { ready(); watch.disconnect(); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); el.removeEventListener('wheel', wheel); };
+    const still = glides((dx, dy) => { v.x += dx; v.y += dy; v.hover = -1; props.current.onHover?.(null, 0, 0); clampView(); request(); });
+    return () => { still(); ready(); watch.disconnect(); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); el.removeEventListener('wheel', wheel); };
   }, []);
   const seen = useRef(p.focus);
   useEffect(() => { if (seen.current !== p.focus) { seen.current = p.focus; center(p.focus); } request(); });

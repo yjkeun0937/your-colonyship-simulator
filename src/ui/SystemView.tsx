@@ -7,6 +7,7 @@ import { isHaul } from '../sim/transport';
 import { RULES } from '../sim/data';
 import { canMap, colonyIcon, craftNow, dialog, design, openPicked, pickedBody, pickedCraft, rev, smoothDay, state } from '../app/store';
 import { openShips } from './Ships';
+import { glides } from './glide';
 import { BodyPanel, brief, stageText } from './Body';
 import { SystemScene, type Craft, type Route, type Spot } from './scene';
 
@@ -110,9 +111,10 @@ export function SystemView() {
     };
     const up = (e: MouseEvent) => { const d = drag; drag = null; if (d && !d.moved && d.button === 0) pickSpot(near(e)); };
     const twice = (e: MouseEvent) => { const id = near(e); if (!id) return; if (state().arriving) { view.focus(id); dirty.current = true; } else { pickSpot(id); openPicked(); } };
+    const letGo = glides((dx, dy) => { view.pan(-dx * 0.6, -dy * 0.6); dirty.current = true; });
     const wheel = (e: WheelEvent) => { e.preventDefault(); view.zoom(e.deltaY); dirty.current = true; };
     el.addEventListener('mousedown', down); el.addEventListener('dblclick', twice); el.addEventListener('wheel', wheel, { passive: false }); window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
-    return () => { cancelAnimationFrame(handle); watch.disconnect(); el.removeEventListener('mousedown', down); el.removeEventListener('dblclick', twice); el.removeEventListener('wheel', wheel); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); view.dispose(); scene.current = null; };
+    return () => { letGo(); cancelAnimationFrame(handle); watch.disconnect(); el.removeEventListener('mousedown', down); el.removeEventListener('dblclick', twice); el.removeEventListener('wheel', wheel); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); view.dispose(); scene.current = null; };
   }, [sys]);
   const litOf = (id: string) => g.colonies.filter((c) => c.kind === 'surface' && c.bodyId === id && !c.abandoned).flatMap((c) => c.facilities.filter((f) => !f.idle && !f.broken && !f.demolishing).map((f) => f.tile));
   const looks = bodies.map((b) => `${stageOf(g, b.id)}${litOf(b.id).join()}`).join('|');
@@ -134,7 +136,7 @@ export function SystemView() {
         {craftsOf().map((x) => <div key={x.id} class="name-tag craft" ref={(el) => { if (el) labels.current.set(x.id, el); else labels.current.delete(x.id); }}><b>{g.colonies.find((c) => craftId(c.id) === x.id)!.name}</b></div>)}</div>}
     <div class="aim" ref={frame} hidden><i /><i /><i /><i /></div>
     {g.arriving && <div class="arrive"><b>개척선이 머무를 궤도를 고르세요</b><span>한 번 정하면 바꿀 수 없습니다. 행성과 위성을 고를 수 있습니다. 천체를 누르면 자세한 정보가 나옵니다.</span></div>}
-    <div class="sky-tools"><button class={spinning.value ? 'on' : ''} title="O" onClick={() => { spinning.value = !spinning.value; }}>공전</button><button class={infoOn.value ? 'on' : ''} title="꺼져 있어도 Shift를 누르는 동안 보입니다" onClick={() => { infoOn.value = !infoOn.value; dirty.current = true; }}>천체 정보</button><button title="0" onClick={() => lookAt(null)}>시점 초기화</button><span class="muted">끌기: 회전·기울기 · 가운데 단추로 끌기: 이동 · 휠: 확대{g.arriving ? ' · 두 번 누르기: 그 천체로' : ' · 두 번 누르기나 M: 지도 · F: 시점 옮기기'}</span></div>
+    <div class="sky-tools"><button class={spinning.value ? 'on' : ''} title="O" onClick={() => { spinning.value = !spinning.value; }}>공전</button><button class={infoOn.value ? 'on' : ''} title="꺼져 있어도 Shift를 누르는 동안 보입니다" onClick={() => { infoOn.value = !infoOn.value; dirty.current = true; }}>천체 정보</button><button title="0" onClick={() => lookAt(null)}>시점 초기화</button><span class="muted">끌기: 회전·기울기 · 가운데 단추로 끌기·A S D W: 이동 · 휠: 확대{g.arriving ? ' · 두 번 누르기: 그 천체로' : ' · 두 번 누르기나 M: 지도 · F: 시점 옮기기'}</span></div>
     {picked && <BodyPanel id={picked} onFocus={broken.value ? undefined : () => { const c = craftNow(); lookAt(c ? craftId(c.id) : picked); }} />}
   </div>;
 }
