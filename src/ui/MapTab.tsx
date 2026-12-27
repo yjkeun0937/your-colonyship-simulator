@@ -20,7 +20,7 @@ import { crewSize, laborRoom } from '../sim/labor';
 import type { Amounts, Colony, Facility, FacilityDef } from '../sim/types';
 import { act, clearPick, colony, colonyById, dialog, draft, heatmap, hereColony, invest, liveHere, mapBody, moving, nearest, newDraft, openDesign, openSurvey, openTransport, pickedFacility, pickedTile, place as where, report, reportOf, rev, shipColony, showAll, showBody, spaceId, state } from '../app/store';
 import { Costs, Row, Tip, Trace, hideTip, showTip } from './bits';
-import { CATEGORY } from './marks';
+import { CATEGORY, GROUPS, groupOf } from './marks';
 import { FEATURE_DOT, Legend, MapView, SIGN_COLOR } from './MapView';
 import { SwarmPad, openLate } from './Mega';
 import { linkRoom, linkUsed } from '../sim/beam';
@@ -59,18 +59,17 @@ export function choose(type: string) {
   placed.value = null;
   moving.value = null;
 }
-const GROUPS = ['서비스', '에너지', '식량', '채취', '생산', '특수'];
-const group = signal(GROUPS[0]);
+const group = signal(GROUPS[0].name);
 /** 지을 티어. 고르지 않았으면 지금 열린 가장 높은 티어다. 시설을 고를 때마다 되돌린다 */
 const tierPick = signal<number | null>(null);
 const tierOf = (type: string) => { const open = openTier(state(), type, where.value === 'space'); return Math.min(tierPick.value ?? open, open) || 1; };
 /** 건설 패널: 위에 고른 시설의 건설 정보, 그 아래에 찾기와 분류별 시설 (13.17) */
 function BuildPanel({ site, c, children }: { site: Site; c: Colony | null; children: ComponentChildren }) {
   const text = query.value.trim(), ship = !site.surface, open = (id: string) => openTier(state(), id, ship), name = (id: string) => nameIn(ship ? { kind: 'orbit' } : null, { type: id, tier: open(id) || 1 }), usable = (d: FacilityDef) => (ship ? !!d.space && !(c && isShip(c) ? d.place === 'gas' : d.place === 'gas' && site.body.type !== 'gas') : d.place !== 'ship' && landCheck(site.surface!, d));
-  const list = FACILITIES.filter((d) => !d.unique && !d.mega && (text ? name(d.id).includes(text) : d.category === group.value) && (usable(d) || showAll.value && (ship || d.place !== 'ship' && d.place !== 'space')));
+  const list = FACILITIES.filter((d) => !d.unique && !d.mega && (text ? name(d.id).includes(text) : groupOf(d.category) === group.value) && (usable(d) || showAll.value && (ship || d.place !== 'ship' && d.place !== 'space')));
   return <aside class="palette"><div class="plan-area">{children}</div>
     <div class="search"><input placeholder="시설 찾기" aria-label="시설 찾기" value={query.value} onInput={(e) => { query.value = e.currentTarget.value; }} />{query.value && <button aria-label="찾기 지우기" onClick={() => { query.value = ''; }}>✕</button>}</div>
-    <div class="groups" role="tablist">{GROUPS.map((g) => <button key={g} role="tab" aria-selected={!text && group.value === g} class={!text && group.value === g ? 'on' : ''} style={{ '--c': CATEGORY[g] }} onClick={() => { group.value = g; query.value = ''; }}>{g}</button>)}</div>
+    <div class="groups" role="tablist">{GROUPS.map(({ name: g, of }) => <button key={g} role="tab" aria-selected={!text && group.value === g} class={!text && group.value === g ? 'on' : ''} style={{ '--c': CATEGORY[of[of.length - 1]] }} onClick={() => { group.value = g; query.value = ''; }}>{g}</button>)}</div>
     <div class="grid">{list.map((d) => <Tip key={d.id} body={() => facilityTip(facilityDef(d.id, open(d.id) || 1), c, open(d.id) || 1)}><button disabled={!usable(d) || !open(d.id)} class={`${pickedFacility.value === d.id ? 'on' : ''} ${open(d.id) ? '' : 'locked'}`} style={{ '--c': CATEGORY[d.category] }} onClick={() => choose(d.id)}><i>{d.icon}</i><span>{name(d.id)}</span>{open(d.id) === 0 ? <em>🔒</em> : open(d.id) > 1 && <em>T{open(d.id)}</em>}</button></Tip>)}
       {!list.length && <p class="muted">{text ? '찾는 시설이 없습니다.' : '여기에 지을 수 있는 시설이 없습니다.'}</p>}</div>
     <label class="check"><input type="checkbox" checked={showAll.value} onChange={(e) => { showAll.value = e.currentTarget.checked; }} /> 지을 수 없는 시설도 보기</label>

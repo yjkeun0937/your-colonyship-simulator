@@ -1,6 +1,10 @@
+import type { Category } from '../sim/types';
 import { facilityDef, resource, topTier } from '../sim/data';
 
 export const CATEGORY: Record<string, string> = { 서비스: '#4d86c9', 에너지: '#c9a13a', 식량: '#5fa052', 채취: '#a8744a', 생산: '#7a68b8', 연구: '#3f9d9d', 특수: '#8a8f99' };
+/** 건설 패널의 분류 탭과 거기에 넣는 분류 (13.17). 모든 분류가 어느 한 탭에 있어야 한다 */
+export const GROUPS: { name: string; of: Category[] }[] = [...(['서비스', '에너지', '식량', '채취', '생산'] as Category[]).map((c) => ({ name: c as string, of: [c] })), { name: '연구·특수', of: ['연구', '특수'] }];
+export const groupOf = (c: Category) => GROUPS.find((g) => g.of.includes(c))?.name;
 const EMOJI = '"Segoe UI Emoji","Noto Color Emoji",sans-serif';
 /** 굵은 번개. 가운데가 0, 0이고 높이가 1이다 */
 const BOLT = [[0.12, -0.5], [-0.32, 0.08], [-0.04, 0.08], [-0.16, 0.5], [0.32, -0.12], [0.05, -0.12], [0.26, -0.5]];

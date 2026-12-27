@@ -93,10 +93,12 @@ export class SystemScene {
   }
   reset() { camera.az = 0.5; camera.el = 0.75; camera.dist = this.plan.size * 2.75; camera.focus = null; camera.pan.set(0, 0, 0); }
   focus(id: string | null) { camera.focus = id; camera.pan.set(0, 0, 0); if (id) camera.dist = this.crafts.has(id) ? 7 : Math.max(14, (this.plan.placed.get(id)?.radius ?? 2) * 14); }
-  turn(dx: number, dy: number) { camera.az -= dx * 0.006; camera.el = Math.max(28 / 180 * Math.PI, Math.min(Math.PI / 2 - 0.001, camera.el + dy * 0.006)); }
+  turn(dx: number, dy: number) { camera.az -= dx * 0.006; camera.el = Math.max(0.001 - Math.PI / 2, Math.min(Math.PI / 2 - 0.001, camera.el + dy * 0.006)); }
   pan(dx: number, dy: number) {
     const k = camera.dist * Math.tan(19 / 180 * Math.PI) * 2 / this.h, c = Math.cos(camera.az), s = Math.sin(camera.az);
-    camera.pan.x += (-dx * c - dy * s / Math.sin(camera.el)) * k; camera.pan.z += (dx * s - dy * c / Math.sin(camera.el)) * k;
+    // 옆에서 볼 때는 세로로 끄는 만큼이 끝없이 커지지 않게 한다. 아래에서 올려다볼 때는 앞뒤가 뒤바뀐다
+    const tilt = (camera.el < 0 ? -1 : 1) * Math.max(0.35, Math.abs(Math.sin(camera.el)));
+    camera.pan.x += (-dx * c - dy * s / tilt) * k; camera.pan.z += (dx * s - dy * c / tilt) * k;
   }
   zoom(delta: number) { camera.dist = Math.max(5, Math.min(this.plan.size * 5, camera.dist * Math.exp(delta * 0.0012))); }
   resize(w: number, h: number) { this.w = w; this.h = h; this.renderer.setSize(w, h, false); this.view.aspect = w / h; this.view.updateProjectionMatrix(); }
