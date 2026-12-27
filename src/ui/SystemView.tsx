@@ -86,6 +86,7 @@ export function SystemView() {
       const rest = Math.abs(step) <= 1e-3;
       if (rest && !still) dirty.current = true;
       still = rest;
+      if (view.bake()) dirty.current = true;
       if (!dirty.current) return;
       dirty.current = false;
       view.render(orbitDay, routes(), craftsOf(), place);
@@ -113,8 +114,9 @@ export function SystemView() {
     el.addEventListener('mousedown', down); el.addEventListener('dblclick', twice); el.addEventListener('wheel', wheel, { passive: false }); window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
     return () => { cancelAnimationFrame(handle); watch.disconnect(); el.removeEventListener('mousedown', down); el.removeEventListener('dblclick', twice); el.removeEventListener('wheel', wheel); window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); view.dispose(); scene.current = null; };
   }, [sys]);
-  const looks = bodies.map((b) => stageOf(g, b.id)).join('');
-  useEffect(() => { for (const b of bodies) scene.current?.look(b.id, { stage: stageOf(g, b.id), surface: canMap(b.id) ? surfaceOf(g, b.id) : null }); dirty.current = true; }, [sys, looks]);
+  const litOf = (id: string) => g.colonies.filter((c) => c.kind === 'surface' && c.bodyId === id && !c.abandoned).flatMap((c) => c.facilities.filter((f) => !f.idle && !f.broken && !f.demolishing).map((f) => f.tile));
+  const looks = bodies.map((b) => `${stageOf(g, b.id)}${litOf(b.id).join()}`).join('|');
+  useEffect(() => { for (const b of bodies) scene.current?.look(b.id, { stage: stageOf(g, b.id), surface: canMap(b.id) ? surfaceOf(g, b.id) : null, lit: litOf(b.id) }); dirty.current = true; }, [sys, looks]);
   const ask = aim.value;
   useEffect(() => { if (!ask || !scene.current) return; if (ask.to) scene.current.focus(ask.to); else scene.current.reset(); dirty.current = true; }, [ask]);
   useEffect(() => {

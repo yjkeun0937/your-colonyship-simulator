@@ -208,3 +208,4 @@ table.site-stock { margin: 8px 0; font-size: calc(13px * var(--text-size)); } ta
 .tilebox .marks { background: #1b2532; border: 1px solid #40536a; border-radius: 7px; padding: 3px 10px; }
 .bodybox .craft { display: flex; align-items: center; gap: 8px; background: #1b2f42; border: 1px solid #40688c; border-radius: 7px; padding: 7px 10px; } .bodybox .craft .muted { flex: 1; } .name-tag.craft b { font-weight: 500; color: #ffe2b0; }
 .tabs > .lack { flex: 0 1 auto; min-width: 60px; } @media (max-width: 1500px) { .tabs { flex-wrap: wrap; row-gap: 5px; } .tabs > .places { max-width: 100%; } }
+.marks .hatch { display: block; width: 18px; height: 14px; border-radius: 3px; background: repeating-linear-gradient(135deg, #5f7480 0 3px, #22303a 3px 5px); }
