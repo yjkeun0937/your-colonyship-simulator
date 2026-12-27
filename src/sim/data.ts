@@ -11,14 +11,15 @@ export const RESOURCES = resourcesJson as ResourceDef[];
 export const RESOURCE_IDS = RESOURCES.map((r) => r.id);
 export const resource = Object.fromEntries(RESOURCES.map((r) => [r.id, r])) as Record<ResourceId, ResourceDef>;
 const round = (v: number, unit: number) => Math.round(v / unit) * unit;
-/** 건설 비용은 모든 시설과 티어에 같은 배율을 곱하고 25 단위로 맞춘다 (7.4) */
-const build = (cost: Amounts): Amounts => Object.fromEntries((Object.entries(cost) as [ResourceId, number][]).map(([r, v]) => [r, Math.max(25, round(v * rulesJson.tiers.build, 25))])) as Amounts;
-/** 1티어의 비용. 초반 시설은 더 싸고, 제가 만드는 자원은 들지 않는다. 개척선 전용 시설은 짓지 않으므로 그대로 둔다 */
+/** 배율이 있는 시설은 모든 티어의 비용에 곱하고 25 단위로 맞춘다 (7.4) */
+const rated = (cost: Amounts, rate: number): Amounts => Object.fromEntries((Object.entries(cost) as [ResourceId, number][]).map(([r, v]) => [r, Math.max(25, round(v * rate, 25))])) as Amounts;
+/** 1티어의 비용. 초반 시설은 금속이 싸고, 시설마다 따로 정한 값이 있으면 그 값을 쓴다. 개척선 전용 시설은 짓지 않으므로 그대로 둔다 */
 function priced(def: FacilityDef): FacilityDef {
-  if (def.place === 'ship') return def;
-  const off = (rulesJson.tiers.first as Record<string, Amounts>)[def.tech];
-  const cost = Object.fromEntries((Object.entries(def.cost) as [ResourceId, number][]).filter(([r]) => !def.outputs[r]).map(([r, v]) => [r, v * (off?.[r] ?? 1)])) as Amounts;
-  return { ...def, cost: build(cost), full: def.cost };
+  const off = def.place === 'ship' ? undefined : (rulesJson.tiers.first as Record<string, Amounts>)[def.tech];
+  if (!off && !def.first && !def.rate) return def;
+  const list = (Object.entries(def.cost) as [ResourceId, number][]).map(([r, v]) => [r, v * (off?.[r] ?? 1)] as const);
+  const cost = def.rate ? rated(Object.fromEntries(list) as Amounts, def.rate) : Object.fromEntries(list.map(([r, v]) => [r, def.first?.[r] ?? round(v, 50)]).filter(([, v]) => v)) as Amounts;
+  return { ...def, cost, full: def.cost };
 }
 export const FACILITIES = (facilitiesJson as unknown as FacilityDef[]).map(priced);
 /** 기술 (10.10). 배열의 순서가 분야마다의 기본 줄 순서다 */
@@ -45,7 +46,7 @@ export function facilityDef(id: string, tier = 1): FacilityDef {
   const inputs: Amounts = {};
   for (const [r, v] of Object.entries(def.inputs) as [ResourceId, number][]) { const next = def.later?.[r]; inputs[next?.[0] ?? r] = v * (next?.[1] ?? 1) * T.input[i]; }
   const living = (center ? T.base : T.living)[i], out: FacilityDef = {
-    ...def, name: def.up?.[i - 1] ?? def.spaceUp?.[i - 1] ?? def.name, space: def.space && (def.spaceUp?.[i - 1] ?? def.space), cost: def.full ? build(cost) : cost, days: def.days * T.days[i], inputs, outputs: times(def.outputs, (center ? T.base : T.output)[i]),
+    ...def, name: def.up?.[i - 1] ?? def.spaceUp?.[i - 1] ?? def.name, space: def.space && (def.spaceUp?.[i - 1] ?? def.space), cost: def.rate ? rated(cost, def.rate) : cost, days: def.days * T.days[i], inputs, outputs: times(def.outputs, (center ? T.base : T.output)[i]),
     ...(def.raw.length ? { raw: def.raw.map((r) => def.later?.[r]?.[0] ?? r) } : {}), ...(def.heat ? { heat: def.heat * T.input[i] } : {}), ...(def.heatInput ? { heatInput: def.heatInput * T.input[i] } : {}),
     ...(def.housing ? { housing: def.housing * living } : {}), ...(def.comfort ? { comfort: def.comfort * living } : {}), ...(def.baseCap ? { baseCap: def.baseCap * T.base[i] } : {}), ...(def.storage ? { storage: { ...def.storage, amount: def.storage.amount * T.storage[i] } } : {}),
     ...(def.research ? { research: def.research * T.research[i] } : {}), ...(def.grows ? { growsBy: T.output[i] } : {}), ...(def.radiates ? { radiates: def.radiates * T.output[i] } : {}), ...(def.capture ? { capture: def.capture * T.output[i] } : {}), ...(def.launches ? { launches: def.launches * T.launches[i] } : {}), ...(def.beam ? { beam: def.beam * T.beam[i] } : {}), ...(def.shuttles && !center ? { shuttles: T.shuttles[i] } : {}),

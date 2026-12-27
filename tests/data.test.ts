@@ -26,15 +26,21 @@ test('시작 자원이 저장 상한 안에 있어 첫 달에 버려지지 않�
   for (const r of RESOURCE_IDS) expect(c.stock[r], r).toBeLessThanOrEqual(caps[r]);
   }
 });
-test('건설 비용은 모든 티어에서 절반이고, 초반 시설의 1티어는 금속이 더 싸다', () => {
+test('광산과 제련소는 모든 티어의 건설 비용이 절반이다', () => {
   expect(facilityDef('mine').cost).toEqual({ metal: 150, parts: 50 });
   expect(facilityDef('mine', 2).cost).toEqual({ metal: 350, parts: 75, precision: 25 });
-  expect(facilityDef('lab').cost).toEqual({ metal: 250, polymer: 75, precision: 225 });
+  expect(facilityDef('smelter').cost).toEqual({ metal: 175, parts: 75 });
+  expect(facilityDef('smelter', 3).cost.metal).toBe(600);
+});
+test('나머지 초반 시설은 1티어만 금속이 싸고 높은 티어의 비용은 그대로다', () => {
+  expect(facilityDef('house').cost).toEqual({ metal: 250, polymer: 100 });
+  expect(facilityDef('house', 2).cost.metal).toBe(550);
+  expect(facilityDef('lab').cost).toEqual({ metal: 500, polymer: 150, precision: 450 });
   expect(facilityDef('reactor1').cost.metal).toBe(700);
 });
-test('1티어 생산 시설에는 제가 만드는 자원이 들지 않아 바닥나도 다시 지을 수 있다', () => {
-  for (const d of FACILITIES) if (d.place !== 'ship') for (const [r] of entries(d.outputs)) expect(d.cost[r], d.name).toBeUndefined();
-  expect(facilityDef('smelter').cost).toEqual({ parts: 75 });
-  expect(facilityDef('volatileWell').cost.polymer).toBe(75);
-  expect(facilityDef('smelter', 2).cost.metal).toBe(400);
+test('중합체와 부품은 바닥나도 만드는 공장을 다시 지을 수 있다', () => {
+  expect(facilityDef('volatileWell').cost).toEqual({ metal: 300, polymer: 75 });
+  expect(facilityDef('polymerPlant').cost).toEqual({ metal: 300, parts: 100 });
+  expect(facilityDef('partsFactory').cost).toEqual({ metal: 400, polymer: 150 });
+  expect(facilityDef('partsFactory', 2).cost.parts).toBe(150);
 });
