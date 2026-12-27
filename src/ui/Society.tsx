@@ -1,3 +1,4 @@
+import { HeatStat } from './Heat';
 import { scoreOf } from '../sim/score';
 import { ScoreCard } from './Ending';
 import { signal } from '@preact/signals';
@@ -64,9 +65,9 @@ export function SocialCell() {
 }
 
 // ───────────────────────── 통계 (13.9)
-type Stat = 'score' | 'social' | 'people' | 'research' | 'resources' | 'labor' | 'haul' | 'modifiers';
+type Stat = 'score' | 'social' | 'people' | 'research' | 'resources' | 'labor' | 'heat' | 'haul' | 'modifiers';
 export const statTab = signal<Stat>('social');
-const STATS: [Stat, string][] = [['score', '점수'], ['social', '사회'], ['people', '인구'], ['research', '연구'], ['resources', '자원'], ['labor', '관리력'], ['haul', '수송'], ['modifiers', '모디파이어']];
+const STATS: [Stat, string][] = [['score', '점수'], ['social', '사회'], ['people', '인구'], ['research', '연구'], ['resources', '자원'], ['labor', '관리력'], ['heat', '방열'], ['haul', '수송'], ['modifiers', '모디파이어']];
 export interface Line { name: string; color: string; values: number[] }
 const hoverAt = signal<{ id: string; i: number } | null>(null);
 /** 시간에 따른 꺾은선. 마우스를 올리면 그때의 값이 나온다 */
@@ -139,6 +140,6 @@ function ScoreStat() {
 }
 export function StatsTab() {
   rev.value;
-  const views: Record<Stat, () => ComponentChildren> = { score: ScoreStat, social: SocialStat, people: PeopleStat, research: ResearchStat, resources: ResourceStat, labor: LaborStat, haul: HaulStat, modifiers: ModifierStat }, View = views[statTab.value];
+  const views: Record<Stat, () => ComponentChildren> = { score: ScoreStat, social: SocialStat, people: PeopleStat, research: ResearchStat, resources: ResourceStat, labor: LaborStat, heat: HeatStat, haul: HaulStat, modifiers: ModifierStat }, View = views[statTab.value];
   return <div class="page stats"><div class="choices">{STATS.map(([k, n]) => <button key={k} class={statTab.value === k ? 'on' : ''} onClick={() => { statTab.value = k; }}>{n}</button>)}</div>{<View />}</div>;
 }

@@ -31,7 +31,7 @@ export interface MonthReport {
   /** 포드가 받지 못한 에너지 비율 */
   podShort: number;
   /** 연구소가 만든 연구 */ research: number; /** 전송으로 보낸 에너지 */ beamOut: number;
-  wasteHeat: number; heatIn: number; radiated: number; overheat: number; heatLoss: number;
+  wasteHeat: number; heatIn: number; heatRows: TraceRow[]; radiated: number; overheat: number; heatLoss: number;
 }
 interface Consumer { stage: number; level: number; res: ResourceId; need: number; ratio: number }
 interface Unit {
@@ -306,7 +306,14 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   wasteHeat += colony.drones.active * upkeep.drone * D.heat * D.heatRecoverable + colony.androids.active * upkeep.android * A.heat * A.heatRecoverable;
   energyUsed += colony.drones.active * upkeep.drone * D.consume.energy + colony.androids.active * upkeep.android * A.consume.energy;
   // 지표 자연 발전 몫은 천체의 열을 늘리지 않는다
-  const heatIn = Math.max(0, energyUsed * (1 - (generated ? natural / generated : 0)) + plantHeat - recovered + (flow.out ? beamLoss(state, colony, flow.out) : 0)) * factor(state, 'heat.body');
+  const clean = generated ? natural / generated : 0, lost = flow.out ? beamLoss(state, colony, flow.out) : 0;
+  const heatIn = Math.max(0, energyUsed * (1 - clean) + plantHeat - recovered + lost) * factor(state, 'heat.body');
+  const heatRows: TraceRow[] = [['쓴 에너지', '+', energyUsed]];
+  if (clean) heatRows.push([`그중 자연 발전 몫 (${Math.round(clean * 100)}%)`, '+', -energyUsed * clean]);
+  if (plantHeat) heatRows.push(['발전소의 폐열', '+', plantHeat]);
+  if (recovered) heatRows.push(['폐열로 만든 에너지', '+', -recovered]);
+  if (lost) heatRows.push(['에너지 전송 손실', '+', lost]);
+  heatRows.push(...factorRows(state, 'heat.body'));
 
   const shortage: Partial<Record<ResourceId, number>> = {};
   const missing: Amounts = {};
@@ -338,6 +345,6 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   return {
     results, labor, produced: flow.made, consumed: flow.used, discarded, free, after, caps, lines: [...lineMap.values()], shortage, missing, life,
     blackout: lifeEnergy.length ? 1 - lowest(lifeEnergy) : 0, upkeep, housing, comfort, housingRatio, comfortRatio, idlePeople, lifeFactor,
-    born: bornHere, starved, sick, growth, growthRows, research, beamOut: flow.out, podShort: podUse.length ? 1 - podUse[0].ratio : 0, wasteHeat, heatIn, radiated, overheat, heatLoss,
+    born: bornHere, starved, sick, growth, growthRows, research, beamOut: flow.out, podShort: podUse.length ? 1 - podUse[0].ratio : 0, wasteHeat, heatIn, heatRows, radiated, overheat, heatLoss,
   };
 }

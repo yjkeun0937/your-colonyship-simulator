@@ -205,10 +205,12 @@ export const wayOf = (from: Colony | null, to: Colony | null): Way => (from && i
 export function controlFactor(state: GameState, bodyId: string): number {
   return (1 - Math.max(0, ...hubFacilities(state, bodyId, 'spaceControl').map((f) => RULES.tiers.control[(f.tier ?? 1) - 1]))) * factor(state, 'fuel');
 }
+/** 그 천체가 든 천체계의 중심 */
+export const hubOf = (state: GameState, id: string) => { const b = bodyAt(state, id); return b.kind === 'moon' ? b.parent! : b.id; };
 /** 같은 천체계에서 돌고 있는 그 종류의 시설 */
 export function hubFacilities(state: GameState, bodyId: string, type: string) {
-  const hub = (id: string) => { const b = bodyAt(state, id); return b.kind === 'moon' ? b.parent! : b.id; }, here = hub(bodyId);
-  return state.colonies.flatMap((c) => (c.abandoned || hub(c.bodyId) !== here ? [] : c.facilities.filter((f) => f.type === type && !f.idle && !f.demolishing && !f.broken)));
+  const here = hubOf(state, bodyId);
+  return state.colonies.flatMap((c) => (c.abandoned || hubOf(state, c.bodyId) !== here ? [] : c.facilities.filter((f) => f.type === type && !f.idle && !f.demolishing && !f.broken)));
 }
 /** 셔틀 한 번에 드는 추진제 = (화물 + 선체) × Δv ÷ 분사 속도 × 규모 계수. 한쪽은 빈 채로 다닌다. */
 export function tripParts(state: GameState, bodyId: string, way: Way, slots: number, pad: Colony | null) {
