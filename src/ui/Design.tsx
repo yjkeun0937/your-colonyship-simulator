@@ -14,10 +14,10 @@ import type { Shortfall } from '../sim/forecast';
 import type { Amounts, Colony, Cond, Order, ResourceId, Ship } from '../sim/types';
 import { act, closeDesign, colonyIcon, design, draft, foretell, goTo, haul, planOrbit, reportOf, rev, state, survey, tab, visitColony } from '../app/store';
 import { Calc, Row, Step, StepRow, Tip, Trace } from './bits';
-import { hereTip } from './TopBar';
+import { Net, hereTip } from './TopBar';
 import { SurveyDesign } from './Survey';
 import { placeName, tileText } from './Mission';
-import { amounts, dateText, num, signed, times } from './format';
+import { amounts, dateText, num, times } from './format';
 
 const days = (n: number) => (Number.isFinite(n) ? `${num(n)}일` : '-');
 type Rows = [ComponentChildren, ComponentChildren][];
@@ -150,8 +150,8 @@ function ViaRows({ r }: { r: Route }) {
 }
 /** 거점에 있는 양과 다음 달 증감. 상한에 닿으면 파랑 */
 function Holding({ c, id }: { c: Colony; id: ResourceId }) {
-  const r = reportOf(c), net = r.after[id] - c.stock[id];
-  return <Tip body={() => hereTip(id, c)}><b class={c.stock[id] >= r.caps[id] - 0.5 ? 'full' : ''}>{num(c.stock[id])}</b> <small class={`net ${net < -0.05 ? 'neg' : net > 0.05 ? 'pos' : 'muted'}`}>{signed(net)}</small></Tip>;
+  const r = reportOf(c);
+  return <Tip body={() => hereTip(id, c)}><b class={c.stock[id] >= r.caps[id] - 0.5 ? 'full' : ''}>{num(c.stock[id])}</b> <Net id={id} list={[c]} cls="net" /></Tip>;
 }
 const blankCargo = () => ({ goods: {}, people: 0, drones: 0, androids: 0, full: 0, empty: 0 });
 export function condText(c: Cond): string {
@@ -193,7 +193,7 @@ function Transport() {
     for (const [k, a] of Object.entries(to.alerts)) if (a!.state === 'new' && (c.goods[k as ResourceId] ?? 0) >= a!.amount) a!.state = 'later';
     haul.value = null; closeDesign(); rev.value++;
   };
-  const who = (name: string, k: 'people' | 'drones' | 'androids' | 'full' | 'empty', max: number, note: string) => <StepRow name={name} value={c[k]} max={max} onChange={(n) => cargo({ [k]: n })} note={note} />;
+  const who = (name: string, k: 'people' | 'drones' | 'androids' | 'full' | 'empty', have: number, note: string) => <StepRow name={name} value={c[k]} onChange={(n) => cargo({ [k]: n })} note={c[k] > have ? <span class="warn">{note}</span> : note} />;
   const machines = (m: { active: number; stored: number }) => m.active + m.stored, caps = reportOf(to).caps, reset = (x: Partial<TransportDraft>) => { const a = x.from ?? d.from; set({ cargo: blankCargo(), ships: [], shuttles: Math.max(1, fleet(g, colonyOf(g, a).bodyId)), ...x }); };
   // 편도로 간 배가 도착지에서 다시 떠나는 데 드는 추진제 (4.2 돌아올 추진제 경고)
   const need = ship && !d.round && r.a && r.b && plan.slots ? quote(g, r, { slots: plan.slots, goods: plan.slots, people: 0, back: 0, round: true }, q.ghost ? [] : q.ships, 1).back - q.back : 0, stay = need > 0 && to.stock.propellant + (c.goods.propellant ?? 0) < need;
@@ -202,9 +202,9 @@ function Transport() {
   return <Frame title="수송 미션 설계" sub={`${from.name} → ${to.name}`} problem={problem} missing={missing} onOrder={order} ok="미션 만들기" left={<>
     <section class="line"><span>출발</span><ColonyPick label="출발 거점" value={d.from} not={d.to} onPick={(id) => reset({ from: id })} /><span>→ 도착</span><ColonyPick label="도착 거점" value={d.to} not={d.from} onPick={(id) => reset({ to: id, cargo: c, order: { ...o, site: undefined } })} /><button onClick={() => reset({ from: d.to, to: d.from })}>⇄ 방향 바꾸기</button>{!ship && <><span>셔틀</span><Step label="셔틀" value={d.shuttles} min={1} max={Math.max(1, fleet(g, r.body))} onChange={(n) => set({ shuttles: n })} /><span>대</span></>}</section>
     {site && <section class="line"><b>🏗 거대 미션의 건설 사이트로 보내는 수송</b><span>사이트에 모자란 자재만 싣고, 미션이 끝날 때까지 단계마다 이어서 보냅니다.</span></section>}<section class="line"><span>화물의 양</span><Choice options={[['fixed', '정한 만큼'], ['fill', '도착지 채우기'], ['drain', '출발지 덜어 내기']] as [Order['mode'], string][]} value={o.mode} onPick={(mode) => setOrder({ mode, times: mode === 'fixed' ? 1 : 0, keep: false, levels: {}, site: undefined }, { round: mode !== 'fixed', cargo: mode === 'fixed' ? c : blankCargo() })} /><span>{fixed ? '' : o.mode === 'fill' ? '도착지의 자원이 기준 이상이 될 때까지 보냅니다' : '출발지의 자원이 기준 이하가 될 때까지 보냅니다'}</span></section>
-    <div class="two haul"><section><h3>자원 <small>1칸에 1</small></h3><div class="scroll"><table><thead><tr><th>자원</th><th>{fixed ? '실을 양' : site ? '건설 사이트' : '기준'}</th><th class="n">{from.name}</th><th class="n">{to.name}</th>{!fixed && <th class="n">다음에 보낼 양</th>}</tr></thead><tbody>
+    <div class="two haul"><section><h3>자원 <small>1칸에 1{fixed ? ' · 지금 가진 양보다 많이 적으면 모일 때까지 기다렸다가 떠납니다' : ''}</small></h3><div class="scroll"><table><thead><tr><th>자원</th><th>{fixed ? '실을 양' : site ? '건설 사이트' : '기준'}</th><th class="n">{from.name}</th><th class="n">{to.name}</th>{!fixed && <th class="n">다음에 보낼 양</th>}</tr></thead><tbody>
       {RESOURCES.filter((x) => show(x.id)).map(({ id, icon, name }) => <tr key={id}><td>{icon} {name}</td>
-        {fixed ? <td class="actions"><button disabled={!c.goods[id]} onClick={() => goods(id, 0)}>0</button><Step label={`${name} 실을 양`} value={c.goods[id] ?? 0} max={Math.floor(from.stock[id])} onChange={(n) => goods(id, n)} /> <button title="보호량과 이동 중 먹을 몫을 남기고 모두" onClick={() => goods(id, free(id))}>모두</button></td>
+        {fixed ? <td class="actions"><button disabled={!c.goods[id]} onClick={() => goods(id, 0)}>0</button><Step label={`${name} 실을 양`} value={c.goods[id] ?? 0} onChange={(n) => goods(id, n)} /> <button title="보호량과 이동 중 먹을 몫을 남기고 모두" onClick={() => goods(id, free(id))}>모두</button></td>
           : site ? <td><b>{num(site[id] ?? 0)}</b> <small class="muted">모자람</small></td> : <td class="actions">{o.levels[id] === undefined ? <button onClick={() => level(id, Math.round(o.mode === 'fill' ? Math.min(caps[id], Math.max(500, to.stock[id])) : reserveOf(g, from, id)))}>기준 정하기</button> : <><Step label={`${name} 기준`} value={o.levels[id]!} max={Math.floor(o.mode === 'fill' ? caps[id] : reportOf(from).caps[id])} onChange={(n) => level(id, n)} /> <button onClick={() => level(id, null)}>끄기</button></>}</td>}
         <td class="n"><Holding c={from} id={id} /></td><td class="n"><Holding c={to} id={id} />{(coming[id] ?? 0) > 0.5 && <small class="muted"> 가는 중 {num(coming[id]!)}</small>}</td>{!fixed && <td class="n">{!site && o.levels[id] === undefined ? '-' : num(next!.goods[id] ?? 0)}</td>}</tr>)}</tbody></table></div></section>
       <div class="stack">{fixed && <section><h3>사람과 기계</h3>{who('사람 (100명)', 'people', from.people, `${from.people}단위 있음`)}{who('드론', 'drones', machines(from.drones), `${machines(from.drones)} 있음`)}{who('안드로이드', 'androids', machines(from.androids), `${machines(from.androids)} 있음`)}

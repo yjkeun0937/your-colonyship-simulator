@@ -30,8 +30,8 @@ const matches = (t: TechDef, q: string) => t.name.includes(q) || (t.unlock ?? []
 
 function TechTip({ t, income, ratio }: { t: TechDef; income: Income; ratio?: number }) {
   const g = state(), done = has(g, t.id), need = costOf(g, t.id), got = g.research.progress[t.id] ?? 0, needs = needsOf(t), after = TECHS.filter((x) => needsOf(x).includes(t.id));
-  return <div class="trace wide"><b>{iconOf(t)} {t.name}</b><p class="muted">{FIELD_NAME[t.field]} · {STAGE_NAME[t.stage]}{done ? ' · 개발함' : ''}</p><p>{t.text}</p>
-    {t.unlock?.map(([id, tier]) => <div key={id + tier}><span>여는 시설</span><span>{facilityDef(id, tier).icon} {facilityDef(id, tier).name}{tier > 1 || facilityDef(id).up ? ` T${tier}` : ''}</span></div>)}
+  return <div class="trace wide"><b>{iconOf(t)} {t.name}</b><p class="muted">{FIELD_NAME[t.field]} · {STAGE_NAME[t.stage]}{done ? ' · 개발함' : ''}</p><p>{textOf(t)}</p>
+    {t.unlock?.map(([id, tier]) => <div key={id + tier}><span>여는 시설</span><span>{unlockName(id, tier)}</span></div>)}
     {t.mega?.map((m) => <div key={m}><span>거대 미션 ★</span><span>{MEGA[m]}</span></div>)}
     {!done && <><div><span>필요 연구량</span><span>{got ? `${num(got)} / ` : ''}{num(need)}</span></div>{needRows(g).map((r, i) => <div key={i}><span>{r[0]}</span><span>{times(r[2])}</span></div>)}</>}
     {ratio !== undefined && <><div><span>쌓임 비율</span><span class={ratio < 1 ? 'warn' : ''}>{Math.round(ratio * 100)}%</span></div><div><span>지금 고르면</span><span>{monthsText((need - got) / (income.total[t.field] * ratio))}</span></div></>}
@@ -39,18 +39,23 @@ function TechTip({ t, income, ratio }: { t: TechDef; income: Income; ratio?: num
     {after.length > 0 && <div><span>다음 기술</span><span>{after.map((x) => x.name).join(', ')}</span></div>}
     {!done && <p>클릭: 이것만 연구 · Shift+클릭: 예약에 넣거나 빼기 · Ctrl+클릭: 맨 앞으로</p>}</div>;
 }
-/** 칸 안의 작은 아이콘: 올리면 그 시설이나 기술의 설명이 나온다 */
-const Mini = ({ body, children, cls = '' }: { body: () => ComponentChildren; children: ComponentChildren; cls?: string }) => <i class={`mini ${cls}`} onMouseMove={(e) => { e.stopPropagation(); showTip(e.clientX, e.clientY, body); }} onMouseLeave={hideTip}>{children}</i>;
+/** 지표에 없는 시설은 우주 이름을 쓴다 */
+const unlockName = (id: string, tier: number) => { const d = facilityDef(id, tier); return `${d.icon} ${d.name === '×' ? d.space : d.name}${tier > 1 || facilityDef(id).up ? ` T${tier}` : ''}`; };
+/** 기획 문서의 절 번호와 "(효율)" 같은 표시는 화면에 적지 않는다 */
+const textOf = (t: TechDef) => t.text.replace(/\s*\([^()]*(?:효율|가안|\d+\.\d+)[^()]*\)/g, '');
+/** 칸 안의 한 줄: 올리면 그 시설이나 기술의 설명이 나온다 */
+const Hint = ({ body, children, cls = '' }: { body: () => ComponentChildren; children: ComponentChildren; cls?: string }) => <span class={`hint ${cls}`} onMouseMove={(e) => { e.stopPropagation(); showTip(e.clientX, e.clientY, body); }} onMouseLeave={hideTip}>{children}</span>;
 const order = (id: string) => (e: MouseEvent) => { act((g) => pickResearch(g, id, e.shiftKey ? 'add' : e.ctrlKey || e.metaKey ? 'first' : 'only')); };
 function Cell({ t, col, income, ratio, lit, dim }: { t: TechDef; col: number; income: Income; ratio?: number; lit: boolean; dim: boolean }) {
   const g = state(), kind = has(g, t.id) ? 'done' : ratio !== undefined ? 'open' : techState(g, t), at = g.research.queue[t.field].indexOf(t.id), got = g.research.progress[t.id] ?? 0, need = costOf(g, t.id), needs = needsOf(t), after = TECHS.filter((x) => needsOf(x).includes(t.id));
   const tip = () => <TechTip t={t} income={income} ratio={ratio} />;
   return <button class={`tech ${kind} ${lit ? 'lit' : ''} ${dim ? 'dim' : ''}`} data-tech={t.id} style={{ gridColumn: col + 1 }} onClick={kind === 'done' ? undefined : order(t.id)} onMouseMove={(e) => showTip(e.clientX, e.clientY, tip)} onMouseLeave={hideTip}>
     <span class="head"><i>{kind === 'locked' ? '🔒' : iconOf(t)}</i>{t.mega && <em>★</em>}{at >= 0 && <b class="mark">{MARK[at]}</b>}</span><strong>{t.name}</strong>
-    {kind === 'done' ? <small>개발함</small> : got ? <><Bar value={got / need} kind={at === 0 ? 'full' : 'halt'} /><small>{num(got)} / {num(need)}</small></> : <small>{num(need)}</small>}
-    {ratio !== undefined && ratio < 1 && <small class="warn">쌓임 {Math.round(ratio * 100)}%</small>}
-    <span class="icons">{t.unlock?.map(([id, tier]) => <Mini key={id + tier} body={() => facilityTip(facilityDef(id, tier), null, tier)}>{facilityDef(id).icon}{facilityDef(id).up ? <sub>{tier}</sub> : null}</Mini>)}{t.policy && <Mini body={() => <div>정책을 엽니다. {t.text}</div>}>📜</Mini>}
-      <span class="links">{needs.map((id) => <Mini key={id} cls={has(g, id) ? 'ok' : 'no'} body={() => <TechTip t={techById.get(id)!} income={income} />}>◂</Mini>)}{after.map((x) => <Mini key={x.id} body={() => <TechTip t={x} income={income} />}>▸</Mini>)}</span></span></button>;
+    {kind === 'done' ? <small>개발함</small> : got ? <><Bar value={got / need} kind={at === 0 ? 'full' : 'halt'} /><small>{num(got)} / {num(need)}</small></> : null}
+    {kind !== 'done' && (!got || ratio !== undefined && ratio < 1) && <small>{!got && num(need)}{ratio !== undefined && ratio < 1 && <span class="warn">{got ? '' : ' · '}쌓임 {Math.round(ratio * 100)}%</span>}</small>}
+    <span class="gives">{t.unlock?.map(([id, tier]) => <Hint key={id + tier} body={() => facilityTip(facilityDef(id, tier), null, tier)}>{unlockName(id, tier)}</Hint>)}{t.mega?.map((m) => <span key={m} class="hint star">★ {MEGA[m]}</span>)}{!t.unlock && <span class="hint">{t.policy ? '📜 ' : ''}{textOf(t)}</span>}</span>
+    {needs.length > 0 && <span class="ties"><em>필요 기술</em>{needs.map((id) => <Hint key={id} cls={has(g, id) ? 'ok' : 'no'} body={() => <TechTip t={techById.get(id)!} income={income} />}>{has(g, id) ? '✓' : '✕'} {techById.get(id)!.name}</Hint>)}</span>}
+    {after.length > 0 && <span class="ties"><em>다음 기술</em>{after.map((x) => <Hint key={x.id} body={() => <TechTip t={x} income={income} />}>▸ {x.name}</Hint>)}</span>}</button>;
 }
 function Repeats({ f, income }: { f: Field; income: Income }) {
   const g = state(), open = allDone(g, f), list = choices(g, f);

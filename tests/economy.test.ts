@@ -98,3 +98,12 @@ test('자원이 모두 바닥나도 값이 깨지지 않고 음수가 없다', (
   for (const id of RESOURCE_IDS) { expect(Number.isFinite(c.stock[id])).toBe(true); expect(c.stock[id]).toBeGreaterThanOrEqual(0); }
   expect(c.people).toBeGreaterThanOrEqual(0);
 });
+
+test('가득 찬 자원은 가동률 100%일 때의 증감을 따로 알려 준다', () => {
+  const { s, c } = start(), r = computeMonth(s, c);
+  for (const id of RESOURCE_IDS) if (r.after[id] < r.caps[id] - 0.5) expect(r.free[id]).toBeCloseTo(r.produced[id] - r.consumed[id], 1);
+  c.stock.energy = r.caps.energy;
+  const full = computeMonth(s, c);
+  expect(full.after.energy).toBeCloseTo(full.caps.energy, 0);
+  expect(full.free.energy).toBeGreaterThanOrEqual(full.after.energy - c.stock.energy - 1e-6);
+});

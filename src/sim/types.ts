@@ -84,7 +84,7 @@ interface MissionBase {
 export interface Late { days: number; left: number; why: string }
 export interface BuildMission extends MissionBase { kind: 'build'; type: string; tier?: number; tile: number; late?: Late }
 export interface DemolishMission extends MissionBase { kind: 'demolish'; facilityId: number; type: string; tier?: number; tile: number }
-export interface ThawMission extends MissionBase { kind: 'thaw'; people: number }
+export interface ThawMission extends MissionBase { kind: 'thaw'; people: number; /** 깨어나면 바로 보낼 거점 */ to?: number }
 /** 옮겨 짓기: from에 있던 시설을 tile로 */
 export interface MoveMission extends MissionBase { kind: 'move'; facilityId: number; type: string; tier?: number; from: number; tile: number; late?: Late }
 export interface RepairMission extends MissionBase { kind: 'repair'; facilityId: number; type: string; tier?: number; tile: number }

@@ -2,7 +2,7 @@ import { factor } from '../src/sim/effects';
 import { expect, test } from 'vitest';
 import { entries, facilityDef } from '../src/sim/data';
 import { bodiesOf, bodyOf, finishOrbit } from '../src/sim/explore';
-import { abandonProblem, cancelMission, orderFrame, orderScrap, orderShipBuild } from '../src/sim/missions';
+import { abandonProblem, cancelMission, orderFrame, orderScrap, orderShipBuild, orderThaw } from '../src/sim/missions';
 import { drivenBy, driverOf, voyageDays, voyageFuel } from '../src/sim/ships';
 import { cellCount, controlFactor, orbitCells, portOf, ringOf, siteOf } from '../src/sim/site';
 import { abandonColony, foundColony, makeFacility, newGame, recommendSite } from '../src/sim/state';
@@ -233,3 +233,28 @@ test('아무 수송이나 섞어 보내고 취소해도 배, 드론, 화물이 �
   }
   expect(opened).toBeGreaterThan(0);
 }, 60000);
+
+test('가진 것보다 많이 싣는 수송도 만들 수 있고, 모이면 떠난다', () => {
+  const { s, home, main } = start(), cargo = { ...emptyCargo(), goods: { metal: 200 } };
+  main.stock.metal = 0; home.stock.metal = 50;
+  const when = [{ kind: 'stock' as const, colony: main.id, resource: 'metal' as const, op: 'le' as const, value: 1000, pct: false }];
+  expect(orderTransport(s, { from: home.id, to: main.id, cargo, shuttles: 1, order: order({ times: 1, when }) })).toBeNull();
+  const m = s.missions.find((x) => x.kind === 'transport')!;
+  expect(m.missing.join()).toMatch(/금속/);
+  home.stock.metal = 1000;
+  run(s, 31, () => m.kind === 'transport' && m.rounds === 1);
+  expect(m.kind === 'transport' && m.rounds).toBe(1);
+  expect(main.stock.metal).toBeLessThan(1000);
+});
+test('해동한 사람을 깨어나는 날 바로 다른 거점으로 보낸다', () => {
+  const { s, home, main } = start(), from = main.people, to = home.people;
+  s.accident = 0; stock(main, 900);
+  expect(orderThaw(s, main, 500, home.id)).toBeNull();
+  const sent = () => s.missions.find((x) => x.kind === 'transport');
+  run(s, 200, () => { stock(main, 900); return !!sent(); });
+  const m = sent()!;
+  expect(m.kind === 'transport' && [m.to, m.cargo.people]).toEqual([home.id, 5]);
+  run(s, 60, () => { stock(main, 900); return !s.missions.some((x) => x.kind === 'transport'); });
+  expect(home.people).toBeGreaterThanOrEqual(to + 5);
+  expect(main.people).toBeLessThanOrEqual(from + 1);
+});
