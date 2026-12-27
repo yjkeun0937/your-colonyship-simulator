@@ -43,6 +43,17 @@ const SIDES = [[1, 0, 1, 2], [0, -1, 0, 1], [-1, -1, 5, 0], [-1, 0, 4, 5], [-1, 
 /** 특이 지형을 알리는 점의 색 */
 export const FEATURE_DOT = '#ffe14d';
 export const SIGN_COLOR: Record<string, string> = { 방사선: '#d7f05a', 중력: '#d59bff', 수분: '#7fd0ff' };
+/** 지상 조사를 하지 않은 칸을 덮는 무늬. 칸 경계와 상관없이 이어지고 지도와 함께 움직인다 */
+function veilOf(ctx: CanvasRenderingContext2D, W: number, dpr: number, dx: number, dy: number) {
+  const style = (window as unknown as { veil?: string }).veil ?? 'hatch', side = W / Math.max(1, Math.round(W / (style === 'scan' ? 5 : 8))), n = Math.max(3, Math.round(side * dpr)), c = document.createElement('canvas'), x = c.getContext('2d')!;
+  c.width = c.height = n; x.fillStyle = 'rgba(10,16,24,.2)'; x.fillRect(0, 0, n, n); x.fillStyle = x.strokeStyle = 'rgba(8,13,20,.62)';
+  if (style === 'scan') x.fillRect(0, 0, n, n * 0.45);
+  else if (style === 'dots') for (const [a, b] of [[0.25, 0.25], [0.75, 0.75]]) { x.beginPath(); x.arc(a * n, b * n, n * 0.17, 0, 7); x.fill(); }
+  else { x.lineWidth = n * 0.27; for (const k of [-1, 0, 1]) { x.beginPath(); x.moveTo((k - 0.5) * n, n * 1.5); x.lineTo((k + 1.5) * n, -n * 0.5); x.stroke(); } }
+  const pattern = ctx.createPattern(c, 'repeat')!;
+  pattern.setTransform(new DOMMatrix([side / n, 0, 0, side / n, dx, dy]));
+  return pattern;
+}
 export function MapView(p: MapProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef({ x: 0, y: 0, size: 0, hover: -1, drag: null as null | { x: number; y: number; moved: boolean; button: number }, w: 0, h: 0 });
@@ -82,7 +93,7 @@ export function MapView(p: MapProps) {
     };
     const y0 = Math.max(0, Math.floor((v.y - v.h / 2) / H - 1)), y1 = Math.min(s.h - 1, Math.ceil((v.y + v.h / 2) / H + 1));
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const top: (() => void)[] = [];
+    const top: (() => void)[] = [], veil = q.known && !metric ? veilOf(ctx, W, dpr, v.w / 2 - v.x, v.h / 2 - v.y) : null, dark = (i: number) => !!veil && !q.known!.has(i);
     for (let y = y0; y <= y1; y++) {
       const shift = y % 2 ? 0.5 : 0;
       const x0 = Math.floor((v.x - v.w / 2) / W - shift - 1), x1 = Math.ceil((v.x + v.w / 2) / W - shift + 1);
@@ -95,7 +106,7 @@ export function MapView(p: MapProps) {
         if (blocked) color = NONE;
         else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (NONE) : colorOf(bands, val);
         // 지형 지도는 그림 타일, 히트맵은 흰 선 무늬 위에 구간 색을 비치게 덮는다
-        if (!color) { if (!drawTile(ctx, s, i, q.known && !q.known.has(i) ? 'pale' : 'art', cx, cy, W, dpr)) { path(cx, cy, 0.95); ctx.fillStyle = tileColor(s, i); ctx.fill(); } }
+        if (!color) { if (!drawTile(ctx, s, i, dark(i) ? 'pale' : 'art', cx, cy, W, dpr)) { path(cx, cy, 0.95); ctx.fillStyle = tileColor(s, i); ctx.fill(); } if (dark(i)) { path(cx, cy, 1.01); ctx.fillStyle = veil!; ctx.fill(); } }
         else {
           const none = color === NONE;
           path(cx, cy, 0.97); ctx.fillStyle = BASE; ctx.fill();

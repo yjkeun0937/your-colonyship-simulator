@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { hash32, noise3, rng, type Body, type StarSystem, type Surface } from '../world';
-import { Baker, airOf, airShell, baseOf, bodyMaterial, lightsOf, setTint, type Base } from './planet';
+import { Baker, airOf, airShell, baseOf, bodyMaterial, setTint, type Base } from './planet';
 
 /** 3D 항성계 (13.7). 천체를 겹치지 않게 펼쳐 놓으므로 거리와 크기는 실제 비율이 아니다 */
 export interface Placed { body: Body; radius: number; /** 별 또는 모행성에서의 거리 */ orbit: number }
@@ -67,7 +67,7 @@ export class SystemScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private view = new THREE.PerspectiveCamera(38, 1, 0.5, 2000);
-  private meshes = new Map<string, { mesh: THREE.Mesh; skin: string; at: THREE.Vector3; ring?: THREE.Object3D; item: Placed; air?: THREE.Mesh; lit: string; baked: { dispose(): void }[] }>();
+  private meshes = new Map<string, { mesh: THREE.Mesh; skin: string; at: THREE.Vector3; ring?: THREE.Object3D; item: Placed; air?: THREE.Mesh; lit: string; lamps?: THREE.WebGLRenderTarget; baked: { dispose(): void }[] }>();
   private rings: THREE.Object3D[] = [];
   private beltDots: { dots: THREE.Points; au: number }[] = [];
   private lines: { body: THREE.Mesh; arrows: THREE.Mesh[] }[] = [];
@@ -132,7 +132,7 @@ export class SystemScene {
   look(id: string, l: Look) {
     const m = this.meshes.get(id)!, b = m.item.body, known = l.stage === 2 && (l.surface || b.type === 'gas'), skin = `${b.seed}|${b.id}|${known ? 'map' : 'vague'}`;
     const u = (m.mesh.material as THREE.ShaderMaterial).uniforms, lit = known && l.surface && l.lit?.length ? l.lit.join() : '';
-    if (m.lit !== lit) { m.lit = lit; u.lamps.value?.dispose(); u.lamps.value = lit ? lightsOf(l.surface!, l.lit!) : null; u.hasLamps.value = lit ? 1 : 0; }
+    if (m.lit !== lit) { m.lit = lit; m.lamps?.dispose(); m.lamps = lit ? this.baker.lamps(l.surface!, l.lit!) : undefined; u.lamps.value = m.lamps?.texture ?? null; u.hasLamps.value = lit ? 1 : 0; }
     if (m.skin === skin) return;
     m.skin = skin;
     const rough = known && b.type === 'gas' ? skin : `${b.seed}|${b.id}|vague`;
@@ -240,7 +240,7 @@ export class SystemScene {
     for (let k = used; k < this.ships.length; k++) this.ships[k].visible = false;
   }
   dispose() {
-    for (const m of this.meshes.values()) { for (const x of m.baked) x.dispose(); (m.mesh.material as THREE.ShaderMaterial).uniforms.lamps.value?.dispose(); }
+    for (const m of this.meshes.values()) { for (const x of m.baked) x.dispose(); m.lamps?.dispose(); }
     this.baker.dispose();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshLambertMaterial | undefined; mat?.map?.dispose(); mat?.dispose?.(); });
     this.renderer.dispose();

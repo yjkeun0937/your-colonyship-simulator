@@ -129,6 +129,33 @@ void main() {
   float edge = mix(0.6, 0.36, cover);
   color = vec4(vec3(smoothstep(edge, edge + mix(0.24, 0.3, thick), n) * mix(0.78, 1.0, fbm(d * 26.0, 4))), 1.0);
 }`;
+/** 밤 조명 굽기: 밑그림을 노이즈로 뜯어 시가지의 불규칙한 가장자리와 밀도 차이를 만들고, 그 밀도만큼 불빛을 뿌린다 */
+const LAMPS = `precision highp float; precision highp int;
+in vec2 at; layout(location = 0) out vec4 color; uniform sampler2D town; uniform float step1; uniform int seed;
+${NOISE}
+/** 칸마다 불빛 하나. 밀도 p가 높을수록 켜진 칸이 많다 */
+float dots(vec3 d, float size, float p) {
+  vec3 q = d / size; ivec3 i = ivec3(floor(q)); float v = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+    ivec3 c = i + ivec3(x, y, z); if (cell(c) > p) continue;
+    vec3 o = vec3(c) + 0.2 + 0.6 * vec3(cell(c + 211), cell(c + 503), cell(c + 807)); float t = length(q - o), k = cell(c + 1301);
+    v += exp(-t * t * 9.0) * (0.25 + 1.5 * k * k * k);
+  }
+  return v;
+}
+void main() {
+  vec3 d = facing(at); color = vec4(0.0, 0.0, 0.0, 1.0);
+  if (texture(town, at).r + texture(town, at + vec2(0.012, 0.0)).r + texture(town, at - vec2(0.012, 0.0)).r + texture(town, at + vec2(0.0, 0.012)).r + texture(town, at - vec2(0.0, 0.012)).r < 0.002) return;
+  vec3 p = d * 1.6 / step1, w = normalize(d + step1 * 0.95 * (vec3(fbm(p, 7), fbm(p + 21.3, 7), fbm(p + 47.9, 7)) - 0.5) * 2.0);
+  float base = texture(town, place(w)).r, rough = fbm(d * 4.5 / step1 + 3.0, 7);
+  float dense = clamp(base * 1.5 + (rough - 0.5) * 2.4 * smoothstep(0.0, 0.3, base) - 0.1, 0.0, 1.0);
+  // 도심에서 뻗는 길: 노이즈의 능선을 따라 가는 줄이 이어진다
+  float road = smoothstep(0.8, 0.97, 1.0 - abs(noise(d * 3.4 / step1 + 5.0) * 2.0 - 1.0) * 1.7) * smoothstep(0.03, 0.22, base), street = smoothstep(0.62, 0.95, 1.0 - abs(noise(d * 15.0 / step1) * 2.0 - 1.0) * 1.7);
+  float fill = dense * dense, v = dots(d, 0.0034, 0.02 * step(0.02, base) + fill * 0.55 + road * 0.3) * 0.75 + dots(d, 0.0062, fill * 0.4) * 0.6 + dots(d, 0.0115, fill * fill * 0.45) * 0.55;
+  v += fill * (0.1 + 0.3 * street) + pow(dense, 5.0) * 0.4 + road * 0.07;
+  vec3 warm = mix(vec3(1.0, 0.56, 0.24), vec3(1.0, 0.84, 0.58), clamp(dense * 0.9 + v * 0.25, 0.0, 1.0));
+  color = vec4(pow(clamp(warm * v, 0.0, 1.0), vec3(0.62)) , 1.0);
+}`;
 /** 굽는 동안에만 쓰는 화면 하나 */
 export class Baker {
   private scene = new THREE.Scene(); private eye = new THREE.Camera(); private quad: THREE.Mesh;
@@ -149,27 +176,32 @@ export class Baker {
     return out;
   }
   clouds(b: Body, air: Air, w: number) { return this.run(CLOUDS, { seed: { value: hash32(b.seed, 'cloud') | 0 }, cover: { value: air.cover }, thick: { value: air.haze > 0.2 ? 1 : 0 } }, w, 1); }
+  /** 시설이 있는 타일의 밤 조명 */
+  lamps(s: Surface, tiles: number[]) {
+    const town = townOf(s, tiles), out = this.run(LAMPS, { town: { value: town }, step1: { value: Math.PI / s.h }, seed: { value: hash32(s.body.seed, 'light') | 0 } }, 4096, 1);
+    town.dispose();
+    return out;
+  }
   dispose() { this.quad.geometry.dispose(); }
 }
 
-/** 시설이 있는 타일의 밤 조명. 타일 안에 불빛을 흩뿌리고 은은한 빛으로 묶는다 */
-export function lightsOf(s: Surface, tiles: number[]) {
-  const W = 4096, H = 2048, c = document.createElement('canvas'), x = c.getContext('2d')!, r = Math.PI / s.h / 2;
+/** 밤 조명의 밑그림: 시설마다 크기와 세기가 다른 번진 점. 시설이 모이면 겹쳐서 도심이 된다 */
+function townOf(s: Surface, tiles: number[]) {
+  const W = 2048, H = 1024, c = document.createElement('canvas'), x = c.getContext('2d')!, r = H / s.h / 2;
   c.width = W; c.height = H; x.fillStyle = '#000'; x.fillRect(0, 0, W, H); x.globalCompositeOperation = 'lighter';
   for (const i of tiles) {
-    const y = Math.floor(i / s.w), lat = latOfRow(y, s.h), lon = 2 * Math.PI * (i % s.w + (y % 2 ? 1 : 0.5)) / s.w, wide = 1 / Math.max(0.06, Math.cos(lat)), roll = rng(hash32(s.body.seed, `${i}`), 'light');
+    const y = Math.floor(i / s.w), lat = latOfRow(y, s.h), wide = 1 / Math.max(0.06, Math.cos(lat)), roll = rng(hash32(s.body.seed, `${i}`), 'light');
+    // 작은 마을이 많고 큰 도시는 드물다
+    const big = roll() ** 2, R = r * (0.75 + 1.35 * big), power = 0.38 + 0.4 * big, px = (i % s.w + (y % 2 ? 1 : 0.5)) / s.w * W + (roll() - 0.5) * r * 0.7 * wide, py = (0.5 - lat / Math.PI) * H + (roll() - 0.5) * r * 0.7;
     for (const turn of [-W, 0, W]) {
-      const px = lon / 2 / Math.PI * W + turn, py = (0.5 - lat / Math.PI) * H, R = r / Math.PI * H;
-      if (px < -R * wide * 2 || px > W + R * wide * 2) continue;
-      x.save(); x.translate(px, py); x.scale(wide, 1);
-      const g = x.createRadialGradient(0, 0, 0, 0, 0, R * 1.7);
-      g.addColorStop(0, 'rgba(255,176,96,.3)'); g.addColorStop(0.5, 'rgba(255,160,80,.17)'); g.addColorStop(1, 'rgba(255,150,60,0)');
-      x.fillStyle = g; x.fillRect(-R * 2, -R * 2, R * 4, R * 4);
-      for (let k = 0; k < 90; k++) { const a = roll() * Math.PI * 2, d = R * 0.98 * Math.sqrt(roll()), q = 0.4 + roll() ** 3 * 1.7; x.fillStyle = `rgba(255,${205 + Math.floor(roll() * 45)},${130 + Math.floor(roll() * 90)},${0.5 + roll() * 0.5})`; x.beginPath(); x.arc(Math.cos(a) * d, Math.sin(a) * d, q, 0, 7); x.fill(); }
-      x.restore();
+      if (px + turn < -R * wide || px + turn > W + R * wide) continue;
+      x.save(); x.translate(px + turn, py); x.scale(wide, 1);
+      const g = x.createRadialGradient(0, 0, 0, 0, 0, R);
+      for (const [at, a] of [[0, 1], [0.25, 0.72], [0.5, 0.36], [0.75, 0.12], [1, 0]]) g.addColorStop(at, `rgba(255,255,255,${a * power})`);
+      x.fillStyle = g; x.fillRect(-R, -R, R * 2, R * 2); x.restore();
     }
   }
-  const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
   return t;
 }
 
