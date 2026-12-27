@@ -43,13 +43,12 @@ const SIDES = [[1, 0, 1, 2], [0, -1, 0, 1], [-1, -1, 5, 0], [-1, 0, 4, 5], [-1, 
 /** 특이 지형을 알리는 점의 색 */
 export const FEATURE_DOT = '#ffe14d';
 export const SIGN_COLOR: Record<string, string> = { 방사선: '#d7f05a', 중력: '#d59bff', 수분: '#7fd0ff' };
-/** 지상 조사를 하지 않은 칸을 덮는 무늬. 칸 경계와 상관없이 이어지고 지도와 함께 움직인다 */
+/** 지상 조사를 하지 않은 칸을 덮는 빗금 (13.6). 칸 경계와 상관없이 이어지고 지도와 함께 움직인다 */
 function veilOf(ctx: CanvasRenderingContext2D, W: number, dpr: number, dx: number, dy: number) {
-  const style = (window as unknown as { veil?: string }).veil ?? 'hatch', side = W / Math.max(1, Math.round(W / (style === 'scan' ? 5 : 8))), n = Math.max(3, Math.round(side * dpr)), c = document.createElement('canvas'), x = c.getContext('2d')!;
-  c.width = c.height = n; x.fillStyle = 'rgba(10,16,24,.2)'; x.fillRect(0, 0, n, n); x.fillStyle = x.strokeStyle = 'rgba(8,13,20,.62)';
-  if (style === 'scan') x.fillRect(0, 0, n, n * 0.45);
-  else if (style === 'dots') for (const [a, b] of [[0.25, 0.25], [0.75, 0.75]]) { x.beginPath(); x.arc(a * n, b * n, n * 0.17, 0, 7); x.fill(); }
-  else { x.lineWidth = n * 0.27; for (const k of [-1, 0, 1]) { x.beginPath(); x.moveTo((k - 0.5) * n, n * 1.5); x.lineTo((k + 1.5) * n, -n * 0.5); x.stroke(); } }
+  const side = W / Math.max(1, Math.round(W / 8)), n = Math.max(3, Math.round(side * dpr)), c = document.createElement('canvas'), x = c.getContext('2d')!;
+  c.width = c.height = n; x.fillStyle = 'rgba(10,16,24,.2)'; x.fillRect(0, 0, n, n); x.strokeStyle = 'rgba(8,13,20,.62)';
+  x.lineWidth = n * 0.27;
+  for (const k of [-1, 0, 1]) { x.beginPath(); x.moveTo((k - 0.5) * n, n * 1.5); x.lineTo((k + 1.5) * n, -n * 0.5); x.stroke(); }
   const pattern = ctx.createPattern(c, 'repeat')!;
   pattern.setTransform(new DOMMatrix([side / n, 0, 0, side / n, dx, dy]));
   return pattern;
