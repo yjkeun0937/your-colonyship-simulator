@@ -250,6 +250,7 @@ test('해동한 사람을 깨어나는 날 바로 다른 거점으로 보낸다'
   const { s, home, main } = start(), from = main.people, to = home.people;
   s.accident = 0; stock(main, 900);
   expect(orderThaw(s, main, 500, home.id)).toBeNull();
+  expect(abandonProblem(s, { ...home, people: 0, facilities: [] })).toMatch(/해동한 사람/);
   const sent = () => s.missions.find((x) => x.kind === 'transport');
   run(s, 200, () => { stock(main, 900); return !!sent(); });
   const m = sent()!;
