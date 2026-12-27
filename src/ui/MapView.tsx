@@ -95,7 +95,7 @@ export function MapView(p: MapProps) {
         if (blocked) color = NONE;
         else if (values) color = Number.isNaN(val) || val === 0 && metric !== 'temp' ? (NONE) : colorOf(bands, val);
         // 지형 지도는 그림 타일, 히트맵은 흰 선 무늬 위에 구간 색을 비치게 덮는다
-        if (!color) { if (!drawTile(ctx, s, i, 'art', cx, cy, W, dpr)) { path(cx, cy, 0.95); ctx.fillStyle = tileColor(s, i); ctx.fill(); } }
+        if (!color) { if (!drawTile(ctx, s, i, q.known && !q.known.has(i) ? 'pale' : 'art', cx, cy, W, dpr)) { path(cx, cy, 0.95); ctx.fillStyle = tileColor(s, i); ctx.fill(); } }
         else {
           const none = color === NONE;
           path(cx, cy, 0.97); ctx.fillStyle = BASE; ctx.fill();

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { hash32, noise3, rng, rowOfLat, type Body, type StarSystem, type Surface } from '../world';
-import { tileColor } from './tiles';
+import { hash32, noise3, rng, type Body, type StarSystem, type Surface } from '../world';
+import { Baker, airOf, airShell, baseOf, bodyMaterial, lightsOf, setTint, type Base } from './planet';
 
 /** 3D 항성계 (13.7). 천체를 겹치지 않게 펼쳐 놓으므로 거리와 크기는 실제 비율이 아니다 */
 export interface Placed { body: Body; radius: number; /** 별 또는 모행성에서의 거리 */ orbit: number }
@@ -49,12 +49,10 @@ function gasSkin(b: Body) {
     return mix(mix(c0, c1, band), c2, fine * 0.35 + Math.max(0, Math.abs(lat) - 1.1));
   });
 }
-function mapSkin(s: Surface) {
-  const colors = Array.from({ length: s.N }, (_, i) => rgb(tileColor(s, i)));
-  return paint(512, 256, (lat, lon) => { const y = rowOfLat(lat, s.h); return colors[y * s.w + Math.floor(lon / Math.PI / 2 * s.w - (y % 2 ? 0.5 : 0) + s.w) % s.w]; });
-}
+/** 타일을 섞은 밑그림. 만드는 데 시간이 걸려 화면을 다시 열어도 그대로 쓴다 */
+const bases = new Map<string, Base>();
 const skins = new Map<string, HTMLCanvasElement>();
-export interface Look { stage: number; surface: Surface | null }
+export interface Look { stage: number; surface: Surface | null; /** 밤에 불을 밝힐 타일 */ lit?: number[] }
 /** 탐사선과 화물선이 지나는 길. 반복 수송은 배가 없을 때도 화살표를 보여 준다 */
 export interface Route { from: string; to: string; ships: { share: number; tier: number }[]; width: number; kind: 'probe' | 'ship'; repeat?: boolean }
 /** 천체의 화면 좌표. 이름표와 테두리는 HTML로 그 위에 놓는다 */
@@ -69,7 +67,7 @@ export class SystemScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private view = new THREE.PerspectiveCamera(38, 1, 0.5, 2000);
-  private meshes = new Map<string, { mesh: THREE.Mesh; skin: string; at: THREE.Vector3; ring?: THREE.Object3D; item: Placed }>();
+  private meshes = new Map<string, { mesh: THREE.Mesh; skin: string; at: THREE.Vector3; ring?: THREE.Object3D; item: Placed; air?: THREE.Mesh; lit: string; baked: { dispose(): void }[] }>();
   private rings: THREE.Object3D[] = [];
   private beltDots: { dots: THREE.Points; au: number }[] = [];
   private lines: { body: THREE.Mesh; arrows: THREE.Mesh[] }[] = [];
@@ -78,11 +76,15 @@ export class SystemScene {
   /** 밤쪽도 알아볼 수 있게 보는 쪽에서 비추는 약한 빛 */
   private lamp = new THREE.DirectionalLight('#cfe0ff', 0.9);
   private plan: ReturnType<typeof layout>;
+  /** 아직 굽지 않은 천체. 한 번에 하나씩 구워 화면이 멈추지 않게 한다 */
+  private todo = new Map<string, Surface>();
+  private baker: Baker;
   private glow: THREE.Texture;
   private w = 1; private h = 1;
   constructor(canvas: HTMLCanvasElement, private sys: StarSystem) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+    this.baker = new Baker(this.renderer);
     this.scene.background = new THREE.Color('#070c13');
     this.plan = layout(sys);
     if (shownWorld !== sys) { shownWorld = sys; this.reset(); }
@@ -118,23 +120,43 @@ export class SystemScene {
       this.scene.add(dots); this.beltDots.push({ dots, au: body.au });
     }
     for (const item of this.plan.placed.values()) {
-      const { body, radius, orbit } = item, geometry = body.kind === 'asteroid' ? rock(body, radius) : new THREE.SphereGeometry(radius, 48, 32);
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial());
+      const { body, radius, orbit } = item, geometry = body.kind === 'asteroid' ? rock(body, radius) : new THREE.SphereGeometry(radius, 96, 64);
+      const mesh = new THREE.Mesh(geometry, bodyMaterial());
       this.scene.add(mesh);
       let ring: THREE.Object3D | undefined;
       if (body.kind !== 'asteroid') { ring = this.circle(orbit, body.kind === 'moon' ? '#22303f' : '#34485e'); this.scene.add(ring); this.rings.push(ring); }
-      this.meshes.set(body.id, { mesh, skin: '', at: new THREE.Vector3(), ring, item });
+      this.meshes.set(body.id, { mesh, skin: '', at: new THREE.Vector3(), ring, item, lit: '', baked: [] });
     }
   }
   /** 공개 단계에 따라 천체의 모습을 바꾼다 */
   look(id: string, l: Look) {
     const m = this.meshes.get(id)!, b = m.item.body, known = l.stage === 2 && (l.surface || b.type === 'gas'), skin = `${b.seed}|${b.id}|${known ? 'map' : 'vague'}`;
+    const u = (m.mesh.material as THREE.ShaderMaterial).uniforms, lit = known && l.surface && l.lit?.length ? l.lit.join() : '';
+    if (m.lit !== lit) { m.lit = lit; u.lamps.value?.dispose(); u.lamps.value = lit ? lightsOf(l.surface!, l.lit!) : null; u.hasLamps.value = lit ? 1 : 0; }
     if (m.skin === skin) return;
     m.skin = skin;
-    if (!skins.has(skin)) skins.set(skin, b.type === 'gas' ? gasSkin(b) : known ? mapSkin(l.surface!) : vagueSkin(b));
-    const material = m.mesh.material as THREE.MeshLambertMaterial, map = new THREE.CanvasTexture(skins.get(skin)!);
-    map.colorSpace = THREE.SRGBColorSpace; map.wrapS = THREE.RepeatWrapping;
-    material.map?.dispose(); material.map = map; material.color.set(known ? '#ffffff' : '#8a8f96'); material.needsUpdate = true;
+    const rough = known && b.type === 'gas' ? skin : `${b.seed}|${b.id}|vague`;
+    if (!skins.has(rough)) skins.set(rough, b.type === 'gas' ? gasSkin(b) : vagueSkin(b));
+    const map = new THREE.CanvasTexture(skins.get(rough)!);
+    map.wrapS = THREE.RepeatWrapping; map.anisotropy = 8;
+    u.skin.value = map; u.dim.value = known ? 1 : 0.35; m.baked.push(map);
+    if (!known) return;
+    const air = airOf(b);
+    if (air) { m.air = airShell(m.item.radius, air); this.scene.add(m.air); setTint(u.airTint.value, air.tint); setTint(u.cloudTint.value, air.cloud); u.haze.value = air.haze; u.rim.value = air.rim; }
+    if (l.surface) this.todo.set(id, l.surface);
+  }
+  /** 기다리는 천체 하나의 고화질 표면과 구름을 굽는다. 더 남았으면 true */
+  bake() {
+    const next = [...this.todo].sort(([a], [b]) => Number(b === camera.focus) - Number(a === camera.focus) || this.meshes.get(b)!.item.radius - this.meshes.get(a)!.item.radius)[0];
+    if (!next) return false;
+    const [id, surface] = next, m = this.meshes.get(id)!, b = m.item.body, u = (m.mesh.material as THREE.ShaderMaterial).uniforms, air = airOf(b), big = m.item.radius > 2;
+    this.todo.delete(id);
+    if (!bases.has(m.skin)) bases.set(m.skin, baseOf(surface));
+    const ground = this.baker.ground(b, bases.get(m.skin)!, big ? 4096 : 2048);
+    for (const x of m.baked) x.dispose();
+    m.baked = [ground]; u.skin.value = ground.textures[0]; u.bump.value = ground.textures[1]; u.hasBump.value = 1;
+    if (air?.cover) { const cloud = this.baker.clouds(b, air, 2048); m.baked.push(cloud); u.cloud.value = cloud.texture; u.hasCloud.value = 1; }
+    return true;
   }
   /** day = 공전 날짜, spin = 자전을 보여 줄 초 */
   render(day: number, routes: Route[], crafts: Craft[], spots: (list: Spot[]) => void) {
@@ -144,7 +166,9 @@ export class SystemScene {
       const { body, orbit } = m.item;
       // 위성의 실제 주기는 며칠이라 빠른 배속에서 눈으로 좇을 수 없다. 화면에서는 늦춰 돌린다
       if (body.kind === 'moon') { const home = this.meshes.get(body.parent!)!.at, a = body.phase + 2 * Math.PI * day / (40 * orbit ** 0.8); m.at.set(home.x + Math.cos(a) * orbit, 0, home.z - Math.sin(a) * orbit); m.ring?.position.copy(home); }
-      m.mesh.position.copy(m.at); m.mesh.rotation.y = day * 0.012 + body.phase;
+      m.mesh.position.copy(m.at); m.mesh.rotation.y = day * 0.012 + body.phase; m.air?.position.copy(m.at);
+      // 구름은 땅과 다른 빠르기로 돈다
+      (m.mesh.material as THREE.ShaderMaterial).uniforms.drift.value = day * 0.005;
     }
     for (const b of this.beltDots) b.dots.rotation.y = 2 * Math.PI * day / (360 * Math.sqrt(b.au ** 3 / mass));
     this.drawRoutes(routes); this.drawCrafts(day, crafts);
@@ -216,6 +240,8 @@ export class SystemScene {
     for (let k = used; k < this.ships.length; k++) this.ships[k].visible = false;
   }
   dispose() {
+    for (const m of this.meshes.values()) { for (const x of m.baked) x.dispose(); (m.mesh.material as THREE.ShaderMaterial).uniforms.lamps.value?.dispose(); }
+    this.baker.dispose();
     this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshLambertMaterial | undefined; mat?.map?.dispose(); mat?.dispose?.(); });
     this.renderer.dispose();
   }
