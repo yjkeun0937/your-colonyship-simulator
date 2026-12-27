@@ -35,7 +35,8 @@ test('광산과 제련소는 모든 티어의 건설 비용이 절반이다', ()
 test('나머지 초반 시설은 1티어만 금속이 싸고 높은 티어의 비용은 그대로다', () => {
   expect(facilityDef('house').cost).toEqual({ metal: 250, polymer: 100 });
   expect(facilityDef('house', 2).cost.metal).toBe(550);
-  expect(facilityDef('lab').cost).toEqual({ metal: 500, polymer: 150, precision: 450 });
+  expect(facilityDef('lab').cost).toEqual({ metal: 500, polymer: 150, precision: 150 });
+  expect([1, 2, 3].map((t) => facilityDef('lab', t).research)).toEqual([20, 40, 60]);
   expect(facilityDef('reactor1').cost.metal).toBe(700);
 });
 test('중합체와 부품은 바닥나도 만드는 공장을 다시 지을 수 있다', () => {
