@@ -10,7 +10,15 @@ import type { Amounts, AxisName, FacilityDef, Field, MegaId, ResourceDef, Resour
 export const RESOURCES = resourcesJson as ResourceDef[];
 export const RESOURCE_IDS = RESOURCES.map((r) => r.id);
 export const resource = Object.fromEntries(RESOURCES.map((r) => [r.id, r])) as Record<ResourceId, ResourceDef>;
-export const FACILITIES = facilitiesJson as unknown as FacilityDef[];
+const round50 = (v: number) => Math.round(v / 50) * 50;
+/** 초반 시설은 1티어만 싸다 (7.4). 개척선 전용 시설은 짓지 않으므로 그대로 둔다 */
+function priced(def: FacilityDef): FacilityDef {
+  const off = def.place === 'ship' ? undefined : (rulesJson.tiers.first as Record<string, Amounts>)[def.tech];
+  if (!off && !def.first) return def;
+  const cost = Object.fromEntries((Object.entries(def.cost) as [ResourceId, number][]).map(([r, v]) => [r, def.first?.[r] ?? round50(v * (off?.[r] ?? 1))]).filter(([, v]) => v)) as Amounts;
+  return { ...def, cost, full: def.cost };
+}
+export const FACILITIES = (facilitiesJson as unknown as FacilityDef[]).map(priced);
 /** 기술 (10.10). 배열의 순서가 분야마다의 기본 줄 순서다 */
 export interface TechDef { id: string; field: Field; stage: number; name: string; text: string; /** 이 출발 연도부터 가지고 시작 */ have?: number; unlock?: [string, number][]; effects?: [string, number][]; mega?: string[]; rings?: number; ship?: number; needs?: string[]; order?: 'energy' | 'all'; policy?: string[] }
 /** 아직 만들지 않은 시설을 여는 줄은 뺀다 */
@@ -22,7 +30,6 @@ export interface MegaDef { id: MegaId; name: string; icon: string; where: 'orbit
 export const MEGA = megaJson as unknown as { prep: MegaStage; ark: { cargo: Amounts; sizes: { name: string; units: number; k: number }[] }; share: number[]; list: MegaDef[] };
 export const megaDef = (id: MegaId) => MEGA.list.find((x) => x.id === id)!;
 const byId = new Map(FACILITIES.map((f) => [f.id, f])), tiered = new Map<string, FacilityDef>();
-const round50 = (v: number) => Math.round(v / 50) * 50;
 /** 시설의 값. 티어를 주면 그 티어의 비용과 입출력이다 (7.4, 10.2) */
 export function facilityDef(id: string, tier = 1): FacilityDef {
   const def = byId.get(id);
@@ -31,7 +38,7 @@ export function facilityDef(id: string, tier = 1): FacilityDef {
   const key = `${id}|${tier}`, old = tiered.get(key);
   if (old) return old;
   const T = RULES.tiers, i = tier - 1, center = !!def.unique, times = (a: Amounts, k: number) => Object.fromEntries((Object.entries(a) as [ResourceId, number][]).map(([r, v]) => [r, v * k])) as Amounts;
-  const cost: Amounts = Object.fromEntries((Object.entries(def.cost) as [ResourceId, number][]).map(([r, v]) => [r, round50(v * (center ? T.baseCost : T.cost)[i])]));
+  const cost: Amounts = Object.fromEntries((Object.entries(def.full ?? def.cost) as [ResourceId, number][]).map(([r, v]) => [r, round50(v * (center ? T.baseCost : T.cost)[i])]));
   for (const [r, v] of Object.entries((T.extra as unknown as Record<string, Amounts[]>)[def.tech][i]) as [ResourceId, number][]) cost[r] = (cost[r] ?? 0) + v;
   const inputs: Amounts = {};
   for (const [r, v] of Object.entries(def.inputs) as [ResourceId, number][]) { const next = def.later?.[r]; inputs[next?.[0] ?? r] = v * (next?.[1] ?? 1) * T.input[i]; }

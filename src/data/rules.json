@@ -17,7 +17,7 @@
    "goods": 1,
    "water": 0.5
   },
-  "growth": 0.0025,
+  "growth": 0.00125,
   "foodLoss": 0.03,
   "waterLoss": 0.045,
   "idleComfort": 2,
@@ -116,7 +116,7 @@
   ]
  },
  "pods": {
-  "perUnit": 1,
+  "perUnit": 0.5,
   "aging": 0.0005,
   "powerLoss": 0.02,
   "scrap": {
@@ -477,6 +477,11 @@
   }
  },
  "tiers": {
+  "first": {
+    "저테크": {
+      "metal": 0.7
+    }
+  },
   "output": [
    1,
    1.5,
