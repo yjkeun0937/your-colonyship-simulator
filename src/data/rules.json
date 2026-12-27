@@ -99,6 +99,7 @@
  },
  "heat": {
   "radiatorInAir": 0.5,
+  "radiatorInSpace": 3,
   "overheatMonths": 12,
   "stages": [
    {

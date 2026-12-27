@@ -26,6 +26,18 @@ describe('시설 설명의 숫자', () => {
   });
 });
 
+describe('방열 모듈', () => {
+  it('우주에서는 티어마다 지표의 3배를 내보낸다', () => {
+    const s = newGame(WORLD), ship = s.colonies[0], before = computeMonth(s, ship).radiated;
+    ship.facilities.push({ id: 9002, type: 'radiator', tile: 9002, idle: false, demolishing: false, paid: {} });
+    const r = computeMonth(s, ship);
+    expect(r.radiated - before).toBeCloseTo(9 * r.results.get(9002)!.rate, 6);
+    const text = (space: boolean) => [1, 2, 3].map((t) => effectsOf(facilityDef('radiator', t), t, space)[0][1]);
+    expect(text(false)).toEqual(['3', '4.5', '6']);
+    expect(text(true)).toEqual(['9', '13.5', '18']);
+  });
+});
+
 describe('겹쳐도 소용없는 시설', () => {
   it('같은 천체계의 관제소를 지었거나 지을 예정이면 찾는다', () => {
     const s = newGame(WORLD), c = s.colonies[0];

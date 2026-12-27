@@ -4,11 +4,11 @@ import type { FacilityDef } from '../sim/types';
 import { exact, num, pct } from './format';
 
 const GROWS = { people: '사람', drones: '드론', androids: '안드로이드' } as const;
-/** 자원 말고 그 시설이 그 티어에서 하는 일. 툴팁, 건설 정보, 티어 올리기에 같은 글을 쓴다 (13.17) */
-export function effectsOf(d: FacilityDef, tier = 1): [string, string][] {
+/** 자원 말고 그 시설이 그 티어에서 하는 일. 툴팁, 건설 정보, 티어 올리기에 같은 글을 쓴다 (13.17). 자리를 모르면 지표와 우주의 값을 함께 적는다 */
+export function effectsOf(d: FacilityDef, tier = 1, space?: boolean): [string, string][] {
   const T = RULES.tiers, E = RULES.events, M = RULES.society.medical, i = tier - 1, out: [string, string][] = [];
   if (d.shuttles) out.push(['거점의 셔틀', `+${d.shuttles}대`]);
-  if (d.radiates) out.push(['매달 내보내는 열', num(d.radiates)]);
+  if (d.radiates) { const far = exact(d.radiates * (d.mega ? 1 : RULES.heat.radiatorInSpace)); out.push(['매달 내보내는 열', space ?? d.mega ? far : space === false ? exact(d.radiates) : `지표 ${exact(d.radiates)} / 우주 ${far}`]); }
   if (d.cools) out.push(['늘리는 고유 방열량', `+${num(d.cools)}`]);
   if (d.beam) out.push(['월 전송 용량', num(d.beam)]);
   if (d.launches) out.push(['월 발사 용량', `${num(d.launches)}칸`], ...(i ? [['발사 에너지', `−${pct(1 - T.launchEnergy[i])}`] as [string, string]] : []));
