@@ -1,3 +1,4 @@
+import { TwinNote } from './MapTab';
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
@@ -123,7 +124,7 @@ function Expedition() {
     <section class="line"><span>시작 거점</span><ColonyPick label="시작 거점" value={d.from} not={d.to} onPick={(id) => set({ from: id, ships: [], shuttles: Math.max(1, fleet(g, r.body)), party: fitParty(id) })} /><span>→ 건설 거점</span><b>{land?.name ?? `새 거점 (${body.name} ${orbit ? '궤도' : '지표'})`}</b>{ship ? <span>화물선 운항 {plan.trips}회</span> : <><span>셔틀</span><Step label="셔틀" value={d.shuttles} min={1} max={Math.max(1, fleet(g, r.body))} onChange={(n) => set({ shuttles: n })} /><span>대</span><span>왕복 {plan.trips}회</span></>}</section>
     <section class="items"><h3>지을 것 <small>위에서부터 싣고, 도착한 것부터 짓습니다</small></h3>
       <div class="scroll"><table><thead><tr><th></th><th>시설</th><th>타일</th><th class="n">자재</th><th class="n">자재 도착</th><th class="n">완공</th><th></th></tr></thead><tbody>
-        {d.items.map((x, i) => { const def = facilityDef(x.type); return <tr key={x.tile}><td>{i + 1}</td><td>{def.icon} {nameOf(x.type)}{(x.tier ?? 1) > 1 ? ` T${x.tier}` : ''}{x.repair ? ' 복구' : ''}</td><td class="muted">{orbit ? tileText(g, land, x.tile) : tileName(surfaceOf(g, r.body), x.tile)}</td><td class="n">{costOf(i)}</td><td class="n">{ship ? days(plan.items[i].arrive) : <Arrive slots={ahead(i)} shuttles={d.shuttles} />}</td><td class="n">{doneOf(i)}</td>
+        {d.items.map((x, i) => { const def = facilityDef(x.type); return <tr key={x.tile}><td>{i + 1}</td><td>{def.icon} {nameOf(x.type)}{(x.tier ?? 1) > 1 ? ` T${x.tier}` : ''}{x.repair ? ' 복구' : <TwinNote type={x.type} tier={x.tier ?? 1} body={r.body} c={land ?? null} items={d.items.filter((_, k) => k < i)} />}</td><td class="muted">{orbit ? tileText(g, land, x.tile) : tileName(surfaceOf(g, r.body), x.tile)}</td><td class="n">{costOf(i)}</td><td class="n">{ship ? days(plan.items[i].arrive) : <Arrive slots={ahead(i)} shuttles={d.shuttles} />}</td><td class="n">{doneOf(i)}</td>
           <td class="actions">{i >= lock && <><button aria-label="위로" disabled={i <= lock} onClick={() => move(i, -1)}>↑</button><button aria-label="아래로" disabled={i === d.items.length - 1} onClick={() => move(i, 1)}>↓</button><button aria-label="빼기" onClick={() => set({ items: d.items.filter((_, k) => k !== i) })}>✕</button></>}</td></tr>; })}</tbody></table></div>
       <button onClick={more}>+ 시설 더하기 (지도에서 고르기)</button></section>
     {ship && !!r.a && !!r.b && <ShipPick r={r} q={plan.quote} picked={d.ships ?? []} onPick={(ids) => set({ ships: ids })} />}

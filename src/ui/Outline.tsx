@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { RESOURCES, RULES, resource } from '../sim/data';
-import { siteOf } from '../sim/site';
+import { RESOURCES, RULES, facilityDef, resource } from '../sim/data';
+import { nameIn, siteOf } from '../sim/site';
 import { laborRoom } from '../sim/labor';
 import { abandonProblem, colonyOf, isLocal, missionDays } from '../sim/missions';
 import { abandonColony } from '../sim/state';
@@ -46,6 +46,11 @@ function lacks(c: Colony) {
   if (room < -0.05) out.push({ icon: '👷', name: '관리력', value: -room, note: '모자라는 관리력' });
   return out;
 }
+/** 파손된 시설과 복구하는지 */
+function wrecks(c: Colony) {
+  const works = state().missions, out = c.facilities.filter((f) => f.broken).map((f) => { const m = works.find((x) => x.kind === 'repair' && x.facilityId === f.id); return { id: f.id, name: `${facilityDef(f.type).icon} ${nameIn(c, f)}`, note: m ? m.status === 'waiting' ? '복구 대기' : `복구 ${Math.floor(m.progress * 100)}%` : '복구하지 않음', fixing: !!m }; });
+  return out;
+}
 /** 그 거점에서 벌어지는 공사와 해동. 다른 곳에서 보낸 건설 묶음은 짓는 거점에 적는다 */
 const worksAt = (c: Colony) => state().missions.filter((m) => (m.kind === 'expedition' ? (m.to ?? m.colonyId) === c.id : (isLocal(m) || m.kind === 'thaw') && m.colonyId === c.id));
 function WorkLine({ m }: { m: Mission }) {
@@ -62,10 +67,11 @@ function Colonies() {
   const seen = hereColony();
   return <Group id="colonies" title="거점" count={g.colonies.length} tool={busy.length > 0 && <button class="all" onClick={() => fold(busy, !shut)}>{shut ? '진행 모두 펴기' : '진행 모두 접기'}</button>}>
     {g.colonies.map((c) => {
-      const works = c.abandoned ? [] : worksAt(c), going = works.filter((m) => m.status !== 'waiting'), list = c.abandoned ? [] : lacks(c);
+      const works = c.abandoned ? [] : worksAt(c), going = works.filter((m) => m.status !== 'waiting'), list = c.abandoned ? [] : lacks(c), down = c.abandoned ? [] : wrecks(c);
       return <div class="colony" key={c.id}><div class="line">{works.length ? <Arrow id={`c${c.id}`} label={`${c.name} 진행`} /> : <span class="arrow" />}
         <button class={`name ${seen === c ? 'here' : ''}`} onClick={() => { visitColony(c); tab.value = 'map'; }}>{colonyIcon(c)} {c.name}{c.abandoned ? <small> 버려짐</small> : null}</button>{c.kind !== 'ship' && !c.abandoned && <button class="drop" title="거점 버리기" onClick={() => askAbandon(c)}>버리기</button>}</div>
-        {list.length > 0 && <Tip class="lacks" body={() => <div class="trace"><b>{c.name}에서 부족한 것</b>{list.map((x) => <div key={x.name}><span>{x.icon} {x.name} {num(x.value)}</span><span class="note">{x.note}</span></div>)}</div>}>{list.map((x) => <span key={x.name}>{x.icon}{num(x.value)}</span>)}</Tip>}
+        {list.length + down.length > 0 && <div class="needs">{list.length > 0 && <Tip class="lacks" body={() => <div class="trace"><b>{c.name}에서 부족한 것</b>{list.map((x) => <div key={x.name}><span>{x.icon} {x.name} {num(x.value)}</span><span class="note">{x.note}</span></div>)}</div>}>{list.map((x) => <span key={x.name}>{x.icon}{num(x.value)}</span>)}</Tip>}
+          {down.length > 0 && <Tip class="wrecks" body={() => <div class="trace"><b>{c.name}의 파손된 시설 {down.length}개</b>{down.slice(0, 12).map((x) => <div key={x.id}><span>{x.name}</span><span class={x.fixing ? 'pos' : 'bad'}>{x.note}</span></div>)}{down.length > 12 && <p>그 밖에 {down.length - 12}개</p>}<p>누르면 시설 표에서 한꺼번에 복구할 수 있습니다.</p></div>}><button onClick={() => { visitColony(c); tab.value = 'facilities'; }}>💥{down.length}</button></Tip>}</div>}
         {works.length > 0 && !folded.value.has(`c${c.id}`) && <div class="works">{going.map((m) => <WorkLine key={m.id} m={m} />)}{works.length > going.length && <button class="wait" onClick={() => { tab.value = 'missions'; }}>대기 {works.length - going.length}개</button>}</div>}</div>;
     })}</Group>;
 }

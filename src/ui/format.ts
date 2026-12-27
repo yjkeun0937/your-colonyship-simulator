@@ -4,6 +4,8 @@ import type { TraceRow } from '../world';
 import type { Amounts, Crew, GameState } from '../sim/types';
 
 export const num = (v: number) => (Math.abs(v) < 10 && Math.abs(v % 1) > 0.049 ? v.toFixed(1) : Math.round(v).toLocaleString());
+/** 설명에 적는 기준값: 소수 둘째 자리까지 그대로 */
+export const exact = (v: number) => (Math.round(v * 100) / 100).toLocaleString();
 export const signed = (v: number) => (Math.abs(v) < 0.05 ? '0' : (v > 0 ? '+' : '−') + num(Math.abs(v)));
 export const signedInt = (v: number) => `${v < 0 ? '−' : ''}${Math.round(Math.abs(v))}`;
 export const times = (v: number) => `×${v.toFixed(2)}`;

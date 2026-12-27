@@ -1,14 +1,14 @@
+import { HeatTip, heatOf } from './Heat';
 import { signal } from '@preact/signals';
 import { FIELDS, FIELD_NAME } from '../sim/effects';
 import { incomeOf } from '../sim/research';
-import { SocialCell } from './Society';
+import { SocialCell, statTab } from './Society';
 import { labsNow, progressOf } from './Research';
 import { RULES, TECHS, resource } from '../sim/data';
 import { crewOf, laborRoom } from '../sim/labor';
 import { monthsLeft } from '../sim/tick';
 import { sleepersOf } from '../sim/missions';
 import { has } from '../sim/research';
-import { siteOf } from '../sim/site';
 import { aboard } from '../sim/transport';
 import { colony, playing, rev, report, reportOf, scope, scopeNow, speed, state, tab, watching } from '../app/store';
 import type { Colony, GameState, ResourceId } from '../sim/types';
@@ -101,7 +101,7 @@ export function TopBar() {
     <div class="cell people ratios">
       <Tip body={() => <div class="trace"><b>편의 비율</b><Row name="총 편의">{num(r.comfort)}</Row><Row name="주민">{c.people}단위</Row><Row name="1.00 이상이면 충분">{r.comfortRatio?.toFixed(2) ?? '-'}</Row></div>}>편의 <b class={(r.comfortRatio ?? 1) < 1 ? 'warn' : ''}>{r.comfortRatio?.toFixed(2) ?? '-'}</b></Tip>
       <Tip body={() => <div class="trace"><b>거주 비율</b><Row name="총 거주">{num(r.housing)}</Row><Row name="주민">{c.people}단위</Row></div>}>거주 <b class={(r.housingRatio ?? 1) < 1 ? 'warn' : ''}>{r.housingRatio?.toFixed(2) ?? '-'}</b></Tip>
-      <Tip body={() => <div class="trace"><b>천체 과열</b><Row name="들어오는 열">{num(r.heatIn)}</Row><Row name="방열소">{num(r.radiated)}</Row><Row name="쌓인 열">{num(s.heat[siteOf(s, c).heatKey] ?? 0)}</Row></div>}>과열 <b class={r.heatLoss ? 'bad' : ''}>{pct(r.overheat)}</b></Tip>
+      <Tip body={() => { const h = heatOf(s, c); return h ? <HeatTip h={h} c={c} /> : null; }}><button class="plain" onClick={(e) => { e.stopPropagation(); tab.value = 'stats'; statTab.value = 'heat'; }}>과열 <b class={r.heatLoss ? 'bad' : ''}>{pct(r.overheat)}</b></button></Tip>
     </div>
     <div class="menu">
       <button title="지난 알림" onClick={() => { logOpen.value = !logOpen.value; }}>🔔 {warnings}</button>

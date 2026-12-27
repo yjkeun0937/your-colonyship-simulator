@@ -32,6 +32,8 @@ export interface MegaStage { name: string; months: number; cost: Amounts; crew: 
 export interface MegaDef { id: MegaId; name: string; icon: string; where: 'orbit' | 'megayard' | 'tile'; needs?: MegaId; size: 'big' | 'small'; axes: Partial<Record<AxisName, number>>; many?: boolean; text: string; stages: MegaStage[] }
 export const MEGA = megaJson as unknown as { prep: MegaStage; ark: { cargo: Amounts; sizes: { name: string; units: number; k: number }[] }; share: number[]; list: MegaDef[] };
 export const megaDef = (id: MegaId) => MEGA.list.find((x) => x.id === id)!;
+/** 소수 계산의 찌꺼기를 없앤다: 4.050000000000001 → 4.05 */
+const tidy = (v: number) => Math.round(v * 1e6) / 1e6;
 const byId = new Map(FACILITIES.map((f) => [f.id, f])), tiered = new Map<string, FacilityDef>();
 /** 시설의 값. 티어를 주면 그 티어의 비용과 입출력이다 (7.4, 10.2) */
 export function facilityDef(id: string, tier = 1): FacilityDef {
@@ -40,16 +42,16 @@ export function facilityDef(id: string, tier = 1): FacilityDef {
   if (tier <= 1 || !def.up && !def.spaceUp) return def;
   const key = `${id}|${tier}`, old = tiered.get(key);
   if (old) return old;
-  const T = RULES.tiers, i = tier - 1, center = !!def.unique, times = (a: Amounts, k: number) => Object.fromEntries((Object.entries(a) as [ResourceId, number][]).map(([r, v]) => [r, v * k])) as Amounts;
+  const T = RULES.tiers, i = tier - 1, center = !!def.unique, times = (a: Amounts, k: number) => Object.fromEntries((Object.entries(a) as [ResourceId, number][]).map(([r, v]) => [r, tidy(v * k)])) as Amounts;
   const cost: Amounts = Object.fromEntries((Object.entries(def.full ?? def.cost) as [ResourceId, number][]).map(([r, v]) => [r, round(v * (center ? T.baseCost : T.cost)[i], 50)]));
   for (const [r, v] of Object.entries((T.extra as unknown as Record<string, Amounts[]>)[def.tech][i]) as [ResourceId, number][]) cost[r] = (cost[r] ?? 0) + v;
   const inputs: Amounts = {};
-  for (const [r, v] of Object.entries(def.inputs) as [ResourceId, number][]) { const next = def.later?.[r]; inputs[next?.[0] ?? r] = v * (next?.[1] ?? 1) * T.input[i]; }
+  for (const [r, v] of Object.entries(def.inputs) as [ResourceId, number][]) { const next = def.later?.[r]; inputs[next?.[0] ?? r] = tidy(v * (next?.[1] ?? 1) * T.input[i]); }
   const living = (center ? T.base : T.living)[i], out: FacilityDef = {
-    ...def, name: def.up?.[i - 1] ?? def.spaceUp?.[i - 1] ?? def.name, space: def.space && (def.spaceUp?.[i - 1] ?? def.space), cost: def.rate ? rated(cost, def.rate) : cost, days: def.days * T.days[i], inputs, outputs: times(def.outputs, (center ? T.base : T.output)[i]),
-    ...(def.raw.length ? { raw: def.raw.map((r) => def.later?.[r]?.[0] ?? r) } : {}), ...(def.heat ? { heat: def.heat * T.input[i] } : {}), ...(def.heatInput ? { heatInput: def.heatInput * T.input[i] } : {}),
-    ...(def.housing ? { housing: def.housing * living } : {}), ...(def.comfort ? { comfort: def.comfort * living } : {}), ...(def.baseCap ? { baseCap: def.baseCap * T.base[i] } : {}), ...(def.storage ? { storage: { ...def.storage, amount: def.storage.amount * T.storage[i] } } : {}),
-    ...(def.research ? { research: def.research * T.research[i] } : {}), ...(def.grows ? { growsBy: T.output[i] } : {}), ...(def.radiates ? { radiates: def.radiates * T.output[i] } : {}), ...(def.capture ? { capture: def.capture * T.output[i] } : {}), ...(def.launches ? { launches: def.launches * T.launches[i] } : {}), ...(def.beam ? { beam: def.beam * T.beam[i] } : {}), ...(def.shuttles && !center ? { shuttles: T.shuttles[i] } : {}),
+    ...def, name: def.up?.[i - 1] ?? def.spaceUp?.[i - 1] ?? def.name, space: def.space && (def.spaceUp?.[i - 1] ?? def.space), cost: def.rate ? rated(cost, def.rate) : cost, days: tidy(def.days * T.days[i]), inputs, outputs: times(def.outputs, (center ? T.base : T.output)[i]),
+    ...(def.raw.length ? { raw: def.raw.map((r) => def.later?.[r]?.[0] ?? r) } : {}), ...(def.heat ? { heat: tidy(def.heat * T.input[i]) } : {}), ...(def.heatInput ? { heatInput: tidy(def.heatInput * T.input[i]) } : {}),
+    ...(def.housing ? { housing: tidy(def.housing * living) } : {}), ...(def.comfort ? { comfort: tidy(def.comfort * living) } : {}), ...(def.baseCap ? { baseCap: def.baseCap * T.base[i] } : {}), ...(def.storage ? { storage: { ...def.storage, amount: def.storage.amount * T.storage[i] } } : {}),
+    ...(def.research ? { research: def.research * T.research[i] } : {}), ...(def.grows ? { growsBy: T.output[i] } : {}), ...(def.radiates ? { radiates: tidy(def.radiates * T.output[i]) } : {}), ...(def.capture ? { capture: tidy(def.capture * T.output[i]) } : {}), ...(def.launches ? { launches: def.launches * T.launches[i] } : {}), ...(def.beam ? { beam: def.beam * T.beam[i] } : {}), ...(def.shuttles && !center ? { shuttles: T.shuttles[i] } : {}),
   };
   tiered.set(key, out);
   return out;
