@@ -10,13 +10,15 @@ import type { Amounts, AxisName, FacilityDef, Field, MegaId, ResourceDef, Resour
 export const RESOURCES = resourcesJson as ResourceDef[];
 export const RESOURCE_IDS = RESOURCES.map((r) => r.id);
 export const resource = Object.fromEntries(RESOURCES.map((r) => [r.id, r])) as Record<ResourceId, ResourceDef>;
-const round50 = (v: number) => Math.round(v / 50) * 50;
-/** 초반 시설은 1티어만 싸다 (7.4). 개척선 전용 시설은 짓지 않으므로 그대로 둔다 */
+const round = (v: number, unit: number) => Math.round(v / unit) * unit;
+/** 건설 비용은 모든 시설과 티어에 같은 배율을 곱하고 25 단위로 맞춘다 (7.4) */
+const build = (cost: Amounts): Amounts => Object.fromEntries((Object.entries(cost) as [ResourceId, number][]).map(([r, v]) => [r, Math.max(25, round(v * rulesJson.tiers.build, 25))])) as Amounts;
+/** 1티어의 비용. 초반 시설은 더 싸고, 제가 만드는 자원은 들지 않는다. 개척선 전용 시설은 짓지 않으므로 그대로 둔다 */
 function priced(def: FacilityDef): FacilityDef {
-  const off = def.place === 'ship' ? undefined : (rulesJson.tiers.first as Record<string, Amounts>)[def.tech];
-  if (!off && !def.first) return def;
-  const cost = Object.fromEntries((Object.entries(def.cost) as [ResourceId, number][]).map(([r, v]) => [r, def.first?.[r] ?? round50(v * (off?.[r] ?? 1))]).filter(([, v]) => v)) as Amounts;
-  return { ...def, cost, full: def.cost };
+  if (def.place === 'ship') return def;
+  const off = (rulesJson.tiers.first as Record<string, Amounts>)[def.tech];
+  const cost = Object.fromEntries((Object.entries(def.cost) as [ResourceId, number][]).filter(([r]) => !def.outputs[r]).map(([r, v]) => [r, v * (off?.[r] ?? 1)])) as Amounts;
+  return { ...def, cost: build(cost), full: def.cost };
 }
 export const FACILITIES = (facilitiesJson as unknown as FacilityDef[]).map(priced);
 /** 기술 (10.10). 배열의 순서가 분야마다의 기본 줄 순서다 */
@@ -38,12 +40,12 @@ export function facilityDef(id: string, tier = 1): FacilityDef {
   const key = `${id}|${tier}`, old = tiered.get(key);
   if (old) return old;
   const T = RULES.tiers, i = tier - 1, center = !!def.unique, times = (a: Amounts, k: number) => Object.fromEntries((Object.entries(a) as [ResourceId, number][]).map(([r, v]) => [r, v * k])) as Amounts;
-  const cost: Amounts = Object.fromEntries((Object.entries(def.full ?? def.cost) as [ResourceId, number][]).map(([r, v]) => [r, round50(v * (center ? T.baseCost : T.cost)[i])]));
+  const cost: Amounts = Object.fromEntries((Object.entries(def.full ?? def.cost) as [ResourceId, number][]).map(([r, v]) => [r, round(v * (center ? T.baseCost : T.cost)[i], 50)]));
   for (const [r, v] of Object.entries((T.extra as unknown as Record<string, Amounts[]>)[def.tech][i]) as [ResourceId, number][]) cost[r] = (cost[r] ?? 0) + v;
   const inputs: Amounts = {};
   for (const [r, v] of Object.entries(def.inputs) as [ResourceId, number][]) { const next = def.later?.[r]; inputs[next?.[0] ?? r] = v * (next?.[1] ?? 1) * T.input[i]; }
   const living = (center ? T.base : T.living)[i], out: FacilityDef = {
-    ...def, name: def.up?.[i - 1] ?? def.spaceUp?.[i - 1] ?? def.name, space: def.space && (def.spaceUp?.[i - 1] ?? def.space), cost, days: def.days * T.days[i], inputs, outputs: times(def.outputs, (center ? T.base : T.output)[i]),
+    ...def, name: def.up?.[i - 1] ?? def.spaceUp?.[i - 1] ?? def.name, space: def.space && (def.spaceUp?.[i - 1] ?? def.space), cost: def.full ? build(cost) : cost, days: def.days * T.days[i], inputs, outputs: times(def.outputs, (center ? T.base : T.output)[i]),
     ...(def.raw.length ? { raw: def.raw.map((r) => def.later?.[r]?.[0] ?? r) } : {}), ...(def.heat ? { heat: def.heat * T.input[i] } : {}), ...(def.heatInput ? { heatInput: def.heatInput * T.input[i] } : {}),
     ...(def.housing ? { housing: def.housing * living } : {}), ...(def.comfort ? { comfort: def.comfort * living } : {}), ...(def.baseCap ? { baseCap: def.baseCap * T.base[i] } : {}), ...(def.storage ? { storage: { ...def.storage, amount: def.storage.amount * T.storage[i] } } : {}),
     ...(def.research ? { research: def.research * T.research[i] } : {}), ...(def.grows ? { growsBy: T.output[i] } : {}), ...(def.radiates ? { radiates: def.radiates * T.output[i] } : {}), ...(def.capture ? { capture: def.capture * T.output[i] } : {}), ...(def.launches ? { launches: def.launches * T.launches[i] } : {}), ...(def.beam ? { beam: def.beam * T.beam[i] } : {}), ...(def.shuttles && !center ? { shuttles: T.shuttles[i] } : {}),

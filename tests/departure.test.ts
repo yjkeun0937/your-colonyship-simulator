@@ -34,7 +34,7 @@ test('동면 모듈은 정한 범위를 벗어날 수 없고, 늘리면 동력�
   expect(r.outputs.energy).toBeCloseTo(70); expect(ship.stock.fissionFuel / r.need.fissionFuel!).toBeCloseTo(120, 0); expect(s.boarded).toBe(6000);
 });
 test('자재 꾸러미는 모자란 만큼만 담고, 못 담은 양을 알린다', () => {
-  const load = recommended('2050'), need = kitCost(KITS('terra')[1].types, 'terra'), lack = lackOf('2050', load, need), left = addKit('2050', load, need);
+  const load = recommended('2050'), types = KITS('terra')[1].types, need = kitCost([...types, ...types, ...types, ...types], 'terra'), lack = lackOf('2050', load, need), left = addKit('2050', load, need);
   expect(left.metal ?? 0).toBeLessThanOrEqual(lack.metal!); expect(lackOf('2050', load, need).metal ?? 0).toBe(left.metal ?? 0);
   const empty: Load = {}; addKit('2050', empty, need); expect(lackOf('2050', empty, need)).toEqual({});
 });
