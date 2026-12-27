@@ -26,3 +26,13 @@ test('시작 자원이 저장 상한 안에 있어 첫 달에 버려지지 않�
   for (const r of RESOURCE_IDS) expect(c.stock[r], r).toBeLessThanOrEqual(caps[r]);
   }
 });
+test('초반 시설은 1티어만 금속이 싸고 높은 티어의 비용은 그대로다', () => {
+  expect(facilityDef('smelter').cost).toEqual({ metal: 350, parts: 150 });
+  expect(facilityDef('smelter', 2).cost.metal).toBe(800);
+  expect(facilityDef('lab').cost.metal).toBe(500);
+  expect(facilityDef('reactor1').cost.metal).toBe(700);
+});
+test('부품이 하나도 없어도 첫 부품 조립공장을 지을 수 있다', () => {
+  expect(facilityDef('partsFactory').cost).toEqual({ metal: 400, polymer: 150 });
+  expect(facilityDef('partsFactory', 2).cost.parts).toBe(150);
+});
