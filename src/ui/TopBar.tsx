@@ -10,7 +10,7 @@ import { sleepersOf } from '../sim/missions';
 import { has } from '../sim/research';
 import { siteOf } from '../sim/site';
 import { aboard } from '../sim/transport';
-import { colony, playing, rev, report, reportOf, scope, speed, state, tab } from '../app/store';
+import { colony, playing, rev, report, reportOf, scope, scopeNow, speed, state, tab, watching } from '../app/store';
 import type { Colony, GameState, ResourceId } from '../sim/types';
 import { Row, Tip } from './bits';
 import { dateText, num, sinceText, pct, signed, signedInt } from './format';
@@ -24,7 +24,7 @@ const GROUPS: ResourceId[][] = [
 const LATE: Partial<Record<ResourceId, string>> = { antimatter: 'energy20', swarm: 'space23' };
 export const logOpen = signal(false);
 export function resourceTip(id: ResourceId) {
-  const all = scope.value === 'all' ? living() : [];
+  const all = scopeNow() === 'all' ? living() : [];
   if (all.length > 1) return <div class="trace"><b>{resource[id].icon} {resource[id].name} · 모든 거점</b>
     {all.map((c) => { const r = reportOf(c); return <div key={c.id}><span>{c.name}</span><span class={resourceClass(id, c)}>{num(c.stock[id])} / {num(r.caps[id])} ({signed(r.after[id] - c.stock[id])})</span></div>; })}
     <div class="sum"><span>합계</span><span>{num(all.reduce((a, c) => a + c.stock[id], 0))} ({signed(all.reduce((a, c) => a + reportOf(c).after[id] - c.stock[id], 0))})</span></div></div>;
@@ -59,7 +59,7 @@ export function setPlaying(v: boolean) { if (!state().over) playing.value = v; }
 export function TopBar() {
   rev.value;
   const s = state(), c = colony(), r = report(), crew = crewOf(s.missions, c.id), room = laborRoom(s, c).balance;
-  const list = scope.value === 'all' ? living() : [c], away = scope.value === 'all' ? inTransit(s) : { people: 0, drones: 0, androids: 0, full: 0 }, total = (f: (x: Colony) => number) => list.reduce((a, x) => a + f(x), 0);
+  const list = scopeNow() === 'all' ? living() : [c], away = scopeNow() === 'all' ? inTransit(s) : { people: 0, drones: 0, androids: 0, full: 0 }, total = (f: (x: Colony) => number) => list.reduce((a, x) => a + f(x), 0);
   const mark = (id: ResourceId) => { const k = list.map((x) => resourceClass(id, x)); return (['bad', 'warn'] as const).find((x) => k.includes(x)) ?? (k.every((x) => x === 'full') ? 'full' : ''); };
   const machines = (m: { active: number; stored: number }) => m.active + m.stored;
   const labor = (k: 'human' | 'drone' | 'android', total: number) => `${num(r.labor.used[k] + crew[k])}/${num(total)}`;
@@ -73,7 +73,7 @@ export function TopBar() {
         {RULES.time.speeds.map((x, i) => <button key={x} class={speed.value === i ? 'on' : ''} title={`${x}배 (${i + 1})`} onClick={() => { speed.value = i; setPlaying(true); }}>{x}</button>)}
       </div>
     </div>
-    <div class="scope"><button class={scope.value === 'all' ? 'on' : ''} title="인구와 자원을 모든 거점 합계로 봅니다" onClick={() => { scope.value = 'all'; }}>전체</button><button class={scope.value === 'here' ? 'on' : ''} title="보고 있는 거점만 봅니다" onClick={() => { scope.value = 'here'; }}>이 거점</button></div>
+    <div class="scope"><button class={scopeNow() === 'all' ? 'on' : ''} title="인구와 자원을 모든 거점 합계로 봅니다" onClick={() => { scope.value = 'all'; }}>전체</button><button class={scopeNow() === 'here' ? 'on' : ''} disabled={watching()} title={watching() ? '항성계 화면에서는 모든 거점의 합계만 봅니다' : '보고 있는 거점만 봅니다'} onClick={() => { scope.value = 'here'; }}>이 거점</button></div>
     <div class="cell people" onClick={() => { tab.value = 'people'; }}>
       <span>깨어 있음 <b>{num((total((x) => x.people) + away.people) * 100)}</b></span><span>동면 <b>{num(total(sleepersOf) + away.full)}</b></span><span>드론 <b>{total((x) => machines(x.drones)) + away.drones}</b> · 안드 <b>{total((x) => machines(x.androids)) + away.androids}</b></span>
     </div>

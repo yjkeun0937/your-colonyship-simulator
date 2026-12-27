@@ -10,7 +10,7 @@ import { surfaceColony } from '../sim/transport';
 import type { Mission, ResourceId } from '../sim/types';
 import { act, canMap, colony, draft, goTo, nearest, openDesign, openSurvey, openTransport, pickedTile, report, rev, state, tab } from '../app/store';
 import { Bar, Calc, Costs, Row, Step, Tip, Trace } from './bits';
-import { CATEGORY } from './MapView';
+import { CATEGORY } from './marks';
 import { facilityTip } from './MapTab';
 import { MissionInfo, showMission } from './Mission';
 import { crewText, num, pct, signed, signedInt, toward } from './format';

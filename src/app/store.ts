@@ -91,6 +91,9 @@ export function showBody(id: string) { pickedBody.value = id; tab.value = 'map';
 export const moving = signal<number | null>(null);
 /** 상단 바 자원: 모든 거점 합계 또는 보고 있는 거점 */
 export const scope = signal<'all' | 'here'>('all');
+/** 항성계 화면을 보는 동안은 보고 있는 거점이 없으므로 늘 모든 거점이다. 나가면 고른 값으로 돌아간다 */
+export const watching = () => tab.value === 'map' && place.value === 'system';
+export const scopeNow = () => (watching() ? 'all' : scope.value);
 export function setGame(next: GameState) {
   game = next;
   for (const c of next.colonies) settleLabor(next, c);

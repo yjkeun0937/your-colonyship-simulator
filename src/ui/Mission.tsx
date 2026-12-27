@@ -43,9 +43,9 @@ export function worksOf(g: GameState, c: Colony | null, body = c?.bodyId ?? g.bo
   const out: Work[] = [];
   for (const m of g.missions) {
     const wait = m.status !== 'active';
-    if (m.kind === 'expedition' && aims(m, c, body, at)) for (const x of m.items) if (!x.done) out.push({ tile: x.tile, type: x.type, label: wait ? '대기' : x.late ? `지반 +${Math.ceil(x.late.left)}일` : x.progress ? `${Math.floor(x.progress * 100)}%` : '자재 대기', wait: wait || !x.progress, ghost: !x.repair });
+    if (m.kind === 'expedition' && aims(m, c, body, at)) for (const x of m.items) if (!x.done) out.push({ tile: x.tile, type: x.type, tier: x.tier, label: wait ? '대기' : x.late ? `지반 +${Math.ceil(x.late.left)}일` : x.progress ? `${Math.floor(x.progress * 100)}%` : '자재 대기', wait: wait || !x.progress, ghost: !x.repair });
     if (m.colonyId !== c?.id) continue;
-    if (m.kind === 'build' || m.kind === 'move') out.push({ tile: m.tile, type: m.type, label: status(m), wait, ghost: true });
+    if (m.kind === 'build' || m.kind === 'move') out.push({ tile: m.tile, type: m.type, tier: m.tier, label: status(m), wait, ghost: true });
     if (m.kind === 'demolish' || m.kind === 'repair') out.push({ tile: m.tile, type: m.type, label: `${m.kind === 'repair' ? '복구' : '철거'} ${status(m)}`, wait, ghost: false });
     if (m.kind === 'dismantle') for (const t of m.tiles) out.push({ tile: t, type: '', label: `해체 ${status(m)}`, wait, ghost: false });
   }
