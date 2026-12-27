@@ -335,6 +335,7 @@ export function abandonProblem(state: GameState, colony: Colony): string | null 
   if (state.megas.some((m) => m.host === colony.id)) return '거대 미션을 맡고 있음';
   if (colony.people || sleepersOf(colony)) return '사람이 남아 있음. 먼저 모두 옮겨야 함';
   if (state.missions.some((m) => m.colonyId === colony.id && m.kind === 'thaw')) return '해동 중인 사람이 있음';
+  if (state.missions.some((m) => m.kind === 'thaw' && m.to === colony.id)) return '해동한 사람을 이곳으로 보낼 예정임';
   if (state.ships.some((x) => x.at === colony.id)) return '정박한 화물선이 있음. 먼저 옮겨야 함';
   return state.missions.some((m) => { if (!isHaul(m)) return false; if (m.to === colony.id || m.colonyId === colony.id) return true; if (m.via !== 'ship') return false; const r = missionRoute(state, m); return r.a?.dock === colony.id || r.b?.dock === colony.id; }) ? '이 거점을 오가는 미션이 있음' : null;
 }
