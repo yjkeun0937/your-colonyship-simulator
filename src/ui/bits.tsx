@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { TraceRow } from '../world';
 import { resource, entries } from '../sim/data';
 import type { Amounts, ResourceId } from '../sim/types';
@@ -39,9 +39,11 @@ export function Costs({ cost, stock, keep }: { cost: Amounts; stock: Record<Reso
 export const stepSize = (e: MouseEvent) => (e.shiftKey ? 10 : 1) * (e.ctrlKey || e.metaKey ? 100 : 1);
 /** [−][값][+]. 범위를 넘으면 가장 가까운 값으로 맞춘다 */
 export function Step({ value, min = 0, max = Infinity, onChange, label }: { value: number; min?: number; max?: number; onChange: (n: number) => void; label: string }) {
+  // 적는 동안 날짜가 지나 다시 그려져도 글자를 지우지 않는다
+  const [text, setText] = useState<string | null>(null);
   const fit = (n: number) => Math.max(min, Math.min(max, Math.round(n))), hint = '클릭 1 · Shift 10 · Ctrl 100 · Shift+Ctrl 1,000';
   return <span class="step"><button aria-label={`${label} 줄이기`} title={hint} disabled={value <= min} onClick={(e) => onChange(fit(value - stepSize(e)))}>−</button>
-    <input type="number" min={min} aria-label={label} value={value} onChange={(e) => { const el = e.currentTarget, n = fit(Number(el.value) || 0); el.value = String(n); onChange(n); }} />
+    <input type="number" min={min} aria-label={label} value={text ?? value} onInput={(e) => setText(e.currentTarget.value)} onBlur={() => setText(null)} onChange={(e) => { const n = fit(Number(e.currentTarget.value) || 0); setText(null); onChange(n); }} />
     <button aria-label={`${label} 늘리기`} title={hint} disabled={value >= max} onClick={(e) => onChange(fit(value + stepSize(e)))}>+</button></span>;
 }
 /** 숫자 조절 한 줄. 이름, 단추, 덧붙이는 말의 자리를 맞춘다 */

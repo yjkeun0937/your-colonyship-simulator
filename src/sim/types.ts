@@ -100,7 +100,7 @@ export interface Why { title: string; rows: [string, string][] }
 export interface Coming { id: number; kind: 'impact' | 'capture' | 'flare'; name: string; /** 천체계 */ hub: string; found: number; day: number; size?: number; what?: ResourceId; amount?: number; /** 보낸 포획선 */ ship?: number; why: Why }
 /** 배 한 척의 지금 구간: 출발 거점으로 합류 / 셔틀로 올려 싣기 / 이동 / 셔틀로 내리기 / 돌아오기 / 도착지에서 기다리기 */
 export type Stage = 'join' | 'lift' | 'go' | 'drop' | 'back' | 'stay';
-export interface Run { ship: number; stage: Stage; left: number; days: number; slots: number; cargo: Cargo | null; /** 이 구간에 묶인 셔틀 */ shuttles: number; /** 합류할 때 떠난 천체 */ from?: string; /** 건설 미션: 실은 짐이 시작하는 칸 */ first?: number }
+export interface Run { ship: number; stage: Stage; left: number; days: number; slots: number; cargo: Cargo | null; /** 이 구간에 묶인 셔틀 */ shuttles: number; /** 합류할 때 떠난 천체 */ from?: string; /** 건설 미션: 실은 짐이 시작하는 칸 */ first?: number; /** 가던 길에서 틀었을 때의 앞길과 튼 날 (13.7) */ bent?: { from: string; to: string; depart: number; arrive: number; day: number } }
 /** 거점 사이를 오가는 미션이 함께 쓰는 값 */
 interface HaulBase extends MissionBase {
   via: 'shuttle' | 'ship'; /** 셔틀이 오가는 천체 (화물선이면 도착 천체) */ body: string;

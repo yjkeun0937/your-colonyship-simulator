@@ -2,6 +2,7 @@ import { facilityDef, topTier } from '../sim/data';
 import { cellsOf, hullCells, isShip, ringAt, spinAt, type CellKind, type ShipCell } from '../sim/site';
 import type { MonthReport } from '../sim/economy';
 import type { Colony, GameState } from '../sim/types';
+import { state } from '../app/store';
 import { CATEGORY } from './marks';
 import type { Work } from './MapView';
 
@@ -21,6 +22,7 @@ export const spaceCells = (g: GameState, c: Colony | null): ShipCell[] => (c && 
 export const cellText = (g: GameState, c: Colony | null, tile: number) => (c && isShip(c) ? `${hullCells(g, c)[tile]?.x}, ${hullCells(g, c)[tile]?.y}번 칸` : !tile ? '가운데 칸' : c?.habitat ? (tile < 19 ? '가운데 저중력 구역' : '회전하는 고리') : `${ringAt(c, tile)}번째 고리`);
 /** 개척선과 우주 거점의 칸. 개척선은 왼쪽이 앞이다 (3.2, 4.5) */
 export function ShipView(p: { cells: ShipCell[]; colony: Colony | null; report?: MonthReport; works: Work[]; selected: number | null; buildable: ((tile: number) => boolean) | null; onPick: (i: number, clientY: number) => void; onHover: (i: number | null, x: number, y: number) => void }) {
+  state();
   const { cells, colony: c0 } = p, at = cells.map((c) => ({ x: (c.x + (Math.abs(c.y) % 2 ? 0.5 : 0)) * W, y: c.y * H }));
   const x0 = Math.min(...at.map((a) => a.x)) - W, x1 = Math.max(...at.map((a) => a.x)) + W, y0 = Math.min(...at.map((a) => a.y)) - W, y1 = Math.max(...at.map((a) => a.y)) + W;
   const facilities = new Map((c0?.facilities ?? []).map((f) => [f.tile, f])), works = new Map(p.works.map((w) => [w.tile, w]));

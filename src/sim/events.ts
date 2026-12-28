@@ -10,7 +10,7 @@ import { idleShips, shipOf, voyageDays, voyageFuel } from './ships';
 import { hubFacilities, inSpace, isShip, nameIn, portOf, shipLeft, siteOf } from './site';
 import { afterDisaster, losePeople, milestone, remember, systemOf } from './society';
 import { addLog, random } from './state';
-import { addGoods, isHaul, loseRun, surfaceColony } from './transport';
+import { addGoods, bend, isHaul, loseRun, surfaceColony } from './transport';
 import { cycleOf, getWorld, starOf, surfaceOf } from './world';
 import type { Colony, Coming, Facility, Field, GameState, LogKind, ResourceId, Ship, Why } from './types';
 
@@ -245,7 +245,7 @@ function debris(state: GameState) {
       const lost = random(state) < D.lost, gone = lost && state.options.fatal;
       why.rows.push(['소실 확률', pct(D.lost)], ['결과', gone ? '소실' : '파손']);
       if (gone) { state.record.ships++; const people = loseRun(state, m, run); note(state, 'bad', `${ship.name}이 운항 중 소실됨. 실은 것을 모두 잃음${people ? `. 타고 있던 ${people.toLocaleString()}명 사망` : ''}`, why, state.colonies.find((c) => c.id === m.colonyId)); if (people) remember(state, 'lostShip'); continue; }
-      ship.damage = lost ? D.damage[1] : span(state, D.damage); run.days += run.left * (D.slow - 1); run.left *= D.slow;
+      run.bent = bend(state, m, run); ship.damage = lost ? D.damage[1] : span(state, D.damage); run.days += run.left * (D.slow - 1); run.left *= D.slow;
       why.rows.push(['파손 정도', pct(ship.damage)]);
       note(state, 'warn', `${ship.name}이 운항 중 파손됨 (${pct(ship.damage)}). 남은 길을 느리게 가고, 도착하면 ${Math.round(ship.damage * D.repairMonths * DAYS)}일 동안 수리함`, why, state.colonies.find((c) => c.id === m.colonyId));
     }

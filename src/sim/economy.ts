@@ -98,6 +98,9 @@ function allocate(consumers: Consumer[], stock: number, made: number, level: num
   }
 }
 
+/** 정박해 있는 화물선이 거점에 대 주는 에너지 (4.3) */
+export const dockPower = (state: GameState, c: Colony) => state.ships.filter((x) => x.at === c.id).map((ship) => ({ ship, amount: RULES.cargoShip.tiers[ship.tier - 1].power }));
+
 export function computeMonth(state: GameState, colony: Colony): MonthReport {
   const site = siteOf(state, colony), env = site.env, P = RULES.people;
   const caps = storageCaps(state, colony), crew = crewOf(state.missions, colony.id);
@@ -161,7 +164,7 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
   const lifeRatio = (r: ResourceId) => lifeUse.find((c) => c.res === r)!.ratio;
   const lowest = (list: Consumer[]) => list.reduce((v, c) => Math.min(v, c.need > 0 ? c.ratio : 1), 1);
 
-  const beamIn = colony.beamIn ?? 0, plan = beamPlan(state, colony), keepEnergy = colony.reserve.energy ?? 0;
+  const docked = dockPower(state, colony), beamIn = (colony.beamIn ?? 0) + docked.reduce((a, x) => a + x.amount, 0), plan = beamPlan(state, colony), keepEnergy = colony.reserve.energy ?? 0;
   let upkeep = { drone: 1, android: 1 }, lifeFactor = 1, labor!: LaborPlan;
   let housing = 0, comfort = 0, housingRatio: number | null = null, comfortRatio: number | null = null, idlePeople = 0;
   const peopleFactor = (u: Unit) => {
@@ -299,7 +302,8 @@ export function computeMonth(state: GameState, colony: Colony): MonthReport {
     if (!inSpace(colony)) energyUsed += c.need * c.ratio; // 우주의 포드는 열을 직접 내보낸다 (9.4)
   }
   if (isShip(colony)) radiated += shipLeft(state, colony, 'radiator') * RULES.ship.radiator;
-  if (beamIn) line('에너지 전송 받음', 'energy', beamIn);
+  if (colony.beamIn) line('에너지 전송 받음', 'energy', colony.beamIn);
+  for (const x of docked) line('정박한 화물선', 'energy', x.amount);
   if (flow.out) line('에너지 전송 보냄', 'energy', -flow.out);
   generated += beamIn;
   const D = RULES.drones, A = RULES.androids;

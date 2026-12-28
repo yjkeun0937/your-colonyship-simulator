@@ -13,7 +13,7 @@ import { capRows, comfortRatioRows, comfortRows, gradeRoomRows, growRows, housin
 import { Bar, Calc, Costs, Row, Step, Tip, Trace } from './bits';
 import { CATEGORY } from './marks';
 import { facilityTip } from './MapTab';
-import { MissionInfo, showMission } from './Mission';
+import { missionTone, MissionInfo, showMission } from './Mission';
 import { amounts, crewText, num, pct, signed, signedInt, toward } from './format';
 import { Net, hereTip } from './TopBar';
 import { ColonyPick } from './Design';
@@ -104,9 +104,9 @@ export function ResourcesTab() {
 export function MissionsTab() {
   rev.value;
   const g = state(), here = colony(), other = nearest(here.bodyId, here.id), land = surfaceColony(g);
-  const group = (title: string, list: Mission[]) => <><h3>{title} {list.length}</h3>{list.length ? <div class="cards">{list.map((m) => <div class="card" key={m.id}><MissionInfo m={m} />{m.kind !== 'thaw' && m.kind !== 'transport' && !isYard(m) && <button onClick={() => showMission(m)}>지도에서 보기</button>}</div>)}</div> : <p class="muted">없습니다.</p>}</>;
+  const group = (title: string, list: Mission[]) => <><h3>{title} {list.length}</h3>{list.length ? <div class="cards">{list.map((m) => <div class={`card ${missionTone(m)}`} key={m.id}><MissionInfo m={m} />{m.kind !== 'thaw' && m.kind !== 'transport' && !isYard(m) && <button onClick={() => showMission(m)}>지도에서 보기</button>}</div>)}</div> : <p class="muted">없습니다.</p>}</>;
   const build = () => { if (draft.value?.items.length) { openDesign('expedition'); return; } if (g.bodyId && canMap(g.bodyId)) goTo('surface'); else goTo('system'); tab.value = 'map'; pickedTile.value = null; };
-  return <div class="page missions"><div class="buttons"><button class="main" disabled={!other} title={other ? '' : '두 번째 거점이 생긴 뒤에 보낼 수 있음'} onClick={() => openTransport(here.id, other!.id)}>새 수송 미션</button><button class="main" onClick={build}>{land ? '새 건설 미션' : '새 거점 열기'}</button><button class="main" onClick={() => openSurvey()}>새 탐사 미션</button></div>
+  return <div class="page missions"><div class="buttons"><button class="main haul" disabled={!other} title={other ? '' : '두 번째 거점이 생긴 뒤에 보낼 수 있음'} onClick={() => openTransport(here.id, other!.id)}>새 수송 미션</button><button class="main build" onClick={build}>{land ? '새 건설 미션' : '새 거점 열기'}</button><button class="main probe" onClick={() => openSurvey()}>새 탐사 미션</button></div>
     <nav class="jump" aria-label="거점으로 바로 가기"><span class="muted">거점으로 바로 가기</span>{g.colonies.map((c) => { const mine = g.missions.filter((m) => m.colonyId === c.id), wait = mine.filter((m) => m.status === 'waiting').length; return (!c.abandoned || mine.length > 0) && <button key={c.id} title={`진행 중 ${mine.length - wait}개, 대기 ${wait}개`} onClick={() => document.getElementById(`missions-${c.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{colonyIcon(c)} {c.name} <small>{mine.length - wait}{wait ? ` + 대기 ${wait}` : ''}</small></button>; })}</nav>
     {g.colonies.map((c) => { const mine = g.missions.filter((m) => m.colonyId === c.id), active = mine.filter((m) => m.status !== 'waiting'), left = (m: Mission) => (1 - m.progress) * missionDays(state(), m); return (!c.abandoned || mine.length > 0) && <section key={c.id} id={`missions-${c.id}`}><h2>{colonyIcon(c)} {c.name}</h2>
       {group('진행 중', active.sort((a, b) => left(a) - left(b)))}{group('대기 (위에서부터 먼저 시작)', mine.filter((m) => m.status === 'waiting'))}</section>; })}</div>;

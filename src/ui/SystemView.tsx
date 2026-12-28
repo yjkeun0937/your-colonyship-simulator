@@ -3,8 +3,9 @@ import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { TYPES } from '../world';
 import { bodiesOf, stageOf } from '../sim/explore';
 import { getWorld, surfaceOf } from '../sim/world';
-import { isHaul } from '../sim/transport';
-import { RULES } from '../sim/data';
+import { isHaul, runLeg } from '../sim/transport';
+import { voyageDays } from '../sim/ships';
+import { tierOf } from '../sim/site';
 import { canMap, colonyIcon, craftNow, dialog, design, openPicked, pickedBody, pickedCraft, rev, smoothDay, state } from '../app/store';
 import { openShips } from './Ships';
 import { glides } from './glide';
@@ -20,21 +21,23 @@ export const lookAt = (to: string | null) => { aim.value = { n: (aim.value?.n ??
 export const craftId = (colony: number) => `@${colony}`;
 const craftsOf = (): Craft[] => (state().arriving ? [] : state().colonies.filter((c) => c.kind !== 'surface').map((c) => ({ id: craftId(c.id), body: c.bodyId, kind: c.kind === 'ship' ? 'ship' : c.habitat ? 'habitat' : 'orbit', faint: !!c.abandoned })));
 function pickSpot(id: string | null) { const c = id?.[0] === '@' ? state().colonies.find((x) => x.id === Number(id.slice(1))) : undefined; pickedCraft.value = c?.id ?? null; pickedBody.value = c?.bodyId ?? id; }
-let orbitDay = 0, lastDay = -1;
+let orbitDay = 0;
 
-/** 화물선이 다니는 길: 같은 두 천체 사이의 배를 한 줄로 모은다. 굵기는 한 번에 나르는 양 */
+/** 화물선이 다니는 길. 같은 날 떠나 같은 날 닿는 배들은 한 줄로 모은다. 굵기는 한 번에 나르는 양 */
 function haulRoutes(): Route[] {
-  const g = state(), out = new Map<string, Route>();
+  const g = state(), out = new Map<string, Route>(), idle = new Map<string, Route>(), now = smoothDay();
   for (const m of g.missions) if (isHaul(m) && m.via === 'ship') {
     const home = g.colonies.find((c) => c.id === m.colonyId)!.bodyId, repeat = m.kind === 'transport' && (m.order.times !== 1 || m.order.mode !== 'fixed') && !m.ending;
-    const line = (from: string, to: string) => { const k = `${from}>${to}`; if (!out.has(k)) out.set(k, { from, to, ships: [], width: 1, kind: 'ship' }); return out.get(k)!; };
-    if (repeat) { const r = line(home, m.body); r.repeat = true; r.width += m.ships.length * RULES.cargoShip.tiers[0].slots / 500; }
+    let gone = false;
     for (const q of m.runs) {
-      const ship = g.ships.find((x) => x.id === q.ship)!, [from, to] = q.stage === 'go' ? [home, m.body] : q.stage === 'back' ? [m.body, home] : q.stage === 'join' ? [q.from ?? ship.body, home] : ['', ''];
-      if (from && from !== to) line(from, to).ships.push({ share: 1 - q.left / q.days, tier: ship.tier });
+      const ship = g.ships.find((x) => x.id === q.ship)!, leg = runLeg(g, m, q);
+      if (!leg || leg.from === leg.to) continue;
+      const key = `${m.id}|${leg.from}>${leg.to}|${leg.depart}|${leg.arrive}`, r = out.get(key) ?? { ...leg, ships: [], width: 1, kind: 'ship' as const, repeat };
+      r.ships.push(ship.tier); if (repeat) r.width += tierOf(ship).slots / 500; out.set(key, r); gone = true;
     }
+    if (repeat && !gone && home !== m.body) idle.set(`${home}>${m.body}`, { from: home, to: m.body, depart: now, arrive: now + voyageDays(g, 1, home, m.body), ships: [], width: 1 + m.ships.length, kind: 'ship', repeat, waiting: true });
   }
-  return [...out.values()];
+  return [...out.values(), ...idle.values()];
 }
 /** 3D 항성계 화면 (13.7) */
 export function SystemView() {
@@ -45,7 +48,7 @@ export function SystemView() {
   const routes = (): Route[] => state().missions.flatMap((m): Route[] => {
     if (m.kind !== 'survey' || m.status === 'waiting' || m.legs[m.at]?.[0] !== '이동') return [];
     const from = state().colonies.find((c) => c.id === m.colonyId)?.bodyId ?? state().bodyId;
-    return m.target === from ? [] : [{ from, to: m.target, ships: [{ share: m.days / m.legs[m.at][1], tier: 0 }], width: 1, kind: 'probe' as const }];
+    return m.target === from ? [] : [{ from, to: m.target, depart: state().day - m.days, arrive: state().day - m.days + m.legs[m.at][1], ships: [0], width: 1, kind: 'probe' as const }];
   }).concat(haulRoutes());
   useEffect(() => {
     const el = canvas.current!, wrap = box.current!;
@@ -54,8 +57,7 @@ export function SystemView() {
     const fit = () => { view.resize(wrap.clientWidth, wrap.clientHeight); dirty.current = true; };
     const watch = new ResizeObserver(fit);
     watch.observe(wrap); fit();
-    if (lastDay < 0 || Math.abs(orbitDay - smoothDay()) > 2000) orbitDay = smoothDay();
-    lastDay = smoothDay();
+    if (spinning.value || Math.abs(orbitDay - smoothDay()) > 2000) orbitDay = smoothDay();
     let handle = 0, tick = 0, still = true;
     const place = (list: Spot[]) => {
       spots.current = list;
@@ -78,11 +80,9 @@ export function SystemView() {
     };
     const loop = () => {
       handle = requestAnimationFrame(loop);
-      const day = smoothDay(), moved = day - lastDay;
-      lastDay = day;
-      if (spinning.value) { debt += moved; }
-      const step = debt * 0.18;
-      if (Math.abs(step) > 1e-3) { debt -= step; orbitDay += step; dirty.current = true; }
+      // 공전을 다시 켜면 멈춰 있던 동안의 몫도 따라잡는다. 그래야 배가 닿는 곳에 천체가 있다
+      const step = spinning.value ? (smoothDay() - orbitDay) * 0.18 : 0;
+      if (Math.abs(step) > 1e-3) { orbitDay += step; dirty.current = true; }
       // 움직이는 동안에는 이름표가 겹치는지를 가끔만 살핀다
       const rest = Math.abs(step) <= 1e-3;
       if (rest && !still) dirty.current = true;
@@ -90,9 +90,8 @@ export function SystemView() {
       if (view.bake()) dirty.current = true;
       if (!dirty.current) return;
       dirty.current = false;
-      view.render(orbitDay, routes(), craftsOf(), place);
+      view.render(orbitDay, smoothDay(), !spinning.value, routes(), craftsOf(), place);
     };
-    let debt = 0;
     loop();
     let drag: { x: number; y: number; moved: boolean; button: number } | null = null;
     const near = (e: MouseEvent) => {
