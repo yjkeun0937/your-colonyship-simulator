@@ -11,7 +11,7 @@ import { surfaceOf } from './world';
 import { lackOfSite, takeForSites } from './mega';
 import { breakGround, colonyOf, reserveCost, podRoom, reserveOf, spareLabor, startWaiting, tileTaken } from './missions';
 import { addLog, foundColony, reopenColony } from './state';
-import type { Amounts, Cargo, Colony, Cond, ExpeditionMission, GameState, Mission, Order, Run, Ship, SiteItem, TransportMission } from './types';
+import type { Amounts, Cargo, Colony, Cond, ExpeditionMission, GameState, Lane, Mission, Order, Run, Ship, SiteItem, TransportMission } from './types';
 
 const S = RULES.shuttle, W = RULES.cargo, X = RULES.construction, DAYS = RULES.time.daysPerMonth, EPS = 1e-6;
 export { arrivalDay, trips };
@@ -196,11 +196,16 @@ const loadOf = (c: Cargo, round: boolean): Load => ({ slots: cargoSlots(c), good
 function mealFor(state: GameState, r: Route, c: Cargo) { return ration(c, r.via === 'shuttle' ? S.days : r.a && r.b ? voyageDays(state, 1, r.from.bodyId, r.body) + (r.a.shuttle ? S.days : 0) + (r.b.shuttle ? S.days : 0) : 0, 0, 1, siteOf(state, r.from).env); }
 export function planTransport(state: GameState, d: TransportDraft) {
   const r = transportRoute(state, d.from, d.to), to = r.to!, o = d.order ?? oneOrder(), food = mealFor(state, r, d.cargo);
-  const all = o.mode === 'fixed' ? sumCargo(d.cargo, { ...emptyCargo(), goods: food }) : { ...emptyCargo(), goods: wanted(state, r.from, to, o, Infinity).goods }, slots = cargoSlots(all);
+  const all = o.mode === 'multi' ? multiLoad(state, r, d) : o.mode === 'fixed' ? sumCargo(d.cargo, { ...emptyCargo(), goods: food }) : { ...emptyCargo(), goods: wanted(state, r.from, to, o, Infinity).goods }, slots = cargoSlots(all);
   const ships = chooseShips(state, r, d.ships ?? [], d.move ? 1 : wantShips(state, r.a, slots)), q = quote(state, r, { ...loadOf(all, d.round ?? !isSimple(o)) }, ships, Math.max(1, d.shuttles));
   const caps = storageCaps(state, to), over: Amounts = {};
   if (o.mode === 'fixed') for (const [g, v] of entries(d.cargo.goods)) { const x = to.stock[g] + v - caps[g]; if (x > 0.5) over[g] = x; }
   return { route: r, food, load: all, slots, trips: r.via === 'shuttle' ? trips(slots) : q.voyage?.sails.length ?? 0, days: q.days, propellant: q.propellant, quote: q, over, efficiency: launchEfficiency(state, inSpace(r.from) ? to : r.from) };
+}
+/** 고른 배나 셔틀이 한 번씩 모두 가득 채워 떠날 때의 화물. 자원은 차례대로 나눠 맡는다 */
+function multiLoad(state: GameState, r: Route, d: TransportDraft): Cargo {
+  const lanes = d.order?.lanes ?? [], caps = r.via === 'shuttle' ? Array<number>(Math.max(1, d.shuttles)).fill(S.capacity) : (() => { const list = chooseShips(state, r, d.ships ?? [], 1); return list.length ? list.map(slotsOf) : [RULES.cargoShip.tiers[0].slots]; })();
+  return { ...emptyCargo(), goods: lanes.length ? sumAmounts(...caps.map((v, i) => ({ [lanes[i % lanes.length].resource]: v }))) : {} };
 }
 export function transportProblem(state: GameState, d: TransportDraft): string | null {
   const to = colonyOf(state, d.to), o = d.order ?? oneOrder();
@@ -208,6 +213,7 @@ export function transportProblem(state: GameState, d: TransportDraft): string | 
   if (to.abandoned) return '버려진 거점에는 재건 미션만 보낼 수 있음';
   const r = transportRoute(state, d.from, d.to), road = routeProblem(state, r);
   if (road) return road;
+  if (o.mode === 'multi') return !o.lanes?.length ? '보낼 자원을 고르지 않음' : null;
   if (o.mode === 'fixed' ? !d.move && cargoSlots(d.cargo) <= 0 : !entries(o.levels).length && o.site === undefined) return o.mode === 'fixed' ? '실을 것이 없음' : '기준을 정한 자원이 없음';
   if (o.mode === 'fixed' && (d.cargo.people || d.cargo.full) && !inSpace(to) && siteOf(state, to).body.gravity > 1.5) return '사람이 살 수 없는 중력(1.5 G 초과)';
   return null;
@@ -274,6 +280,12 @@ const moreRounds = (m: TransportMission) => !m.ending && (m.order.mode !== 'fixe
 /** 다음 회차를 떠나지 못하는 까닭과 그때 실을 화물 */
 function roundMissing(state: GameState, m: TransportMission): { missing: string[]; cargo?: Cargo; end?: boolean } {
   const o = m.order, from = colonyOf(state, m.colonyId), to = colonyOf(state, m.to), r = transportRoute(state, m.colonyId, m.to);
+  if (o.mode === 'multi') {
+    const craft = nextCraft(state, m), coming = incoming(state, m.to);
+    if (!craft) return { missing: [r.via === 'ship' ? '놀고 있는 화물선' : '놀고 있는 셔틀'] };
+    const { room, ships } = craft, why = (o.lanes ?? []).map((x) => laneMissing(state, from, to, x, room, coming[x.resource] ?? 0));
+    return { missing: why.every((x) => x) ? why as string[] : haulMissing(state, { ...m, left: { ...emptyCargo(), goods: { [o.lanes![why.indexOf(null)].resource]: room } }, status: 'waiting' }, ships) };
+  }
   if (o.until && condMet(state, o.until)) return { missing: [], end: true };
   if (state.day < m.nextDay) return { missing: ['다음 출발일'] };
   if (!o.when.every((c) => condMet(state, c))) return { missing: ['출발 조건'] };
@@ -291,9 +303,47 @@ function roundMissing(state: GameState, m: TransportMission): { missing: string[
   const probe: TransportMission = { ...m, left: cargo, eat: meal, status: 'waiting' };
   return { missing: haulMissing(state, probe, ships), cargo };
 }
+/** 복수 자원 반복 보급: 그 자원을 한 대 가득(room칸) 보낼 수 없는 까닭 (4.2). coming = 도착지로 가고 있는 양 */
+export function laneMissing(state: GameState, from: Colony, to: Colony, x: Lane, room: number, coming: number): string | null {
+  const name = resource[x.resource].name, have = from.stock[x.resource];
+  if (have < x.above - EPS) return `${name}: 출발지 ${Math.ceil(x.above - have).toLocaleString()} 부족`;
+  if (to.stock[x.resource] + coming > x.below + EPS) return coming > 0.5 && to.stock[x.resource] <= x.below + EPS ? `${name}: 가는 중인 화물로 충분` : `${name}: 도착지에 충분`;
+  const lack = room + reserveOf(state, from, x.resource) - have;
+  return lack > EPS ? `${name}: 가득 싣기에 ${Math.ceil(lack).toLocaleString()} 부족` : null;
+}
+/** 복수 자원 반복 보급에서 다음에 떠날 배나 셔틀의 칸. 없으면 null */
+function nextCraft(state: GameState, m: TransportMission): { room: number; ships: Ship[] } | null {
+  if (m.via === 'shuttle') return m.flights.length < m.shuttles && freeShuttles(state, m.body) > 0 ? { room: S.capacity, ships: [] } : null;
+  const r = transportRoute(state, m.colonyId, m.to), list = m.ships.length ? m.ships.map((id) => shipOf(state, id)) : chooseShips(state, r, m.picked, m.want);
+  const free = list.filter((x) => !m.runs.some((q) => q.ship === x.id) && !x.repair && !x.leaving && (x.mission === null || x.mission === m.id)), here = free.find((x) => x.at === r.a?.dock) ?? (m.ships.length ? undefined : free[0]);
+  return here ? { room: slotsOf(here), ships: [here] } : null;
+}
+/** 복수 자원 반복 보급의 출발. 놀고 있는 배나 셔틀마다 조건이 맞는 자원을 차례대로 하나씩 가득 싣는다 */
+function multiRound(state: GameState, m: TransportMission) {
+  const o = m.order, lanes = o.lanes ?? [], from = colonyOf(state, m.colonyId), to = colonyOf(state, m.to);
+  if (o.until && condMet(state, o.until)) { m.ending = true; m.missing = []; return; }
+  // 다른 미션을 마친 배도 고른 배라면 함께 나른다
+  if (m.ships.length) for (const id of m.picked) if (!m.ships.includes(id) && shipOf(state, id)?.mission === null) takeShip(m, shipOf(state, id));
+  for (let guard = 0; guard < 100 && cargoSlots(m.left) <= EPS; guard++) {
+    const craft = nextCraft(state, m), coming = incoming(state, m.to), why: string[] = [];
+    if (!craft) { m.missing = guard || m.flights.length || m.runs.length || m.ships.length ? [] : [m.via === 'ship' ? '놀고 있는 화물선' : '놀고 있는 셔틀']; return; }
+    const { room, ships } = craft;
+    let gone = false;
+    for (let k = 0; k < lanes.length && !gone; k++) {
+      const at = ((o.turn ?? 0) + k) % lanes.length, x = lanes[at], stop = laneMissing(state, from, to, x, room, coming[x.resource] ?? 0);
+      if (stop) { why.push(stop); continue; }
+      const cargo: Cargo = { ...emptyCargo(), goods: { [x.resource]: room } }, lack = haulMissing(state, { ...m, left: cargo, eat: {}, status: 'waiting' }, ships);
+      if (lack.length) { why.push(`${resource[x.resource].name}: ${lack.join(', ')} 부족`); continue; }
+      m.left = cargo; m.rounds++; x.sent = (x.sent ?? 0) + 1; o.turn = (at + 1) % lanes.length;
+      startHaul(state, m, ships); m.cargo = structuredClone(aboard(m)); gone = true;
+    }
+    if (!gone) { m.missing = why; return; }
+  }
+}
 /** 반복 수송의 다음 회차 (4.2). 앞 회차의 화물이 모두 떠난 뒤 배나 셔틀이 있을 때 살핀다 */
 function nextRound(state: GameState, m: TransportMission) {
   if (!moreRounds(m) || m.hold || cargoSlots(m.left) > EPS) return;
+  if (m.order.mode === 'multi') { multiRound(state, m); return; }
   if (m.via === 'shuttle' ? m.order.every !== 'months' && m.flights.length > 0 : m.ships.length > 0 && !m.ships.some((id) => !m.runs.some((r) => r.ship === id) && shipOf(state, id).at === portOf(state, colonyOf(state, m.colonyId))?.dock)) return;
   const x = roundMissing(state, m);
   m.missing = x.missing;
@@ -366,10 +416,10 @@ function takeMachines(m: { active: number; stored: number }, n: number) { const 
 function takeShip(m: Haul, ship: Ship) { ship.mission = m.id; if (!m.ships.includes(ship.id)) m.ships.push(ship.id); }
 function freeShip(state: GameState, m: Haul, id: number) { const x = shipOf(state, id); x.mission = null; delete x.stuck; delete x.leaving; m.ships = m.ships.filter((k) => k !== id); m.runs = m.runs.filter((q) => q.ship !== id); }
 /** 시작: 자원과 인원, 추진제를 출발 거점에서 모두 덜어 낸다 */
-export function startHaul(state: GameState, m: Haul) {
+export function startHaul(state: GameState, m: Haul, craft?: Ship[]) {
   const c = colonyOf(state, m.colonyId), who = m.kind === 'transport' ? m.left : m.party;
-  if (m.via === 'ship' && !m.ships.length) for (const x of chooseShips(state, missionRoute(state, m), m.picked, m.want)) takeShip(m, x);
-  price(state, m, m.ships.map((id) => shipOf(state, id)));
+  if (m.via === 'ship' && !m.ships.length) for (const x of chooseShips(state, missionRoute(state, m), m.picked, m.want)) if (!craft || x.mission === null) takeShip(m, x);
+  price(state, m, craft ?? m.ships.map((id) => shipOf(state, id)));
   m.paid = haulCost(m); m.paidUp = true; m.status = 'active'; m.missing = [];
   for (const [r, v] of entries(m.paid)) c.stock[r] = Math.max(0, c.stock[r] - v);
   c.launched = (c.launched ?? 0) + m.driven;

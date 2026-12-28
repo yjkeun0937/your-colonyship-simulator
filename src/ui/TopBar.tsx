@@ -12,7 +12,8 @@ import { has } from '../sim/research';
 import { aboard } from '../sim/transport';
 import { colony, playing, rev, report, reportOf, scope, scopeNow, speed, state, tab, watching } from '../app/store';
 import type { Colony, GameState, ResourceId } from '../sim/types';
-import { Row, Tip } from './bits';
+import { Calc, Row, Tip } from './bits';
+import { comfortRatioRows, comfortRows, housingRatioRows, housingRows, ratioText, roomRows } from './traces';
 import { dateText, num, sinceText, pct, signed, signedInt } from './format';
 import { openMenu } from './Menu';
 
@@ -85,13 +86,13 @@ export function TopBar() {
     </div>
     <div class="scope"><button class={scopeNow() === 'all' ? 'on' : ''} title="인구와 자원을 모든 거점 합계로 봅니다" onClick={() => { scope.value = 'all'; }}>전체</button><button class={scopeNow() === 'here' ? 'on' : ''} disabled={watching()} title={watching() ? '항성계 화면에서는 모든 거점의 합계만 봅니다' : '보고 있는 거점만 봅니다'} onClick={() => { scope.value = 'here'; }}>이 거점</button></div>
     <div class="cell people" onClick={() => { tab.value = 'people'; }}>
-      <span>깨어 있음 <b>{num((total((x) => x.people) + away.people) * 100)}</b></span><span>동면 <b>{num(total(sleepersOf) + away.full)}</b></span><span>드론 <b>{total((x) => machines(x.drones)) + away.drones}</b> · 안드 <b>{total((x) => machines(x.androids)) + away.androids}</b></span>
+      <span>깨어 있음 <Calc title="깨어 있는 사람" rows={[...list.map((x): [string, string] => [x.name, num(x.people * 100)]), ...(away.people ? [['이동 중', num(away.people * 100)] as [string, string]] : [])]} total={`${num((total((x) => x.people) + away.people) * 100)}명`} class="bare"><b>{num((total((x) => x.people) + away.people) * 100)}</b></Calc></span><span>동면 <b>{num(total(sleepersOf) + away.full)}</b></span><span>드론 <b>{total((x) => machines(x.drones)) + away.drones}</b> · 안드 <b>{total((x) => machines(x.androids)) + away.androids}</b></span>
     </div>
     {GROUPS.map((g, i) => <div key={i} class="cell resources" onClick={() => { tab.value = 'resources'; }}>
       {g.filter(seen).map((id) => { return <Tip key={id} class={mark(id)} body={() => resourceTip(id)}><i>{resource[id].icon}</i><b>{num(total((x) => x.stock[id]))}</b><Net id={id} list={list} /></Tip>; })}
     </div>)}
     <div class="cell balance" onClick={() => { tab.value = 'people'; }}>
-      <div><span title={c.name}>남는 관리력</span><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b></div>
+      <div><span title={c.name}>남는 관리력</span><Calc title={`${c.name}의 남는 관리력`} {...roomRows(c)} class="bare"><b class={room < 0 ? 'bad' : room > 0 ? 'pos' : ''}>{signedInt(room)}</b></Calc></div>
       <div class="who"><span>사람 <em>{labor('human', c.people)}</em></span><span>드론 <em>{labor('drone', machines(c.drones))}</em></span><span>안드 <em>{labor('android', machines(c.androids))}</em></span></div>
     </div>
     <div class="cell people" onClick={() => { tab.value = 'research'; }}>
@@ -99,8 +100,8 @@ export function TopBar() {
     </div>
     <SocialCell />
     <div class="cell people ratios">
-      <Tip body={() => <div class="trace"><b>편의 비율</b><Row name="총 편의">{num(r.comfort)}</Row><Row name="주민">{c.people}단위</Row><Row name="1.00 이상이면 충분">{r.comfortRatio?.toFixed(2) ?? '-'}</Row></div>}>편의 <b class={(r.comfortRatio ?? 1) < 1 ? 'warn' : ''}>{r.comfortRatio?.toFixed(2) ?? '-'}</b></Tip>
-      <Tip body={() => <div class="trace"><b>거주 비율</b><Row name="총 거주">{num(r.housing)}</Row><Row name="주민">{c.people}단위</Row></div>}>거주 <b class={(r.housingRatio ?? 1) < 1 ? 'warn' : ''}>{r.housingRatio?.toFixed(2) ?? '-'}</b></Tip>
+      <Calc title={`${c.name}의 편의 비율`} rows={[...comfortRows(c), ...comfortRatioRows(c)]} total={ratioText(r.comfortRatio)} note="1.00 이상이면 충분합니다." class="bare">편의 <b class={(r.comfortRatio ?? 1) < 1 ? 'warn' : ''}>{ratioText(r.comfortRatio)}</b></Calc>
+      <Calc title={`${c.name}의 거주 비율`} rows={[...housingRows(c), ...housingRatioRows(c)]} total={ratioText(r.housingRatio)} note="1.00 이상이면 충분합니다." class="bare">거주 <b class={(r.housingRatio ?? 1) < 1 ? 'warn' : ''}>{ratioText(r.housingRatio)}</b></Calc>
       <Tip body={() => { const h = heatOf(s, c); return h ? <HeatTip h={h} c={c} /> : null; }}><button class="plain" onClick={(e) => { e.stopPropagation(); tab.value = 'stats'; statTab.value = 'heat'; }}>과열 <b class={r.heatLoss ? 'bad' : ''}>{pct(r.overheat)}</b></button></Tip>
     </div>
     <div class="menu">

@@ -12,7 +12,7 @@ import type { Amounts, Beam, Colony, Facility, GameState } from './types';
 
 /** 에너지 전송과 다이슨 스웜 (9.5~9.7) */
 const B = RULES.beam, W = RULES.swarm, YEAR = RULES.time.daysPerMonth * RULES.time.monthsPerYear;
-const linksOf = (c: Colony) => c.facilities.filter((f) => running(f) && defOf(f).beam);
+export const linksOf = (c: Colony) => c.facilities.filter((f) => running(f) && defOf(f).beam);
 /** 전송소의 가장 높은 티어. 없으면 0 */
 export const linkTier = (c: Colony) => Math.max(0, ...linksOf(c).map((f) => f.tier ?? 1));
 export const linkRoom = (c: Colony) => linksOf(c).reduce((a, f) => a + defOf(f).beam!, 0);

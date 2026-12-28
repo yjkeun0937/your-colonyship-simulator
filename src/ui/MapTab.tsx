@@ -19,7 +19,7 @@ import { SystemView } from './SystemView';
 import { crewSize, laborRoom } from '../sim/labor';
 import type { Amounts, Colony, Facility, FacilityDef } from '../sim/types';
 import { act, clearPick, colony, colonyById, dialog, draft, heatmap, hereColony, invest, liveHere, mapBody, moving, nearest, newDraft, openDesign, openSurvey, openTransport, pickedFacility, pickedTile, place as where, report, reportOf, rev, shipColony, showAll, showBody, spaceId, state } from '../app/store';
-import { Costs, Row, Tip, Trace, hideTip, showTip } from './bits';
+import { Calc, Costs, Row, Tip, Trace, hideTip, showTip } from './bits';
 import { CATEGORY, GROUPS, groupOf } from './marks';
 import { FEATURE_DOT, Legend, MapView, SIGN_COLOR } from './MapView';
 import { SwarmPad, openLate } from './Mega';
@@ -27,6 +27,7 @@ import { linkRoom, linkUsed } from '../sim/beam';
 import { InvestButtons, MissionInfo, missionAt, worksOf } from './Mission';
 import { CELL, ShipView, spaceCells } from './ShipView';
 import { effectsOf } from './effects';
+import { linkRows, liveRows, roomRows, spareRows, useRows } from './traces';
 import { ONCE, twinsOf, type Planned } from '../sim/once';
 import { GRADE, amounts, costTone, crewText, exact, gainTone, num, pct, signed, signedInt, times } from './format';
 
@@ -179,18 +180,18 @@ function Upgrade({ f, busy }: { f: Facility; busy: string | null }) {
       <p>{keepsRunning(f.type) ? '공사하는 동안에도 하던 일을 계속합니다.' : '공사하는 동안 시설이 멈춥니다.'}</p></div>}><button class="main" disabled={!!why} onClick={() => act((x, k) => orderUpgrade(x, k, f.id, t, invest.value))}>T{t}로 올리기</button></Tip>; })}</div>;
 }
 function FacilityInfo({ s, f }: { s: Site; f: Facility }) {
-  const c = colony(), d = defAt(defOf(f), s.body), tier = f.tier ?? 1, top = topTier(f.type, inSpace(c)), r = report().results.get(f.id), crew = report().labor.fill.get(f.id), busy = facilityBusy(state(), f);
+  const c = colony(), d = defAt(defOf(f), s.body), tier = f.tier ?? 1, top = topTier(f.type, inSpace(c)), r = report().results.get(f.id), crew = report().labor.fill.get(f.id), busy = facilityBusy(state(), f), liveShare = (d.unique ? 1 : r?.rate ?? 1) * (f.share ?? 1);
   return <section><h3>{d.icon} {nameIn(c, f)} {top > 1 && <small>T{tier}</small>}</h3>
     {c.abandoned ? <p class="muted">버려진 거점의 시설입니다.</p> : f.broken ? <p class="bad">파손됨. 복구 공사를 하기 전에는 쓸 수 없습니다.</p> : f.demolishing ? <p class="warn">공사 때문에 멈춤</p> : f.idle ? <p class="muted">쉬는 중. 관리력과 유지비를 쓰지 않습니다.</p> : r && <>
-      {!f.pods && <Row name="가동률"><b class={r.rate < 0.995 && !r.capped ? 'warn' : ''}>{pct(r.rate)}</b></Row>}
+      {!f.pods && <Row name="가동률"><Calc title="가동률" rows={[...(crew ? [['관리력', pct(crew.total)] as [string, string]] : []), ...entries(r.need).map(([k, v]): [string, string] => [`${resource[k].name} 필요량 대비`, pct(v ? (r.inputs[k] ?? 0) / v : 1)]), ...(r.limit ? [['제한 이유', r.limit] as [string, string]] : [])]} total={pct(r.rate)} note="관리력과 자원 가운데 가장 모자란 것에 맞춰 돕니다."><b class={r.rate < 0.995 && !r.capped ? 'warn' : ''}>{pct(r.rate)}</b></Calc></Row>}
       {r.limit && <p class={r.capped ? 'muted' : 'warn'}>{r.limit}</p>}
-      {crew && <Row name="관리력">{num(crew.total * crew.need)} / {num(crew.need)} ({crewText(crew)})</Row>}{r.research > 0 && <Row name="🔬 연구"><b class="pos">+{num(r.research)}</b> / 월</Row>}
+      {crew && <Row name="관리력">{num(crew.total * crew.need)} / {num(crew.need)} ({crewText(crew)})</Row>}{r.research > 0 && <Row name="🔬 연구"><Tip class="calc" body={() => <Trace title="연구" rows={[['기준값', '', d.research ?? 0], ...r.factors]} total={num(r.research)} unit="" />}><b class="pos">+{num(r.research)}</b></Tip> / 월</Row>}
       {entries(r.outputs).filter(([k]) => d.outputs[k] && (r.tiles[k] ?? 1) > 0).map(([k, v]) => <Row key={k} name={`${resource[k].icon} ${resource[k].name}`}><Tip body={() => <Trace title={`${resource[k].name} 산출`} rows={outputTrace(d, s, f.tile, k, r.factors)} total={num(v)} unit="" />}><b class="pos">+{num(v)}</b></Tip></Row>)}
-      {entries(r.need).map(([k, v]) => <Row key={k} name={`${resource[k].icon} ${resource[k].name}`}>−{num(r.inputs[k] ?? 0)}{(r.inputs[k] ?? 0) < v - 0.05 ? <span class="muted"> / {num(v)}</span> : null}</Row>)}
-      {d.housing ? <Row name="거주">{num(r.housing)}</Row> : null}{d.comfort ? <Row name="편의">{num(r.comfort)}</Row> : null}{!d.storage && !d.research && !d.grows && <Effects d={d} tier={tier} space={!s.surface} />}{d.ai ? <Row name="내는 관리력">{d.ai}</Row> : null}{d.launches ? <Launches c={c} /> : null}
-      {r.grows > 0 && <Row name="차오름">+{r.grows.toFixed(2)} / 월</Row>}
+      {entries(r.need).map(([k, v]) => <Row key={k} name={`${resource[k].icon} ${resource[k].name}`}><Calc title={`${resource[k].name} 소비`} rows={useRows(d, k, v, r.inputs[k] ?? 0)} total={num(r.inputs[k] ?? 0)}>−{num(r.inputs[k] ?? 0)}</Calc>{(r.inputs[k] ?? 0) < v - 0.05 ? <span class="muted"> / {num(v)}</span> : null}</Row>)}
+      {d.housing ? <Row name="거주"><Calc title="거주" rows={liveRows(d.housing, r.housing, liveShare)} total={num(r.housing)}>{num(r.housing)}</Calc></Row> : null}{d.comfort ? <Row name="편의"><Calc title="편의" rows={liveRows(d.comfort, r.comfort, liveShare)} total={num(r.comfort)}>{num(r.comfort)}</Calc></Row> : null}{!d.storage && !d.research && !d.grows && <Effects d={d} tier={tier} space={!s.surface} />}{d.ai ? <Row name="내는 관리력">{d.ai}</Row> : null}{d.launches ? <Launches c={c} /> : null}
+      {r.grows > 0 && <Row name="차오름"><Calc title="차오름" rows={[['기준값', exact(RULES.factoryGrowth * (d.growsBy ?? 1))], ...r.factors.map((x): [string, string] => [x[0], times(x[2])])]} total={`+${r.grows.toFixed(3)}`}>+{r.grows.toFixed(2)}</Calc> / 월</Row>}
     </>}
-    {f.type === 'swarmLauncher' && !c.abandoned && !f.broken && !f.idle && !f.demolishing && <SwarmPad c={c} f={f} />}{d.beam && !c.abandoned ? <><Row name="📡 전송 용량">{num(linkUsed(state(), c))} / {num(linkRoom(c))}</Row><button class="wide" onClick={() => openLate('beams')}>에너지 전송 보기</button></> : null}{d.mega ? <button class="wide" onClick={() => openLate('megas')}>거대 미션 보기</button> : null}
+    {f.type === 'swarmLauncher' && !c.abandoned && !f.broken && !f.idle && !f.demolishing && <SwarmPad c={c} f={f} />}{d.beam && !c.abandoned ? <><Row name="📡 전송 용량"><Calc title="전송 용량" rows={linkRows(c)} total={`남음 ${num(linkRoom(c) - linkUsed(state(), c))}`}>{num(linkUsed(state(), c))} / {num(linkRoom(c))}</Calc></Row><button class="wide" onClick={() => openLate('beams')}>에너지 전송 보기</button></> : null}{d.mega ? <button class="wide" onClick={() => openLate('megas')}>거대 미션 보기</button> : null}
     {f.type === 'shipyard' && !c.abandoned && <NewShipButton yard={c} />}
     {f.pods && !c.abandoned && <Pods f={f} />}
     {tier < top && !c.abandoned && !f.broken && !f.demolishing && <Upgrade f={f} busy={busy} />}
@@ -236,14 +237,14 @@ function Plan({ s, tile, type, far }: { s: Site; tile: number | null; type: stri
     {(tile === null || problem) && entries(d.outputs).map(([r, v]) => <Row key={r} name="기준 산출">{resource[r].name} <b class="pos">{exact(v)}</b> / 월</Row>)}
     {d.housing || d.comfort ? <Row name="거주 / 편의"><b class="pos">{exact(d.housing ?? 0)} / {exact(d.comfort ?? 0)}</b></Row> : null}
     <Effects d={d} tier={tier} space={!s.surface} />
-    {!far && d.grade !== 'auto' && <Row name={`가동 관리력 (${GRADE[d.grade]})`}><b class={room[d.grade] < 1 ? 'bad' : ''}>{signedInt(room[d.grade])}</b>/1</Row>}
+    {!far && d.grade !== 'auto' && <Row name={`가동 관리력 (${GRADE[d.grade]})`}><Calc title="남는 관리력" {...roomRows(c)}><b class={room[d.grade] < 1 ? 'bad' : ''}>{signedInt(room[d.grade])}</b></Calc>/1</Row>}
     {far && d.grade !== 'auto' && <Row name="가동 관리력">1 ({GRADE[d.grade]})</Row>}
     {inputs.length > 0 && <><h4>월 소비 {!far && <small>월 증감/소비량</small>}<InputRate list={inputs} /></h4>
       {inputs.map((x) => { const { r, need: v } = x; const net = after[r] - c.stock[r]; return <Row key={r} name={`${resource[r].icon} ${resource[r].name}`}>{far ? num(v) : <><b class={net < v - 0.05 ? 'warn' : ''}>{signed(net)}</b>/<Tip class="calc" body={() => <InputTrace list={[x]} />}>{num(v)}</Tip></>}</Row>; })}</>}
     <h4>건설 비용 <small>{far ? `${from.name} 비축` : '현재량'}/필요량</small>{tile !== null && <Tip class="right" body={() => { const rows: TraceRow[] = []; const v = costRate(s, tile, d, rows); return <Trace title="건설비 배율" rows={rows} total={times(v)} />; }}>배율 <b class={costTone(costRate(s, tile, d))}>{times(costRate(s, tile, d))}</b></Tip>}</h4>
     <Costs cost={cost} stock={from.stock} keep={(r) => reserveOf(g, from, r)} />
     {entries(extra).length > 0 && <p class="muted">지반 여유분 {amounts(extra)} 포함 (지상 조사 안 됨, 남으면 돌려받음)</p>}
-    {!far && <><Row name="👷 공사 관리력"><b class={build < d.crew * invest.value ? 'bad' : ''}>{build}</b>/{d.crew * invest.value}</Row>
+    {!far && <><Row name="👷 공사 관리력"><Calc title="공사에 넣을 수 있는 관리력" rows={spareRows(c)} total={build}><b class={build < d.crew * invest.value ? 'bad' : ''}>{build}</b></Calc>/{d.crew * invest.value}</Row>
       <InvestButtons days={(n) => buildDays(type, n, tier)} value={invest.value} onPick={(n) => { invest.value = n; }} /></>}
     <button class="main" disabled={tile === null || !!problem} onClick={() => put(tile!, type, far)}>{tile === null ? '타일을 고르세요' : problem ? '이곳에는 지을 수 없음' : far ? '묶음에 담기' : '건설'}</button>
   </section>;
