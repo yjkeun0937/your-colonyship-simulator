@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
 import { RULES, defOf, entries } from '../sim/data';
 import { bodyOf } from '../sim/explore';
 import { running } from '../sim/labor';
@@ -109,6 +110,11 @@ function Commands({ ships }: { ships: Ship[] }) {
     <Btn why={one ? null : none ?? '한 척만 고르세요'} onClick={() => showBody(one!.body)}>3D에서 보기</Btn>
     <Btn danger why={busy ?? (yard ? null : '조선소가 없음')} onClick={scrap}>해체</Btn></div>;
 }
+/** 적는 동안 날짜가 지나 화면이 다시 그려져도 글자를 지우지 않는다 */
+function ShipName({ ship }: { ship: Ship }) {
+  const [text, setText] = useState<string | null>(null), done = () => { const v = text?.trim(); if (v) act(() => { ship.name = v; }); setText(null); };
+  return <input aria-label="배 이름" maxLength={20} value={text ?? ship.name} onInput={(e) => setText(e.currentTarget.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
+}
 function ShipTable() {
   const g = state(), ids = pickedShips.value.filter((id) => g.ships.some((x) => x.id === id)), picked = ids.map((id) => shipOf(g, id)), by = sort.value, list = g.ships.map((x) => ({ x, s: shipStatus(g, x), m: g.missions.find((m) => m.id === x.mission) }));
   const name = (m?: Mission) => (m ? missionName(g, m) : ''), value = (r: typeof list[number], k: Key) => (k === 'name' ? r.x.no : k === 'tier' ? r.x.tier : k === 'status' ? ORDER[r.s.kind] * 1e6 + r.s.left : k === 'mission' ? r.x.mission ?? -1 : r.s.load);
@@ -117,7 +123,7 @@ function ShipTable() {
   const flip = (id: number) => { pickedShips.value = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]; }, count = (k: Status['kind']) => list.filter((r) => r.s.kind === k).length, yard = yardList(g)[0], building = g.missions.filter((m) => m.kind === 'shipbuild' || m.kind === 'refit');
   const Head = ({ k, children }: { k: Key; children: string }) => <th><button class="sort" onClick={() => { sort.value = by?.key !== k ? { key: k, up: true } : by.up ? { key: k, up: false } : null; }}>{children}{by?.key === k ? (by.up ? ' ▲' : ' ▼') : ''}</button></th>;
   return <><section class="card pinned"><div class="line"><b>{picked.length ? picked.length === 1 ? picked[0].name : `${picked.length}척 고름` : `화물선 ${list.length}척`}</b>
-      {picked.length === 1 ? <input aria-label="배 이름" value={picked[0].name} onChange={(e) => { const v = e.currentTarget.value.trim().slice(0, 20); if (v) act(() => { picked[0].name = v; }); }} /> : null}
+      {picked.length === 1 ? <ShipName key={picked[0].id} ship={picked[0]} /> : null}
       <span class="muted">{picked.length ? `화물 칸 합계 ${num(picked.reduce((a, x) => a + tierOf(x).slots, 0))}` : `놀고 있음 ${count('idle')} · 운항 중 ${count('move')} · 기다리는 중 ${count('wait')} · 조선소 ${count('yard')}`}</span>
       {picked.length > 0 && <button onClick={() => { pickedShips.value = []; }}>고르기 풀기</button>}
       <button class="main push" disabled={!yard} title={yard ? '' : '우주 거점, 개척선, 저중력 천체의 지표에 조선소를 먼저 지어야 함'} onClick={() => openNewShip(yard.id)}>새 배 건조</button></div><Commands ships={picked} /></section>

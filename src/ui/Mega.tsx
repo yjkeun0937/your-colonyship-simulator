@@ -25,6 +25,7 @@ const span = (days: number) => (days >= 360 ? `${(days / 360).toFixed(1)}년` : 
 
 /** 지지율과 낮을 때의 불이익 (12.5) */
 function Support({ g, kind }: { g: GameState; kind: MegaId }) {
+  state();
   const rows = supportRows(g, kind), v = Math.max(0, Math.min(100, rows.reduce((a, r) => a + r[1], 0))), [morale, legit] = supportCost(kind, v);
   return <Calc title="지지율" rows={rows.map(([n, x], i) => [n, i ? signed(x) : num(x)])} total={`${Math.round(v)}%`} note={morale ? `착수하면 사기 ${signed(morale)}, 정당성 ${signed(legit)} (5년에 걸쳐 사라짐)` : '50% 이상이면 착수해도 불이익이 없습니다.'}><b class={v < 50 ? 'bad' : ''}>{Math.round(v)}%</b></Calc>;
 }
@@ -33,6 +34,7 @@ function StageTip({ g, m, kind, body }: { g: GameState; m?: Mega; kind: MegaId; 
   return <div class="trace wide"><b>{megaDef(kind).name}의 단계</b>{list.map((s, i) => <div key={i} class={m && i < m.step ? 'muted' : ''}><span>{m && i < m.step ? '✓ ' : ''}{i ? `${i}. ` : ''}{s.name} <small>{s.months}개월, 관리력 {s.crew}</small></span><span>{amounts(stageCost(g, { kind, body, load: m?.load }, i))}</span></div>)}</div>;
 }
 function Start({ g, kind }: { g: GameState; kind: MegaId }) {
+  state();
   const hosts = hostsFor(g, kind), c = hosts.find((x) => x.id === host.value[kind]) ?? hosts[0] ?? null, why = megaProblem(g, kind, c), def = megaDef(kind);
   const go = () => { const s = supportRows(g, kind).reduce((a, r) => a + r[1], 0), [morale, legit] = supportCost(kind, s), run = () => act((x) => startMega(x, kind, colonyOf(x, c!.id))); if (!morale) run(); else dialog.value = { title: `${def.name} 착수`, ok: '착수', lines: [`지지율이 ${Math.round(Math.max(0, s))}%로 낮습니다.`, `사기 ${signed(morale)}, 정당성 ${signed(legit)}이 붙고 5년에 걸쳐 사라집니다.`], action: run }; };
   return <span class="actions">{hosts.length > 1 && <select aria-label={`${def.name}을 맡을 거점`} value={c?.id} onChange={(e) => { host.value = { ...host.value, [kind]: Number(e.currentTarget.value) }; }}>{hosts.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}{hosts.length === 1 && <small class="muted">{hostText(c!)}</small>}
@@ -42,6 +44,7 @@ function Start({ g, kind }: { g: GameState; kind: MegaId }) {
 const richest = (g: GameState, c: Colony, need: Amounts) => { const worth = (x: Colony) => entries(need).reduce((a, [r, v]) => a + Math.min(v, Math.max(0, x.stock[r] - reserveOf(g, x, r))), 0); return g.colonies.filter((x) => !x.abandoned && x.id !== c.id).sort((a, b) => worth(b) - worth(a))[0]; };
 /** 새 개척선의 화물과 인구 구성, 탐사선의 목적지 (3.5) */
 function Choices({ g, m }: { g: GameState; m: Mega }) {
+  state();
   if (m.kind !== 'ark' && m.kind !== 'probe') return null;
   const locked = m.kind === 'ark' ? m.step > 5 || m.crowd !== undefined : false, c = colonyOf(g, m.host), list = targetsFor(g, m.kind), set = (x: Partial<Mega>) => act((s) => { Object.assign(s.megas.find((q) => q.id === m.id)!, x); });
   const load = (x: Partial<NonNullable<Mega['load']>>) => { const next = { size: 0, asleep: false, ...m.load, ...x }; if (next.asleep && !m.load?.asleep) dialog.value = { title: '동면 인원을 태움', ok: '태우기로 함', lines: ['다시 깨어 있는 모습을 보지 못하고 떠나보냅니다.', '출항하면 정당성 −12, 사기 −12가 붙고 10년에 걸쳐 회복됩니다.'], action: () => { set({ load: next }); } }; else set({ load: next }); };
@@ -53,6 +56,7 @@ function Choices({ g, m }: { g: GameState; m: Mega }) {
 }
 /** 진행 중인 거대 미션 하나: 단계, 건설 사이트의 자재, 고를 것 */
 function Going({ g, m }: { g: GameState; m: Mega }) {
+  state();
   const def = megaDef(m.kind), x = megaMission(g, m)!, stages = [MEGA.prep, ...def.stages], now = stages[m.step], c = colonyOf(g, m.host), need = siteNeed(g, m), days = missionDays(g, x), wait = waiting(g, m), why = wait ? [...new Set([...stageMissing(g, x), ...x.missing])] : [], other = nearest(c.bodyId, c.id);
   const send = () => { openTransport(richest(g, c, siteNeed(g, m)).id, c.id); haul.value = { ...haul.value!, cargo: emptyCargo(), order: { ...oneOrder(), mode: 'fill', times: 0, site: m.id }, round: true }; };
   const quit = () => { dialog.value = { title: `${megaName(g, m)} 중단`, ok: '중단', lines: ['끝낸 단계는 모두 사라집니다.', `사이트의 자재는 ${c.name}으로 돌아갑니다. 진행 중인 단계의 자재는 진행한 만큼 덜 돌려받습니다.`], action: () => act((s) => cancelMega(s, m.id)) }; };
@@ -83,6 +87,7 @@ function Efficiency({ g, from, to, value }: { g: GameState; from: number | null;
   return <Calc title="전송 효율" rows={[['보내는 쪽 티어', from === null ? '스웜 (T3로 봄)' : `T${a}`], ['받는 쪽 티어', `T${b}`], [`T${t} 기본 효율`, pct(RULES.beam.base[t - 1] ?? 0)], ['거리', d ? `${d.toFixed(2)} AU` : '같은 천체계'], ...(d && fall ? [['거리에 따른 손실', `−${(fall * d * 100).toFixed(1)}%p`] as [string, string]] : [])]} total={pct(value)} note="거리는 매년 1월 1일에 다시 잽니다. 손실은 보내는 거점의 폐열이 됩니다.">{pct(value)}</Calc>;
 }
 function BeamRow({ g, b }: { g: GameState; b: Beam }) {
+  state();
   const most = beamMost(g, b.from, b.to, b), set = (n: number) => act((s) => setBeam(s, b.id, n)), sent = b.from === null ? b.sent : reportOf(colonyOf(g, b.from)).beamOut && b.sent;
   return <tr><td>{endName(g, b.from)}</td><td>{endName(g, b.to)}</td><td class="actions"><button title="전송을 없앱니다" onClick={() => set(0)}>0</button><Step label="보낼 에너지" value={b.amount} min={1} max={Math.max(1, most)} onChange={set} /><button onClick={() => set(most)}>모두</button></td><td><Efficiency g={g} from={b.from} to={b.to} value={b.eff} /></td>
     <td class="n">{num(sent)}</td><td class="n pos">{num(b.got)}</td><td>{b.eff <= 0 ? <span class="bad">거리가 너무 멂</span> : sent < b.amount - 0.5 ? <span class="warn">보낼 에너지가 모자람</span> : <span class="muted">보내는 중</span>}</td></tr>;

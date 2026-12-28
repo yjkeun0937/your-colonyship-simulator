@@ -137,7 +137,8 @@
   "people": 10,
   "drones": 2,
   "androids": 5,
-  "podsPerSlot": 100
+  "podsPerSlot": 100,
+  "energyKeep": 0.5
  },
  "ship": {
   "radiator": 3,
@@ -397,6 +398,7 @@
    {
     "name": "소형 화물선",
     "slots": 500,
+    "power": 2,
     "time": 1,
     "exhaust": 20,
     "cost": {
@@ -411,6 +413,7 @@
    {
     "name": "중형 화물선",
     "slots": 1000,
+    "power": 4,
     "time": 0.75,
     "exhaust": 30,
     "cost": {
@@ -425,6 +428,7 @@
    {
     "name": "대형 화물선",
     "slots": 2000,
+    "power": 6,
     "time": 0.5,
     "exhaust": 60,
     "cost": {
@@ -617,9 +621,9 @@
   "open": 4,
   "ratios": [
    1,
-   0.9,
-   0.6,
-   0.3
+   1,
+   0.75,
+   0.5
   ],
   "queue": 3,
   "repeat": {

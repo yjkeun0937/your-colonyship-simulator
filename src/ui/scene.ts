@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash32, noise3, rng, type Body, type StarSystem, type Surface } from '../world';
+import { pathOf, placeAt, shareOf, type Leg } from './orbit';
 import { Baker, airOf, airShell, baseOf, bodyMaterial, setTint, type Base } from './planet';
 
 /** 3D 항성계 (13.7). 천체를 겹치지 않게 펼쳐 놓으므로 거리와 크기는 실제 비율이 아니다 */
@@ -53,8 +54,8 @@ function gasSkin(b: Body) {
 const bases = new Map<string, Base>();
 const skins = new Map<string, HTMLCanvasElement>();
 export interface Look { stage: number; surface: Surface | null; /** 밤에 불을 밝힐 타일 */ lit?: number[] }
-/** 탐사선과 화물선이 지나는 길. 반복 수송은 배가 없을 때도 화살표를 보여 준다 */
-export interface Route { from: string; to: string; ships: { share: number; tier: number }[]; width: number; kind: 'probe' | 'ship'; repeat?: boolean }
+/** 탐사선과 화물선이 지나는 길. 떠난 배는 저마다 정해진 길을 끝까지 간다. waiting = 반복 수송의 배가 없을 때 보여 주는 길 */
+export interface Route extends Leg { ships: number[]; width: number; kind: 'probe' | 'ship'; repeat?: boolean; waiting?: boolean }
 /** 천체의 화면 좌표. 이름표와 테두리는 HTML로 그 위에 놓는다 */
 export interface Spot { id: string; x: number; y: number; r: number; front: boolean }
 
@@ -162,20 +163,19 @@ export class SystemScene {
     if (air?.cover) { const cloud = this.baker.clouds(b, air, 2048); m.baked.push(cloud); u.cloud.value = cloud.texture; u.hasCloud.value = 1; }
     return true;
   }
-  /** day = 공전 날짜, spin = 자전을 보여 줄 초 */
-  render(day: number, routes: Route[], crafts: Craft[], spots: (list: Spot[]) => void) {
-    const mass = this.sys.star.mass, angle = (b: Body) => b.phase + 2 * Math.PI * day / (360 * Math.sqrt(b.au ** 3 / mass));
-    for (const m of this.meshes.values()) if (m.item.body.kind !== 'moon') { const a = angle(m.item.body); m.at.set(Math.cos(a) * m.item.orbit, 0, -Math.sin(a) * m.item.orbit); }
-    for (const m of this.meshes.values()) {
-      const { body, orbit } = m.item;
-      // 위성의 실제 주기는 며칠이라 빠른 배속에서 눈으로 좇을 수 없다. 화면에서는 늦춰 돌린다
-      if (body.kind === 'moon') { const home = this.meshes.get(body.parent!)!.at, a = body.phase + 2 * Math.PI * day / (40 * orbit ** 0.8); m.at.set(home.x + Math.cos(a) * orbit, 0, home.z - Math.sin(a) * orbit); m.ring?.position.copy(home); }
+  /** day = 화면에 보이는 공전 날짜, now = 게임의 날짜. 공전을 멈추면 둘이 달라지고, 배는 now를 따라 간다 */
+  render(day: number, now: number, frozen: boolean, routes: Route[], crafts: Craft[], spots: (list: Spot[]) => void) {
+    const mass = this.sys.star.mass;
+    for (const [id, m] of this.meshes) {
+      const { body } = m.item, p = placeAt(this.plan, mass, id, day);
+      m.at.set(p.x, 0, p.z);
+      if (body.kind === 'moon') { const home = placeAt(this.plan, mass, body.parent!, day); m.ring?.position.set(home.x, 0, home.z); }
       m.mesh.position.copy(m.at); m.mesh.rotation.y = day * 0.012 + body.phase; m.air?.position.copy(m.at);
       // 구름은 땅과 다른 빠르기로 돈다
       (m.mesh.material as THREE.ShaderMaterial).uniforms.drift.value = day * 0.005;
     }
     for (const b of this.beltDots) b.dots.rotation.y = 2 * Math.PI * day / (360 * Math.sqrt(b.au ** 3 / mass));
-    this.drawRoutes(routes); this.drawCrafts(day, crafts);
+    this.drawRoutes(routes, day, frozen ? now : day, frozen); this.drawCrafts(day, crafts);
     const watched = camera.focus ? this.meshes.get(camera.focus)?.at ?? this.crafts.get(camera.focus)?.mesh.position : undefined;
     const target = (watched ? watched.clone() : new THREE.Vector3()).add(camera.pan), flat = Math.cos(camera.el) * camera.dist;
     this.view.position.set(target.x + Math.sin(camera.az) * flat, target.y + Math.sin(camera.el) * camera.dist, target.z + Math.cos(camera.az) * flat);
@@ -209,36 +209,42 @@ export class SystemScene {
       c.mesh.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshLambertMaterial | undefined; if (m) { m.transparent = x.faint; m.opacity = x.faint ? 0.45 : 1; } });
     });
   }
-  /** 탐사선과 화물선이 지나는 길. 별 둘레를 돌아가는 나선 호를 띠로 그린다. 띠의 굵기는 나르는 양이다 */
-  private drawRoutes(routes: Route[]) {
-    const N = 60, flat = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
+  /** 탐사선과 화물선이 지나는 길. 별 둘레를 돌아가는 나선 호를 띠로 그린다. 지나온 쪽은 어둡고, 띠의 굵기는 나르는 양이다 */
+  private drawRoutes(routes: Route[], day: number, now: number, frozen: boolean) {
+    const N = 96, flat = (color: string, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false });
     while (this.lines.length < routes.length) {
       const g = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array((N + 1) * 6), 3)), index: number[] = [];
       for (let k = 0; k < N; k++) index.push(k * 2, k * 2 + 1, k * 2 + 2, k * 2 + 1, k * 2 + 3, k * 2 + 2);
       g.setIndex(index);
-      const body = new THREE.Mesh(g, flat('#6fe0ff', 0.5)), arrows = Array.from({ length: 3 }, () => new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.4, 4).rotateX(Math.PI / 2), flat('#ffd27a', 0.9)));
+      const body = new THREE.Mesh(g, [flat('#4a5a68', 0.55), flat('#6fe0ff', 0.5)]), arrows = Array.from({ length: 3 }, () => new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.4, 4).rotateX(Math.PI / 2), flat('#ffd27a', 0.9)));
       body.frustumCulled = false;
       this.scene.add(body, ...arrows); this.lines.push({ body, arrows });
     }
     let used = 0;
     this.lines.forEach(({ body, arrows }, i) => {
       const r = routes[i];
-      body.visible = !!r; for (const a of arrows) a.visible = !!r?.repeat;
+      body.visible = !!r; for (const a of arrows) a.visible = !!r?.waiting;
       if (!r) return;
-      const a = this.meshes.get(r.from)!.at, b = this.meshes.get(r.to)!.at, da = Math.hypot(a.x, a.z), db = Math.hypot(b.x, b.z), ta = Math.atan2(a.z, a.x), near = Math.hypot(a.x - b.x, a.z - b.z) < 25;
-      let turn = Math.atan2(b.z, b.x) - ta; turn -= Math.round(turn / Math.PI / 2) * Math.PI * 2; if (!near && turn > 0.6) turn -= Math.PI * 2;
-      const at = (t: number, out: THREE.Vector3) => { const d = da + (db - da) * (t * t * (3 - 2 * t)), q = ta + turn * t; return near ? out.set(a.x + (b.x - a.x) * t, Math.sin(t * Math.PI) * 1.5, a.z + (b.z - a.z) * t) : out.set(Math.cos(q) * d, 0.1, Math.sin(q) * d); };
+      const path = pathOf(this.plan, this.sys.star.mass, r, day, frozen), share = r.waiting ? 0 : shareOf(r, now), at = (t: number, out: THREE.Vector3) => { const p = path(t); return out.set(p.x, 0.1, p.z); };
       const unit = Math.max(0.05, camera.dist * 0.0011), half = unit * Math.min(4, r.kind === 'ship' ? r.width + 0.4 : 0.8), pos = body.geometry.getAttribute('position') as THREE.BufferAttribute, v = new THREE.Vector3(), w = new THREE.Vector3();
-      for (let k = 0; k <= N; k++) { at(k / N, v); at(Math.min(1, k / N + 0.01), w); if (k === N) { w.copy(v); at(0.99, v); w.sub(v); at(1, v); } else w.sub(v); const s = half / (Math.hypot(w.x, w.z) || 1); pos.setXYZ(k * 2, v.x - w.z * s, v.y, v.z + w.x * s); pos.setXYZ(k * 2 + 1, v.x + w.z * s, v.y, v.z - w.x * s); }
+      // 배가 있는 자리에 마디 하나를 맞춰 두 색이 그곳에서 갈린다
+      const cut = share <= 0 ? 0 : share >= 1 ? N : Math.max(1, Math.min(N - 1, Math.round(share * N))), knot = (k: number) => (k <= cut ? cut ? share * k / cut : 0 : share + (1 - share) * (k - cut) / (N - cut));
+      for (let k = 0; k <= N; k++) {
+        const t = knot(k), back = at(Math.max(0, t - 0.005), w).clone();
+        at(Math.min(1, t + 0.005), w).sub(back); at(t, v);
+        const s = half / (Math.hypot(w.x, w.z) || 1);
+        pos.setXYZ(k * 2, v.x - w.z * s, v.y, v.z + w.x * s); pos.setXYZ(k * 2 + 1, v.x + w.z * s, v.y, v.z - w.x * s);
+      }
       pos.needsUpdate = true;
-      (body.material as THREE.MeshBasicMaterial).color.set(r.kind === 'probe' ? '#6fe0ff' : r.repeat ? '#ffb35c' : '#9fd0a8');
-      const put = (m: THREE.Object3D, t: number, size: number) => { at(t, m.position); at(Math.min(1, t + 0.02), w); if (w.distanceToSquared(m.position) < 1e-9) return; m.lookAt(w); m.scale.setScalar(size); };
+      body.geometry.clearGroups(); body.geometry.addGroup(0, cut * 6, 0); body.geometry.addGroup(cut * 6, (N - cut) * 6, 1);
+      (body.material as THREE.MeshBasicMaterial[])[1].color.set(r.kind === 'probe' ? '#6fe0ff' : r.repeat ? '#ffb35c' : '#9fd0a8');
+      const put = (m: THREE.Object3D, t: number, size: number) => { const s = Math.min(0.99, t); at(s, m.position); at(s + 0.01, w).sub(m.position); at(t, m.position); w.add(m.position); m.lookAt(w); m.scale.setScalar(size); };
       arrows.forEach((m, k) => put(m, 0.25 + k * 0.25, unit * (5 + r.width)));
-      for (const s of r.ships) {
+      for (const tier of r.ships) {
         let m = this.ships[used];
         if (!m) { this.scene.add(m = hullMesh()); this.ships.push(m); }
         used++; m.visible = true;
-        put(m, s.share, Math.max(0.35, camera.dist * 0.007) * (s.tier ? 0.8 + s.tier * 0.25 : 0.55));
+        put(m, share, Math.max(0.35, camera.dist * 0.007) * (tier ? 0.8 + tier * 0.25 : 0.55));
       }
     });
     for (let k = used; k < this.ships.length; k++) this.ships[k].visible = false;
@@ -246,7 +252,7 @@ export class SystemScene {
   dispose() {
     for (const m of this.meshes.values()) { for (const x of m.baked) x.dispose(); m.lamps?.dispose(); }
     this.baker.dispose();
-    this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshLambertMaterial | undefined; mat?.map?.dispose(); mat?.dispose?.(); });
+    this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mat = m.material as THREE.MeshLambertMaterial | undefined; for (const x of Array.isArray(mat) ? mat as THREE.MeshLambertMaterial[] : mat ? [mat] : []) { x.map?.dispose(); x.dispose?.(); } });
     this.renderer.dispose();
   }
 }

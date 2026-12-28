@@ -6,7 +6,7 @@ import { lookAhead, type Shortfall } from '../sim/forecast';
 import { advanceDay } from '../sim/tick';
 import { settleLabor, spareLabor } from '../sim/missions';
 import { arrive, depart, type Trip } from '../sim/departure';
-import { emptyCargo, fleet, oneOrder, orderExpedition, surfaceColony, orbitColony, type ExpeditionDraft, type TransportDraft } from '../sim/transport';
+import { dropEdit, emptyCargo, fleet, oneOrder, orderExpedition, surfaceColony, orbitColony, type ExpeditionDraft, type TransportDraft } from '../sim/transport';
 import { inSpace } from '../sim/site';
 import { voyageDays } from '../sim/ships';
 import type { Cargo, Colony, GameState } from '../sim/types';
@@ -31,7 +31,9 @@ export const saveFailed = signal(false);
 export const dialog = signal<{ title: string; lines: string[]; ok: string; action: () => void; /** 알리기만 하는 창. 확인 버튼 하나만 있다 */ info?: boolean; /** 확인 버튼을 위험한 조작으로 칠하지 않는다 */ good?: boolean } | null>(null);
 
 let game: GameState | null = null;
-export const state = () => game!;
+/** 화면을 그리는 중에 부르면 그 부품은 하루가 지나거나 조작이 있을 때마다 다시 그려진다.
+ *  Preact의 신호 연결은 받은 값이 같은 부품을 건너뛰므로, 상태를 보는 부품은 모두 여기서 rev를 읽어야 한다 */
+export const state = () => { void rev.value; return game!; };
 export const hasGame = () => game !== null;
 /** 보고 있는 곳: 3D 항성계, 개척선이나 우주 거점, 천체의 지표. 뒤의 둘에는 아직 거점이 없을 수 있다 */
 export type Place = 'system' | 'space' | 'surface';
@@ -54,7 +56,7 @@ export const hereColony = (): Colony | null => (place.value === 'surface' ? surf
 /** 보고 있는 자리에서 가동 중인 거점 */
 export const liveHere = () => { const c = hereColony(); return c && !c.abandoned ? c : null; };
 /** 탭과 상단 바가 보여 주는 거점. 보고 있는 자리에 거점이 없으면 마지막으로 본 거점이다 */
-export const colony = (): Colony => { const c = liveHere(); if (c) return c; const last = colonyById(lastColony.value); return last && !last.abandoned ? last : shipColony(); };
+export const colony = (): Colony => { state(); const c = liveHere(); if (c) return c; const last = colonyById(lastColony.value); return last && !last.abandoned ? last : shipColony(); };
 /** 그 거점에 자재와 사람을 보내기 가장 가까운 다른 거점. 같은 천체, 개척선, 빨리 닿는 순서. docked면 놀고 있는 화물선이 있는 곳을 먼저 본다 */
 export function nearest(body: string, not: number | null = null, docked = false): Colony | null {
   const list = game!.colonies.filter((c) => !c.abandoned && c.id !== not), days = (c: Colony) => voyageDays(game!, 1, c.bodyId, body) + (inSpace(c) ? 0 : 0.5) + (c.kind === 'ship' ? -0.1 : 0) + (docked && c.bodyId !== body && !game!.ships.some((x) => x.at === c.id && x.mission === null) ? 1e5 : 0);
@@ -160,7 +162,11 @@ export function openSurvey(id: string | null = null, tile: number | null = null)
 }
 let resume = false;
 export function openDesign(kind: 'expedition' | 'transport' | 'survey') { if (!design.value) resume = playing.value; if (prefs.value.design) playing.value = false; design.value = kind; }
-export function closeDesign() { design.value = null; if (resume && !game!.over) playing.value = true; resume = false; }
+export function closeDesign() {
+  const d = haul.value;
+  if (design.value === 'transport' && d?.edit) { const e = d.edit; haul.value = { ...d, edit: undefined }; act((s) => dropEdit(s, e)); }
+  design.value = null; if (resume && !game!.over) playing.value = true; resume = false;
+}
 /** 자리마다 따로 담아 두는 건설 묶음. 다른 거점을 보고 와도 남아 있다 */
 const stash = new Map<string, ExpeditionDraft>();
 let draftKey = '';

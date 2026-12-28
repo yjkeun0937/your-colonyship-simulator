@@ -11,7 +11,7 @@ import { surfaceOf } from './world';
 import { lackOfSite, takeForSites } from './mega';
 import { breakGround, colonyOf, reserveCost, podRoom, reserveOf, spareLabor, startWaiting, tileTaken } from './missions';
 import { addLog, foundColony, reopenColony } from './state';
-import type { Amounts, Cargo, Colony, Cond, ExpeditionMission, GameState, Lane, Mission, Order, Run, Ship, SiteItem, TransportMission } from './types';
+import type { Amounts, Cargo, Colony, Cond, ExpeditionMission, GameState, Lane, Mission, Order, ResourceId, Run, Ship, SiteItem, TransportMission } from './types';
 
 const S = RULES.shuttle, W = RULES.cargo, X = RULES.construction, DAYS = RULES.time.daysPerMonth, EPS = 1e-6;
 export { arrivalDay, trips };
@@ -22,6 +22,9 @@ export const partySlots = (p: Party) => p.people * W.people + p.drones * W.drone
 export const partyLabor = (state: GameState, p: Party) => { const k = mightOf(state); return Math.floor(p.people + p.drones * k.drone + p.androids * k.android + 1e-9); };
 export const cargoSlots = (c: Cargo) => goodsSlots(c.goods) + partySlots(c) + (c.full + c.empty) / W.podsPerSlot;
 export const sumAmounts = (...list: Amounts[]) => { const out: Amounts = {}; for (const a of list) for (const [r, v] of entries(a)) out[r] = (out[r] ?? 0) + v; return out; };
+/** 실은 양 가운데 도착해서 남는 몫. 에너지는 충전하고 방전하는 동안 절반을 잃는다 (4.2) */
+export const keepOf = (r: ResourceId) => (r === 'energy' ? W.energyKeep : 1);
+const discharged = (a: Amounts): Amounts => (a.energy ? { ...a, energy: a.energy * keepOf('energy') } : a);
 const less = (a: Amounts, b: Amounts): Amounts => Object.fromEntries(entries(a).map(([r, v]) => [r, Math.max(0, v - (b[r] ?? 0))]));
 export const sumCargo = (...list: Cargo[]) => list.reduce((a, c) => ({ goods: sumAmounts(a.goods, c.goods), people: a.people + c.people, drones: a.drones + c.drones, androids: a.androids + c.androids, full: a.full + c.full, empty: a.empty + c.empty }), emptyCargo());
 type Haul = TransportMission | ExpeditionMission;
@@ -62,11 +65,11 @@ export function routeProblem(state: GameState, r: Route): string | null {
 }
 /** 배가 아직 없을 때 어림에 쓰는 소형 화물선 */
 const phantom = (a: Port): Ship => ({ id: -1, no: 0, name: '소형 화물선', tier: 1, body: a.body.id, at: a.dock, mission: null });
-export interface Load { slots: number; goods: number; people: number; back: number; round: boolean }
+export interface Load { slots: number; goods: number; people: number; back: number; round: boolean; /** 싣고 가는 에너지. 발사대가 쓸 수 없다 */ energy?: number }
 export interface Quote { propellant: number; driven: number; energy: number; out: number; back: number; voyage: Voyage | null; days: number; ships: Ship[]; ghost: boolean }
 /** 이 화물을 옮기는 데 드는 추진제와 날. ships가 비면 배가 한 척 있다고 본다 */
 export function quote(state: GameState, r: Route, load: Load, ships: Ship[], shuttles: number): Quote {
-  const up = !inSpace(r.from), drive = (up || r.via === 'shuttle' && r.way === 'down') && load.slots ? drivenBy(state, r.from, load.goods, load.people, reserveOf(state, r.from, 'energy')) : { slots: 0, energy: 0 };
+  const up = !inSpace(r.from), drive = (up || r.via === 'shuttle' && r.way === 'down') && load.slots ? drivenBy(state, r.from, load.goods, load.people, reserveOf(state, r.from, 'energy') + (load.energy ?? 0)) : { slots: 0, energy: 0 };
   if (r.via === 'shuttle') {
     const pad = up ? r.from : r.to, out = shuttleFuel(state, r.body, r.way, load.slots - drive.slots, pad), back = load.back ? shuttleFuel(state, r.body, r.way === 'up' ? 'down' : r.way === 'down' ? 'up' : 'level', load.back, pad) : 0;
     return { propellant: out + back, driven: drive.slots, energy: drive.energy, out, back, voyage: null, days: load.slots ? arrivalDay(load.slots, shuttles) : 0, ships: [], ghost: false };
@@ -189,9 +192,9 @@ export function expeditionMissing(state: GameState, d: ExpeditionDraft, plan: Ex
 export const oneOrder = (): Order => ({ mode: 'fixed', levels: {}, keep: false, times: 1, every: 'back', months: 12, when: [], until: null });
 /** 전체 화물과 추진제를 시작할 때 한 번에 내고 끝나는 수송 */
 export const isSimple = (o: Order) => o.mode === 'fixed' && o.times === 1 && !o.when.length && !o.until;
-export interface TransportDraft { from: number; to: number; cargo: Cargo; shuttles: number; ships?: number[]; round?: boolean; order?: Order; /** 빈 배 이동 */ move?: boolean }
+export interface TransportDraft { from: number; to: number; cargo: Cargo; shuttles: number; ships?: number[]; round?: boolean; order?: Order; /** 빈 배 이동 */ move?: boolean; /** 고치고 있는 미션. 저장하면 그 자리를 새 미션이 이어받는다 */ edit?: { id: number; hold: boolean } }
 export const transportRoute = (state: GameState, from: number, to: number) => { const t = colonyOf(state, to); return routeOf(state, from, t.bodyId, whereOf(t), to); };
-const loadOf = (c: Cargo, round: boolean): Load => ({ slots: cargoSlots(c), goods: goodsSlots(c.goods) + (c.full + c.empty) / W.podsPerSlot, people: partySlots(c), back: 0, round });
+const loadOf = (c: Cargo, round: boolean): Load => ({ slots: cargoSlots(c), goods: goodsSlots(c.goods) + (c.full + c.empty) / W.podsPerSlot, people: partySlots(c), back: 0, round, energy: c.goods.energy ?? 0 });
 /** 사람이 가는 동안 먹을 몫. 짐이 도착하는 날을 어림해 정한다 */
 function mealFor(state: GameState, r: Route, c: Cargo) { return ration(c, r.via === 'shuttle' ? S.days : r.a && r.b ? voyageDays(state, 1, r.from.bodyId, r.body) + (r.a.shuttle ? S.days : 0) + (r.b.shuttle ? S.days : 0) : 0, 0, 1, siteOf(state, r.from).env); }
 export function planTransport(state: GameState, d: TransportDraft) {
@@ -199,7 +202,7 @@ export function planTransport(state: GameState, d: TransportDraft) {
   const all = o.mode === 'multi' ? multiLoad(state, r, d) : o.mode === 'fixed' ? sumCargo(d.cargo, { ...emptyCargo(), goods: food }) : { ...emptyCargo(), goods: wanted(state, r.from, to, o, Infinity).goods }, slots = cargoSlots(all);
   const ships = chooseShips(state, r, d.ships ?? [], d.move ? 1 : wantShips(state, r.a, slots)), q = quote(state, r, { ...loadOf(all, d.round ?? !isSimple(o)) }, ships, Math.max(1, d.shuttles));
   const caps = storageCaps(state, to), over: Amounts = {};
-  if (o.mode === 'fixed') for (const [g, v] of entries(d.cargo.goods)) { const x = to.stock[g] + v - caps[g]; if (x > 0.5) over[g] = x; }
+  if (o.mode === 'fixed') for (const [g, v] of entries(d.cargo.goods)) { const x = to.stock[g] + v * keepOf(g) - caps[g]; if (x > 0.5) over[g] = x; }
   return { route: r, food, load: all, slots, trips: r.via === 'shuttle' ? trips(slots) : q.voyage?.sails.length ?? 0, days: q.days, propellant: q.propellant, quote: q, over, efficiency: launchEfficiency(state, inSpace(r.from) ? to : r.from) };
 }
 /** 고른 배나 셔틀이 한 번씩 모두 가득 채워 떠날 때의 화물. 자원은 차례대로 나눠 맡는다 */
@@ -244,9 +247,9 @@ export function orderShipMove(state: GameState, ship: Ship, to: number): string 
   return orderTransport(state, { from: ship.at, to, cargo: emptyCargo(), shuttles: 1, ships: [ship.id], move: true });
 }
 
-/** 그 거점으로 가고 있거나 떠나기를 기다리는 자원 */
+/** 그 거점으로 가고 있거나 떠나기를 기다리는 자원 (도착해서 남을 양) */
 export function incoming(state: GameState, to: number): Amounts {
-  return sumAmounts(...state.missions.flatMap((m) => (m.kind === 'transport' && m.to === to && m.colonyId !== to && m.status === 'active' ? [aboard(m).goods] : [])));
+  return discharged(sumAmounts(...state.missions.flatMap((m) => (m.kind === 'transport' && m.to === to && m.colonyId !== to && m.status === 'active' ? [aboard(m).goods] : []))));
 }
 /** 채우기·덜어 내기에서 이번에 보낼 양. reached = 실제 비축으로 이미 이룸 */
 export function wanted(state: GameState, from: Colony, to: Colony, o: Order, room: number) {
@@ -254,14 +257,14 @@ export function wanted(state: GameState, from: Colony, to: Colony, o: Order, roo
   let need = 0, reached = true;
   if (site) for (const [r, v] of entries(site)) {
     // 건설 사이트로 가는 화물은 거점의 저장 상한에 걸리지 않는다. 반복하면 다음 단계의 자재까지 이어서 보낸다
-    const have = from.stock[r] - reserveOf(state, from, r), want = Math.max(0, Math.ceil(v - (coming[r] ?? 0) - Math.max(0, to.stock[r] - reserveOf(state, to, r)))), put = Math.min(want, Math.max(0, Math.floor(have)), room);
+    const have = from.stock[r] - reserveOf(state, from, r), want = Math.max(0, Math.ceil((v - (coming[r] ?? 0) - Math.max(0, to.stock[r] - reserveOf(state, to, r))) / keepOf(r))), put = Math.min(want, Math.max(0, Math.floor(have)), room);
     reached = false; need += want;
     if (put >= 1) { goods[r] = put; room -= put; }
   }
   if (site && o.site !== undefined && state.megas.some((m) => m.id === o.site && m.finished === undefined)) reached = false;
   if (!site) for (const [r, level] of entries(o.levels)) {
-    const space = caps[r] - to.stock[r] - (coming[r] ?? 0), have = from.stock[r] - reserveOf(state, from, r);
-    const want = Math.max(0, Math.floor(o.mode === 'fill' ? Math.min(level, caps[r]) - to.stock[r] - (coming[r] ?? 0) : Math.min(from.stock[r] - level, space, have)));
+    const space = (caps[r] - to.stock[r] - (coming[r] ?? 0)) / keepOf(r), have = from.stock[r] - reserveOf(state, from, r);
+    const want = Math.max(0, Math.floor(o.mode === 'fill' ? (Math.min(level, caps[r]) - to.stock[r] - (coming[r] ?? 0)) / keepOf(r) : Math.min(from.stock[r] - level, space, have)));
     if (o.mode === 'fill' ? to.stock[r] < Math.min(level, caps[r]) - 1 : from.stock[r] > level + 1) reached = false;
     need += want;
     const v = Math.min(want, Math.max(0, Math.floor(have)), room);
@@ -360,6 +363,31 @@ function nextRound(state: GameState, m: TransportMission) {
 
 /** 개조를 마친 배가 하던 반복 수송으로 돌아간다 */
 export function rejoin(state: GameState, m: TransportMission, ship: Ship) { takeShip(m, ship); m.hold = false; m.missing = []; moveShips(state, m); nextRound(state, m); }
+/** 자원을 싣고 떠났거나 돌아오는 중인지. 아니면 잃는 것 없이 고칠 수 있다 */
+export const underway = (m: TransportMission) => m.status !== 'waiting' && (m.flights.length > 0 || m.runs.length > 0 || cargoSlots(m.left) > EPS);
+/** 떠나지 않은 수송을 고치기 시작한다. 고치는 동안에는 새로 떠나지 않고, 묶여 있던 배도 풀어 준다 */
+export function beginEdit(state: GameState, m: TransportMission): TransportDraft['edit'] {
+  const hold = m.hold;
+  if (m.status !== 'waiting' && !hold) holdRounds(state, m);
+  return { id: m.id, hold };
+}
+/** 고치기를 그만두면 하던 대로 되돌린다 */
+export function dropEdit(state: GameState, e: NonNullable<TransportDraft['edit']>) { const m = state.missions.find((x) => x.id === e.id); if (m?.kind === 'transport' && m.hold && !e.hold) holdRounds(state, m); }
+/** 고친 내용으로 바꾼다. 새 미션은 목록에서 앞 미션의 자리를 이어받는다 */
+export function replaceTransport(state: GameState, d: TransportDraft): string | null {
+  const problem = transportProblem(state, d), old = state.missions.find((x) => x.id === d.edit?.id);
+  if (problem) return problem;
+  if (old?.kind !== 'transport') return orderTransport(state, d);
+  if (underway(old)) return '이미 떠난 미션';
+  const at = state.missions.indexOf(old);
+  refuel(state, old); for (const id of [...old.ships]) freeShip(state, old, id);
+  state.missions.splice(at, 1);
+  const why = orderTransport(state, d);
+  if (why) { state.missions.splice(at, 0, old); return why; }
+  const i = state.missions.findLastIndex((x) => x.kind === 'transport' && x.colonyId === d.from && x.to === d.to), [made] = state.missions.splice(i, 1);
+  state.missions.splice(at, 0, made);
+  return null;
+}
 /** 다음 회차 보류를 켜고 끈다. 켜면 돌아온 배가 풀려난다 */
 export function holdRounds(state: GameState, m: TransportMission) { m.hold = !m.hold; m.told = false; m.missing = m.hold ? ['다음 회차 보류'] : []; if (m.via === 'ship') moveShips(state, m); if (!m.hold) nextRound(state, m); }
 /** 반복 미션에서 배를 뺀다. 가는 중이면 다음에 정박할 때 빠진다 (4.6) */
@@ -535,7 +563,7 @@ function sail(state: GameState, m: Haul): boolean {
     if (--q.left > 0) continue;
     const land = () => {
       landed = true;
-      if (m.kind === 'transport') { if (q.cargo && cargoSlots(q.cargo) > EPS) { deliver(state, r.to!, eaten(m, q.cargo), '도착지 저장 상한을 넘어', r.from.morale); spread(state, r.from, r.to!, q.cargo.people > 0); } }
+      if (m.kind === 'transport') { if (q.cargo && cargoSlots(q.cargo) > EPS) { deliver(state, r.to!, arrived(m, q.cargo), '도착지 저장 상한을 넘어', r.from.morale); spread(state, r.from, r.to!, q.cargo.people > 0); } }
       else { if (!m.landed) arrive(state, m); m.landed += q.slots; }
       m.runs = m.runs.filter((x) => x !== q);
     };
@@ -544,7 +572,7 @@ function sail(state: GameState, m: Haul): boolean {
     else if (q.stage === 'drop') land();
     else {
       ship.body = a.body.id; ship.at = a.dock; landed = true; mend(ship);
-      if (q.cargo) { deliver(state, r.from, eaten(m, q.cargo)); if (r.to) spread(state, r.to, r.from, q.cargo.people > 0); }
+      if (q.cargo) { deliver(state, r.from, arrived(m, q.cargo)); if (r.to) spread(state, r.to, r.from, q.cargo.people > 0); }
       m.runs = m.runs.filter((x) => x !== q);
     }
   }
@@ -573,6 +601,15 @@ export function loseRun(state: GameState, m: Haul, q: Run): number {
   return dead;
 }
 const scaleAll = (a: Amounts, k: number): Amounts => Object.fromEntries(entries(a).map(([r, v]) => [r, v * k]));
+/** 이 배가 지금 가는 길과 떠난 날, 닿는 날 (13.7). 천체 사이를 가는 중이 아니면 null */
+export function runLeg(state: GameState, m: Haul, q: Run) {
+  const home = colonyOf(state, m.colonyId).bodyId, ends = q.stage === 'go' ? [home, m.body] : q.stage === 'back' ? [m.body, home] : q.stage === 'join' ? [q.from ?? home, home] : null;
+  return ends && { from: ends[0], to: ends[1], depart: q.bent ? q.bent.day : state.day + q.left - q.days, arrive: state.day + q.left, ...(q.bent ? { bent: q.bent } : {}) };
+}
+/** 지금 있는 자리에서 길을 튼다. 화면의 배가 건너뛰지 않게 앞길을 적어 둔다 */
+export function bend(state: GameState, m: Haul, q: Run): Run['bent'] { const x = runLeg(state, m, q); return x ? { from: x.from, to: x.to, depart: x.depart, arrive: x.arrive, day: state.day } : undefined; }
+/** 도착해서 내리는 화물 */
+const arrived = (m: Haul, c: Cargo): Cargo => { const x = eaten(m, c); return { ...x, goods: discharged(x.goods) }; };
 /** 가는 동안 먹은 몫을 덜어 낸 화물 */
 function eaten(m: Haul, c: Cargo): Cargo {
   const goods = { ...c.goods };
@@ -621,8 +658,9 @@ function sendBack(state: GameState, m: Haul, cargo: Cargo, elapsed?: number) {
     const part = i === list.length - 1 ? { ...cargo, goods: { ...cargo.goods } } : load(cargo, slotsOf(ship)), old = m.runs.find((q) => q.ship === ship.id), slots = cargoSlots(part);
     const days = old && elapsed !== undefined && old.stage !== 'stay' ? Math.max(1, old.stage === 'go' ? old.days - old.left : old.stage === 'drop' ? old.days - old.left + voyageDays(state, ship.tier, r.body, r.from.bodyId) : old.left) : Math.max(1, r.a && r.b ? backPlan(state, ship.tier, r.a, r.b, r.from, r.to, slots, n).days : 1);
     if (r.a && r.b && old?.stage !== 'back' && old?.stage !== 'join') m.fuel = Math.max(0, m.fuel - backPlan(state, ship.tier, r.a, r.b, r.from, r.to, slots, n).fuel);
+    const bent = old && elapsed !== undefined ? bend(state, m, old) : undefined;
     freeShip(state, m, ship.id); takeShip(x, ship); ship.at = null;
-    x.runs.push({ ship: ship.id, stage: 'back', left: days, days, slots, cargo: part, shuttles: 0 });
+    x.runs.push({ ship: ship.id, stage: 'back', left: days, days, slots, cargo: part, shuttles: 0, ...(bent ? { bent } : {}) });
   });
   if (x.runs.length) state.missions.push(x); else deliver(state, r.to && !r.to.abandoned ? r.to : r.from, cargo);
 }
@@ -635,7 +673,7 @@ export function haulDay(state: GameState): boolean {
     let landed = false;
     for (const f of m.flights) if (--f.left === S.days) {
       landed = changed = true;
-      if (m.kind === 'transport') { deliver(state, colonyOf(state, m.to), eaten(m, f.cargo!), '도착지 저장 상한을 넘어', colonyOf(state, m.colonyId).morale); spread(state, colonyOf(state, m.colonyId), colonyOf(state, m.to), f.cargo!.people > 0); f.cargo = null; }
+      if (m.kind === 'transport') { deliver(state, colonyOf(state, m.to), arrived(m, f.cargo!), '도착지 저장 상한을 넘어', colonyOf(state, m.colonyId).morale); spread(state, colonyOf(state, m.colonyId), colonyOf(state, m.to), f.cargo!.people > 0); f.cargo = null; }
       else { if (!m.landed) arrive(state, m); m.landed += f.slots; }
     }
     if (m.flights.some((f) => f.left <= 0)) { changed = true; m.flights = m.flights.filter((f) => f.left > 0); }

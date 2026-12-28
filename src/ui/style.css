@@ -216,3 +216,8 @@ table.site-stock { margin: 8px 0; font-size: calc(13px * var(--text-size)); } ta
 svg.ship text.tier { font: 700 7.5px "Times New Roman", Georgia, serif; text-anchor: end; fill: #fff; stroke: #000; stroke-width: 1.8; paint-order: stroke; letter-spacing: .5px; }
 .ways { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid #26364a; margin-bottom: 12px; } .ways button { border-radius: 6px 6px 0 0; border-bottom: 0; padding: 7px 14px; } .ways > span { margin-left: 8px; font-size: calc(12.5px * var(--text-size)); }
 table.lanes tr.on td { background: #16283a; } table.lanes td.why { white-space: normal; min-width: 130px; }
+/* 미션 종류의 색 (13.15): 수송 초록, 건설 노랑, 탐사 주황 */
+button.main.build { background: #8a7420; border-color: #c9ab3a; } button.main.probe { background: #a2561d; border-color: #e08a45; }
+.missions .card.haul { background: #14291f; border-color: #2c5540; } .missions .card.haul.multi { background: #174732; border-color: #36906a; } .missions .card.build { background: #2b2714; border-color: #5c5228; } .missions .card.probe { background: #311f12; border-color: #6d4322; }
+.missions .card .row, .missions .card.haul .muted, .missions .card.build .muted, .missions .card.probe .muted { border-color: #ffffff1c; } .missions .card.haul.multi .muted { color: #b3c4bb; }
+.mission-info .bar.good i { background: #4d95d3; } .missions .card .bar { background: #0c131b; }
