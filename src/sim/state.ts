@@ -10,12 +10,14 @@ import { neighbours } from './stars';
 import { newPolicies } from './policy';
 import { newSociety, startMorale } from './society';
 import { newResearch, openTier } from './research';
-import type { Amounts, Colony, Facility, GameOptions, GameState, LogKind, Topic, Why, WorldOptions } from './types';
+import type { Amounts, Colony, Facility, GameOptions, GameState, LogEntry, LogKind, Topic, Why, WorldOptions } from './types';
 
 export const SAVE_VERSION = 10;
-export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop: Topic | boolean = false, why?: Why) {
-  state.log.push({ id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop: stop === true ? 'event' as const : stop } : {}), ...(why ? { why } : {}) });
+export function addLog(state: GameState, kind: LogKind, text: string, colonyId?: number, tile?: number, stop: Topic | boolean = false, why?: Why): LogEntry {
+  const entry: LogEntry = { id: state.nextId++, day: state.day, kind, text, colonyId, tile, ...(stop ? { stop: stop === true ? 'event' as const : stop } : {}), ...(why ? { why } : {}) };
+  state.log.push(entry);
   if (state.log.length > 400) state.log.splice(0, state.log.length - 400);
+  return entry;
 }
 export function random(state: GameState): number {
   state.rng = (state.rng + 0x6d2b79f5) >>> 0;

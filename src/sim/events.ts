@@ -53,7 +53,7 @@ export function softenOf(state: GameState) {
 
 // ───────────────────────── 재해 하나 (11.1의 판정 순서)
 interface Blow {
-  name: string; why: Why; /** 피해 크기의 확률 */ sizes?: number[]; /** 피해 크기를 이미 굴렸을 때 */ size?: number;
+  name: string; why: Why; /** 재난의 소리. 없으면 시설 파손 */ sound?: 'impact' | 'flare'; /** 피해 크기의 확률 */ sizes?: number[]; /** 피해 크기를 이미 굴렸을 때 */ size?: number;
   /** 부분마다의 피해 배율. 없으면 그 피해는 없다 */ people?: number; facility?: number; machines?: number; stock?: number; /** 시설 피해의 비율 */ share?: number[][];
   /** 이 칸의 시설만 */ tiles?: number[]; /** 거점 전체 피해를 줄이는 몫 */ guard?: [string, number][]; /** 막을 수 있었는데 대비하지 않음 */ careless?: boolean; /** 추가로 할 일 */ then?: (size: number) => string[];
 }
@@ -131,7 +131,8 @@ export function strike(state: GameState, c: Colony, b: Blow): { size: number; ha
   settleGrowth(c);
   for (const x of lost) rows.push(['손실', x]);
   const harmed = lost.length > 0;
-  note(state, !harmed ? 'info' : size ? 'bad' : 'warn', `${c.name}: ${b.name} (${SIZE[size]}). ${harmed ? lost.join('. ') : '피해 없음'}${special ? `. 후속: ${special.name}` : ''}`, why, c, tile);
+  const entry = note(state, !harmed ? 'info' : size ? 'bad' : 'warn', `${c.name}: ${b.name} (${SIZE[size]}). ${harmed ? lost.join('. ') : '피해 없음'}${special ? `. 후속: ${special.name}` : ''}`, why, c, tile);
+  if (b.sound || harmed) entry.sound = b.sound ?? 'breakdown';
   if (workers && (size || !harmed)) afterDisaster(state, harmed);
   if (special) remember(state, special.id);
   return { size, harmed };
@@ -154,7 +155,7 @@ function impact(state: GameState, hub: string, name: string, why: Why) {
     if (dice < p) { note(state, 'good', `${hubName(state, hub)}: 행성 방어가 ${name}의 충돌을 막음`, why, list[0]); if (list.some((c) => c.people)) afterDisaster(state, false); return; }
   }
   const c = pickBy(state, list, (x) => x.facilities.length + 1), shield = shieldOf(state, c);
-  strike(state, c, { name: `${name} 충돌`, why, people: watch ? E.observatory.harm[watch - 1] : 1, facility: 1, machines: 1, stock: 1, careless: !guard && !watch, guard: [['방어벽', 1 - shield]] });
+  strike(state, c, { name: `${name} 충돌`, sound: 'impact', why, people: watch ? E.observatory.harm[watch - 1] : 1, facility: 1, machines: 1, stock: 1, careless: !guard && !watch, guard: [['방어벽', 1 - shield]] });
 }
 function skies(state: GameState) {
   const A = E.asteroid, hubs = hubsOf(state);
@@ -175,7 +176,7 @@ function skies(state: GameState) {
       note(state, 'good', `${hubName(state, hub)}: ${name} 포획 기회. ${resource[what].name} 약 ${amount.toLocaleString()}. ${A.window + ahead}개월 안에 포획선이 닿아야 함`, why, colonies(state, hub)[0]);
     } else if (ahead) {
       state.coming.push({ id: state.nextId++, kind: 'impact', name: `${name} 충돌`, hub, found: state.day, day: state.day + ahead * DAYS, why });
-      note(state, 'bad', `관측소 경보: ${ahead}개월 뒤 ${hubName(state, hub)}에 ${name}가 충돌할 것으로 보임`.replace('혜성가', '혜성이'), why, colonies(state, hub)[0]);
+      note(state, 'bad', `관측소 경보: ${ahead}개월 뒤 ${hubName(state, hub)}에 ${name}가 충돌할 것으로 보임`.replace('혜성가', '혜성이'), why, colonies(state, hub)[0]).sound = 'alarm';
     } else impact(state, hub, name, why);
   }
 }
@@ -207,7 +208,7 @@ function flareHits(state: GameState, why: Why, size: number) {
   const F = E.flare, star = starOf(state), watch = bestTier(state, 'observatory'), harm = (F.harm as Record<string, number>)[star.cls];
   for (const c of live(state).filter((x) => exposed(state, x))) {
     const near = clamp(Math.sqrt(bodyOf(state, c.bodyId).flux), F.near[0], F.near[1]), safe = factor(state, 'flare.harm');
-    strike(state, c, { name: '항성 플레어', why: { ...why, rows: [...why.rows, [`별 ${star.cls}형의 세기`, times(harm)], ['항성과의 거리', times(near)]] }, size, share: F.facility, facility: harm * near, people: F.people * (watch ? E.observatory.harm[watch - 1] : 1), guard: [['플레어 대비 기술', safe]], careless: !watch,
+    strike(state, c, { name: '항성 플레어', sound: 'flare', why: { ...why, rows: [...why.rows, [`별 ${star.cls}형의 세기`, times(harm)], ['항성과의 거리', times(near)]] }, size, share: F.facility, facility: harm * near, people: F.people * (watch ? E.observatory.harm[watch - 1] : 1), guard: [['플레어 대비 기술', safe]], careless: !watch,
       then: (n) => { const cut = clamp(span(state, F.outage[n]) * harm * near * safe, 0, 0.9), months = F.months[n]; addModifier(state, { source: '재해', name: '플레어로 멈춘 태양광 설비', target: 'out.solar', op: 'mul', value: 1 - cut, days: months * DAYS, decay: 'flat', colonyId: c.id }); return c.facilities.some((f) => f.type === 'solar') ? [`태양광 산출 −${Math.round(cut * 100)}% (${months}개월)`] : []; } });
   }
 }
@@ -219,7 +220,7 @@ function flares(state: GameState) {
   const dice = random(state), size = dice < F.sizes[0] ? 0 : dice < F.sizes[0] + F.sizes[1] ? 1 : 2;
   if (bestTier(state, 'observatory')) {
     state.coming.push({ id: state.nextId++, kind: 'flare', name: `항성 플레어 (${SIZE[size]})`, hub: 'star', found: state.day, day: state.day + F.warn, size, why });
-    note(state, size ? 'bad' : 'warn', `관측소 경보: ${F.warn}일 안에 ${SIZE[size]} 규모의 항성 플레어가 닿을 것으로 보임`, why);
+    note(state, size ? 'bad' : 'warn', `관측소 경보: ${F.warn}일 안에 ${SIZE[size]} 규모의 항성 플레어가 닿을 것으로 보임`, why).sound = 'alarm';
   } else flareHits(state, why, size);
 }
 
@@ -244,10 +245,10 @@ function debris(state: GameState) {
       if (!why) continue;
       const lost = random(state) < D.lost, gone = lost && state.options.fatal;
       why.rows.push(['소실 확률', pct(D.lost)], ['결과', gone ? '소실' : '파손']);
-      if (gone) { state.record.ships++; const people = loseRun(state, m, run); note(state, 'bad', `${ship.name}이 운항 중 소실됨. 실은 것을 모두 잃음${people ? `. 타고 있던 ${people.toLocaleString()}명 사망` : ''}`, why, state.colonies.find((c) => c.id === m.colonyId)); if (people) remember(state, 'lostShip'); continue; }
+      if (gone) { state.record.ships++; const people = loseRun(state, m, run); note(state, 'bad', `${ship.name}이 운항 중 소실됨. 실은 것을 모두 잃음${people ? `. 타고 있던 ${people.toLocaleString()}명 사망` : ''}`, why, state.colonies.find((c) => c.id === m.colonyId)).sound = 'breakdown'; if (people) remember(state, 'lostShip'); continue; }
       run.bent = bend(state, m, run); ship.damage = lost ? D.damage[1] : span(state, D.damage); run.days += run.left * (D.slow - 1); run.left *= D.slow;
       why.rows.push(['파손 정도', pct(ship.damage)]);
-      note(state, 'warn', `${ship.name}이 운항 중 파손됨 (${pct(ship.damage)}). 남은 길을 느리게 가고, 도착하면 ${Math.round(ship.damage * D.repairMonths * DAYS)}일 동안 수리함`, why, state.colonies.find((c) => c.id === m.colonyId));
+      note(state, 'warn', `${ship.name}이 운항 중 파손됨 (${pct(ship.damage)}). 남은 길을 느리게 가고, 도착하면 ${Math.round(ship.damage * D.repairMonths * DAYS)}일 동안 수리함`, why, state.colonies.find((c) => c.id === m.colonyId)).sound = 'breakdown';
     }
   }
 }
@@ -334,7 +335,7 @@ function cables(state: GameState) {
     const dice = random(state), size = dice < E.sizes[0] ? 0 : dice < E.sizes[0] + E.sizes[1] ? 1 : 2;
     why.rows.push(['굴린 피해 크기', SIZE[size]]);
     addModifier(state, { source: '이벤트', group: 'cable', name: '케이블 사고', target: 'elevator', op: 'mul', value: X.cut[size], days: X.months[size] * DAYS, decay: 'flat' });
-    note(state, size ? 'bad' : 'warn', `${bodyOf(state, m.body).name} 우주 엘리베이터: 케이블 사고 (${SIZE[size]}). 용량 −${Math.round((1 - X.cut[size]) * 100)}%, ${X.months[size]}개월`, why, c);
+    note(state, size ? 'bad' : 'warn', `${bodyOf(state, m.body).name} 우주 엘리베이터: 케이블 사고 (${SIZE[size]}). 용량 −${Math.round((1 - X.cut[size]) * 100)}%, ${X.months[size]}개월`, why, c).sound = 'breakdown';
   }
 }
 /** 스웜이 많아지면 행성의 햇빛을 가리는 일이 생긴다. 궤도를 고치며 서서히 되돌아온다 (9.7) */
@@ -367,7 +368,7 @@ function workAccidents(state: GameState) {
       text = [dead && `사망 ${dead}명`, crew.drone && `드론 −${(crew.drone * share).toFixed(2)}`, crew.android && `안드로이드 −${(crew.android * share).toFixed(2)}`].filter(Boolean).join(', ') || '피해 없음';
     }
     why.rows.push(['손실', text]);
-    note(state, size ? 'bad' : 'warn', `${c.name} 공사 사고 (${SIZE[size]}): ${text}`, why, c, undefined, size > 0);
+    note(state, size ? 'bad' : 'warn', `${c.name} 공사 사고 (${SIZE[size]}): ${text}`, why, c, undefined, size > 0).sound = 'breakdown';
   }
 }
 

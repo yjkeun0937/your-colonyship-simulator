@@ -494,7 +494,7 @@ export function missionsDay(state: GameState) {
       else addLog(state, 'info', `스웜 발사를 마침. 다이슨 스웜 ${state.swarm.toLocaleString()}구획`, colony.id, m.tile, 'work');
     } else if (m.kind === 'build') {
       colony.facilities.push({ id: state.nextId++, type: m.type, tier: m.tier, tile: m.tile, idle: false, demolishing: false, paid: m.paid, ...(defOf(m).podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
-      addLog(state, 'good', `${nameIn(colony, m)} 완공`, colony.id, m.tile, 'work');
+      addLog(state, 'good', `${nameIn(colony, m)} 완공`, colony.id, m.tile, 'work').sound = 'none';
     } else if (m.kind === 'move' || m.kind === 'repair') {
       const f = colony.facilities.find((x) => x.id === m.facilityId)!;
       f.tile = m.tile; f.demolishing = false; f.broken = false;
@@ -519,11 +519,11 @@ export function missionsDay(state: GameState) {
       addLog(state, 'good', `${colony.name}의 상한 칸과 방어벽을 고침`, colony.id, undefined, 'work');
     } else if (m.kind === 'frame') {
       if (isShip(colony)) colony.hull!.added.push(...nextHullCells(state, colony)); else colony.rings!++;
-      addLog(state, 'good', `${colony.name}의 골조를 ${m.cells}칸 넓힘`, colony.id, undefined, 'work');
+      addLog(state, 'good', `${colony.name}의 골조를 ${m.cells}칸 넓힘`, colony.id, undefined, 'work').sound = 'none';
     } else if (m.kind === 'shipbuild') {
       const no = ++state.shipCount;
       state.ships.push({ id: state.nextId++, no, name: `화물선 ${no}호`, tier: m.tier, body: colony.bodyId, at: colony.id, mission: null });
-      addLog(state, 'good', `화물선 ${no}호(${RULES.cargoShip.tiers[m.tier - 1].name}) 건조 완료`, colony.id, undefined, 'work');
+      addLog(state, 'good', `화물선 ${no}호(${RULES.cargoShip.tiers[m.tier - 1].name}) 건조 완료`, colony.id, undefined, 'work').sound = 'none';
     } else if (m.kind === 'scrap') {
       const ship = shipOf(state, m.ship);
       state.ships = state.ships.filter((x) => x !== ship);
@@ -541,7 +541,8 @@ export function missionsDay(state: GameState) {
       colony.peopleGrowth += (m.people - lost) / 100;
       const before = colony.people;
       settleGrowth(colony);
-      addLog(state, lost ? 'warn' : 'good', `${(m.people - lost).toLocaleString()}명이 깨어남${lost ? `, ${lost}명은 깨어나지 못함` : ''}`, colony.id, undefined, 'work');
+      const woke = addLog(state, lost ? 'warn' : 'good', `${(m.people - lost).toLocaleString()}명이 깨어남${lost ? `, ${lost}명은 깨어나지 못함` : ''}`, colony.id, undefined, 'work');
+      if (!lost) woke.sound = 'none';
       if (m.to !== undefined) sendAwake(state, colony, m.to, colony.people - before);
     }
   }

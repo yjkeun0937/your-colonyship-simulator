@@ -1,5 +1,5 @@
 import { signal } from '@preact/signals';
-import { act, autosave, colony, dialog, notice, playing, screen, setGame, state } from '../app/store';
+import { act, autosave, colony, dialog, refuse, playing, screen, setGame, state } from '../app/store';
 import { exportFile, importFile } from '../app/save';
 import { finish, scoreOf } from '../sim/score';
 import { dateText } from './format';
@@ -13,7 +13,7 @@ export async function pickImport() {
   input.onchange = async () => {
     const file = input.files?.[0];
     if (!file) return;
-    try { setGame(await importFile(file)); menuOpen.value = false; } catch (e) { notice.value = { id: Date.now(), text: `불러오지 못함: ${e instanceof Error ? e.message : e}` }; }
+    try { setGame(await importFile(file)); menuOpen.value = false; } catch (e) { refuse(`불러오지 못함: ${e instanceof Error ? e.message : e}`); }
   };
   input.click();
 }
@@ -24,7 +24,7 @@ export function Menu() {
   return <div class="shade" onClick={close}><div class="dialog" role="dialog" aria-label="메뉴" onClick={(e) => e.stopPropagation()}>
     <h2>메뉴 <small class="muted">v{__VERSION__}</small></h2>
     <div class="stack">
-      <button onClick={() => exportFile(state(), `${colony().name} ${dateText(state())}`).catch((e: Error) => { notice.value = { id: Date.now(), text: `내보내지 못함: ${e.message}` }; })}>파일로 내보내기</button>
+      <button onClick={() => exportFile(state(), `${colony().name} ${dateText(state())}`).catch((e: Error) => { refuse(`내보내지 못함: ${e.message}`); })}>파일로 내보내기</button>
       <button onClick={() => void pickImport()}>파일에서 가져오기</button>
       <button onClick={() => { settingsOpen.value = true; }}>설정과 단축키</button>
       {state().end ? <button onClick={() => { close(); act((s) => { s.end!.seen = false; }); }}>결말 다시 보기</button> : null}

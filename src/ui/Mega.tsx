@@ -1,4 +1,5 @@
 import { linkRows } from './traces';
+import { cue } from '../app/sound';
 import { signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { MEGA, RULES, entries, megaDef, resource } from '../sim/data';
@@ -59,7 +60,7 @@ function Going({ g, m }: { g: GameState; m: Mega }) {
   state();
   const def = megaDef(m.kind), x = megaMission(g, m)!, stages = [MEGA.prep, ...def.stages], now = stages[m.step], c = colonyOf(g, m.host), need = siteNeed(g, m), days = missionDays(g, x), wait = waiting(g, m), why = wait ? [...new Set([...stageMissing(g, x), ...x.missing])] : [], other = nearest(c.bodyId, c.id);
   const send = () => { openTransport(richest(g, c, siteNeed(g, m)).id, c.id); haul.value = { ...haul.value!, cargo: emptyCargo(), order: { ...oneOrder(), mode: 'fill', times: 0, site: m.id }, round: true }; };
-  const quit = () => { dialog.value = { title: `${megaName(g, m)} 중단`, ok: '중단', lines: ['끝낸 단계는 모두 사라집니다.', `사이트의 자재는 ${c.name}으로 돌아갑니다. 진행 중인 단계의 자재는 진행한 만큼 덜 돌려받습니다.`], action: () => act((s) => cancelMega(s, m.id)) }; };
+  const quit = () => { dialog.value = { title: `${megaName(g, m)} 중단`, ok: '중단', lines: ['끝낸 단계는 모두 사라집니다.', `사이트의 자재는 ${c.name}으로 돌아갑니다. 진행 중인 단계의 자재는 진행한 만큼 덜 돌려받습니다.`], action: () => { if (act((s) => cancelMega(s, m.id))) cue('cancel'); } }; };
   return <section class="card mega"><h3>{def.icon} {megaName(g, m)} <small class="muted">{hostText(c)}</small></h3>
     <Tip body={() => <StageTip g={g} m={m} kind={m.kind} body={m.body} />}><div class="stages">{stages.map((_, i) => <span key={i} class={i < m.step ? 'done' : i === m.step ? 'now' : ''}><i style={i === m.step ? { width: `${x.progress * 100}%` } : undefined} /><b>{i || '준비'}</b></span>)}</div></Tip>
     <Row name={`지금 단계: ${now.name}`}>{wait ? <span class="warn">사이트 {pct(siteShare(g, m))}</span> : `${x.status === 'paused' ? '중지, ' : ''}${Math.floor(x.progress * 100)}%, ${span(days * (1 - x.progress))} 남음`}</Row>

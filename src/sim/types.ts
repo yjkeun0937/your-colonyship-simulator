@@ -144,7 +144,7 @@ export type LocalMission = SwarmMission | MegaMission | BuildMission | DemolishM
 export type Mission = LocalMission | ThawMission | TransportMission | ExpeditionMission | SurveyMission;
 
 export type LogKind = 'info' | 'good' | 'warn' | 'bad';
-export interface LogEntry { id: number; day: number; kind: LogKind; text: string; colonyId?: number; tile?: number; stop?: Topic; why?: Why }
+export interface LogEntry { id: number; day: number; kind: LogKind; text: string; colonyId?: number; tile?: number; stop?: Topic; why?: Why; /** 소식의 소리(cues.ts)를 따로 정할 때 */ sound?: 'land' | 'alarm' | 'breakdown' | 'impact' | 'flare' | 'none' }
 /** 자동 정지 조건의 갈래 (13.11) */
 export type Topic = 'event' | 'lack' | 'work' | 'research';
 export type WorldOptions = SystemOptions;
@@ -204,7 +204,7 @@ export interface GameState {
   explored: Record<string, Explored>;
   /** 천체마다 쌓인 폐열 */
   heat: Record<string, number>;
-  deaths: number; accident: number; log: LogEntry[]; nextId: number; rng: number; over: boolean;
+  deaths: number; accident: number; log: LogEntry[]; nextId: number; rng: number; over: boolean; /** 화물이 닿은 횟수. 소리를 낼 때 쓴다 */ landed?: number;
   /** 처음 세운 거점의 천체 */ home?: string; /** 항해 이벤트 총점 */ luck: number; /** 최고 기록. alone = 깨어 있는 사람이 없어진 날 */ record: { people: number; energy: number; colonies: number; disasters: number; ships: number; alone?: number };
   /** 결말 (1.2) */ end?: { kind: EndId; day: number; seen: boolean; result: Result };
 }

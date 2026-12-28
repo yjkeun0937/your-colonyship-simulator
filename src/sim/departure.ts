@@ -259,8 +259,8 @@ export function reveals(state: GameState) {
     if (!ship || ship.abandoned) continue;
     if (h.kind === 'drift') { addModifier(state, { source: '항해', name: 'AI 목표 표류', target: 'labor.ai', op: 'mul', value: 1 - h.value, days: 3600, decay: 'linear' }); addLog(state, 'bad', `메인 AI의 목표가 표류함. 관리력 −${pct(h.value)}, 10년에 걸쳐 회복`, ship.id, undefined, true, why); continue; }
     const brought = [...new Set(ship.facilities.filter((f) => f.brought && !f.broken).map((f) => f.type))], type = brought.length && random(state) < 0.5 ? brought[Math.floor(random(state) * brought.length)] : null;
-    if (type) { const list = ship.facilities.filter((f) => f.type === type && f.brought); for (const f of list) f.broken = true; addLog(state, 'bad', `숨은 결함이 드러나 ${nameIn(ship, list[0])} ${list.length}개가 파손됨`, ship.id, list[0].tile, true, why); }
-    else { ship.hull!.power = (ship.hull!.power ?? 1) * (1 - h.value); state.rev++; addLog(state, 'bad', `주 동력로의 숨은 결함이 드러나 출력이 ${pct(h.value)} 줄어듦`, ship.id, undefined, true, why); }
+    if (type) { const list = ship.facilities.filter((f) => f.type === type && f.brought); for (const f of list) f.broken = true; addLog(state, 'bad', `숨은 결함이 드러나 ${nameIn(ship, list[0])} ${list.length}개가 파손됨`, ship.id, list[0].tile, true, why).sound = 'breakdown'; }
+    else { ship.hull!.power = (ship.hull!.power ?? 1) * (1 - h.value); state.rev++; addLog(state, 'bad', `주 동력로의 숨은 결함이 드러나 출력이 ${pct(h.value)} 줄어듦`, ship.id, undefined, true, why).sound = 'breakdown'; }
   }
 }
 export type { Voyage };

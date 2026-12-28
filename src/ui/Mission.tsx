@@ -1,4 +1,5 @@
 import { featureName, tileName } from '../world';
+import { cue } from '../app/sound';
 import { RULES, entries, facilityDef, resource } from '../sim/data';
 import { cancelMission, cancelRefund, canCancel, colonyOf, dismantleRefund, isLocal, missionCost, missionCrew, missionDays, moveToTop, pauseMission, reserveOf, setInvest } from '../sim/missions';
 import { beginEdit, cancelExpeditionRefund, cargoSlots, emptyCargo, holdRounds, isSimple, keepOf, partySlots, underway, type TransportDraft } from '../sim/transport';
@@ -67,7 +68,7 @@ export function showMission(m: Mission) {
   pickedTile.value = tile; tab.value = 'map';
 }
 export function askCancel(m: Mission, edit?: { title: string; ok: string; more: string; then: () => void }) {
-  const g = state(), go = () => { act((s) => cancelMission(s, m.id)); edit?.then(); };
+  const g = state(), go = () => { if (act((s) => cancelMission(s, m.id))) cue('cancel'); edit?.then(); };
   if (m.status === 'waiting' && !m.paidUp) { go(); return; }
   const lines: string[] = [];
   if (m.kind === 'transport') lines.push(`아직 싣지 않은 것은 ${placeName(g, m.colonyId)}에 돌려놓습니다: ${cargoText(m.left)}.`, `이미 떠난 ${m.via === 'ship' ? '배' : '셔틀'}는 도착해서 짐을 내립니다. ${m.via === 'ship' ? '쓰지 않은 추진제는 돌려받습니다.' : '추진제는 돌려받지 않습니다.'}`);

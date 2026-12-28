@@ -1,4 +1,6 @@
+import { Watcher } from './cues';
 import { prefs } from './prefs';
+import { cue, news } from './sound';
 import { signal } from '@preact/signals';
 import { RULES } from '../sim/data';
 import { computeMonth, type MonthReport } from '../sim/economy';
@@ -94,7 +96,7 @@ export function planOrbit(body: string) {
 export function showBody(id: string) { pickedBody.value = id; pickedCraft.value = null; tab.value = 'map'; goTo('system'); }
 /** 항성계에서 고른 거점이나 천체의 지도를 연다. 지표 지도가 없으면 그 궤도의 거점을 연다 */
 export function openPicked() {
-  const id = pickedBody.value, say = (text: string) => { notice.value = { id: ++noticeId, text }; };
+  const id = pickedBody.value, say = refuse;
   if (!id) { say('천체나 거점을 먼저 고르세요'); return; }
   const c = craftNow() ?? (canMap(id) ? null : game!.colonies.find((x) => x.bodyId === id && x.kind !== 'surface'));
   if (game!.arriving || !c && !canMap(id)) { say(game!.arriving ? '머무를 궤도를 정한 뒤 볼 수 있음' : bodyOf(game!, id).cols ? '궤도 탐사를 마치면 지도가 나옴' : '표면이 없는 천체'); return; }
@@ -109,7 +111,7 @@ export const scope = signal<'all' | 'here'>('all');
 export const watching = () => tab.value === 'map' && place.value === 'system';
 export const scopeNow = () => (watching() ? 'all' : scope.value);
 export function setGame(next: GameState) {
-  game = next;
+  game = next; ears.reset(next);
   for (const c of next.colonies) settleLabor(next, c);
   playing.value = false; tab.value = 'map'; stash.clear(); draftKey = ''; place.value = next.arriving ? 'system' : 'space'; spaceId.value = lastColony.value = next.colonies[0].id; mapBody.value = next.bodyId; pickedBody.value = null; pickedCraft.value = null; survey.value = null; draft.value = null; haul.value = null; design.value = null; clearPick(); pickedTile.value = null; heatmap.value = 'terrain';
   screen.value = next.voyage && !next.voyage.done ? 'voyage' : 'game';
@@ -131,9 +133,15 @@ export function clearPick() { pickedFacility.value = null; moving.value = null; 
 /** 상태를 바꾸는 조작. 이유가 돌아오면 화면 오른쪽 아래에 잠깐 보여 준다. */
 export const notice = signal<{ id: number; text: string } | null>(null);
 let noticeId = 0;
+const ears = new Watcher();
+/** 할 수 없는 까닭을 알린다 */
+export function refuse(text: string) { notice.value = { id: ++noticeId, text }; cue('deny'); }
 export function act(job: (s: GameState, c: Colony) => string | null | void) {
   const problem = job(game!, colony());
-  if (problem) notice.value = { id: ++noticeId, text: problem };
+  if (problem) refuse(problem);
+  const heard = ears.look(game!);
+  for (const x of heard.works) cue(x);
+  news(heard.news, 1);
   rev.value++;
   return !problem;
 }
@@ -219,7 +227,7 @@ function frame(now: number) {
       if (performance.now() > until) { debt = Math.min(debt, 1); break; }
     }
     if (moved && spaceId.value !== null && !colonyById(spaceId.value)) visitColony(shipColony()); // 보고 있던 우주 거점이 추락함
-    if (moved) rev.value++;
+    if (moved) { const heard = ears.look(game); news([...heard.news, ...heard.works], speeds[speed.value]); rev.value++; }
     const turn = prefs.value.save ? Math.floor(game.day / daysPerMonth / prefs.value.save) : savedAt;
     if (turn !== savedAt) { savedAt = turn; void autosave(); }
   }
