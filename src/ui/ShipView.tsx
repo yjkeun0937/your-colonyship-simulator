@@ -1,4 +1,4 @@
-import { facilityDef } from '../sim/data';
+import { facilityDef, topTier } from '../sim/data';
 import { cellsOf, hullCells, isShip, ringAt, spinAt, type CellKind, type ShipCell } from '../sim/site';
 import type { MonthReport } from '../sim/economy';
 import type { Colony, GameState } from '../sim/types';
@@ -29,9 +29,11 @@ export function ShipView(p: { cells: ShipCell[]; colony: Colony | null; report?:
       if (c0?.hull?.removed.includes(i)) return null;
       const f = facilities.get(i), w = works.get(i), d = f && facilityDef(f.type), r = f && p.report?.results.get(f.id), dark = p.buildable !== null && !p.buildable(i), off = f && (f.idle || f.demolishing || f.broken);
       const hurt = !!f?.broken || !!c0?.hull?.broken?.includes(i), label = w?.label ?? (f?.broken ? '파손' : undefined) ?? (f?.idle ? '쉬는 중' : f?.pods ? `${Math.round(f.pods.full / d!.podRoom! * 100)}%` : r && r.rate < 0.995 ? `${Math.round(r.rate * 100)}%` : '');
+      const own = w?.ghost ? w : f, tier = own && topTier(own.type, true) > 1 ? own.tier ?? 1 : 0;
       return <g key={i} transform={`translate(${at[i].x} ${at[i].y})`} class="hex" opacity={dark ? 0.3 : 1} onClick={(e) => p.onPick(i, e.clientY)} onMouseMove={(e) => p.onHover(i, e.clientX, e.clientY)}>
         <polygon points={HEX} fill={hurt ? '#d42a2a' : d ? CATEGORY[d.category] : CELL[c.kind].color} fill-opacity={hurt ? 0.8 : d ? (off ? 0.22 : 0.6) : 1} stroke={i === p.selected ? '#fff' : w ? (w.wait ? '#ffb35c' : '#7ee0a8') : c.kind === 'ext' && !d ? '#2f8f77' : c0 && !isShip(c0) && spinAt(c0, i) ? '#6d5aa8' : '#0b1119'} stroke-width={i === p.selected || w ? 2 : 1} stroke-dasharray={w?.wait ? '4 3' : undefined} />
         <text y={label ? -2 : 1} font-size={d || w?.ghost ? 17 : 13} opacity={off && !hurt || w?.ghost ? 0.45 : d ? 1 : 0.6}>{w?.ghost ? facilityDef(w.type).icon : d ? d.icon : CELL[c.kind].icon}</text>
+        {tier && <text x={W * 0.36} y={-W * 0.23} class="tier" opacity={w?.ghost || off && !hurt ? 0.7 : 1}>{'I'.repeat(tier)}</text>}
         {w?.share !== undefined && <g><rect x={-W * 0.4} y={-2} width={W * 0.8} height={4} fill="#080c12" stroke="#000" stroke-width={0.6} /><rect x={-W * 0.4} y={-2} width={W * 0.8 * w.share} height={4} fill={w.wait ? '#ffb35c' : '#7ee0a8'} /></g>}
         {label && <text y={12} font-size={8.5} class="label" fill={w ? (w.wait ? '#ffb35c' : '#7ee0a8') : '#dfe7ef'}>{label}</text>}
       </g>;

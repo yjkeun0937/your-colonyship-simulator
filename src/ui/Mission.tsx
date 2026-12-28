@@ -1,13 +1,13 @@
 import { featureName, tileName } from '../world';
 import { RULES, entries, facilityDef, resource } from '../sim/data';
 import { cancelMission, cancelRefund, canCancel, colonyOf, dismantleRefund, isLocal, missionCost, missionCrew, missionDays, moveToTop, pauseMission, reserveOf, setInvest } from '../sim/missions';
-import { cancelExpeditionRefund, cargoSlots, emptyCargo, holdRounds, isSimple } from '../sim/transport';
+import { cancelExpeditionRefund, cargoSlots, emptyCargo, holdRounds, isSimple, partySlots } from '../sim/transport';
 import { inSpace, nameIn } from '../sim/site';
 import { shipOf } from '../sim/ships';
 import { bodyOf } from '../sim/explore';
 import { surfaceOf } from '../sim/world';
 import type { Amounts, Cargo, Colony, GameState, Mission } from '../sim/types';
-import { act, dialog, goTo, nearest, openTransport, pickedTile, planOrbit, showBody, state, tab, visitColony } from '../app/store';
+import { act, dialog, goTo, haul, nearest, openDesign, openTransport, pickedTile, planOrbit, showBody, state, tab, visitColony } from '../app/store';
 import { condText } from './Design';
 import { cellText } from './ShipView';
 import { shipStatus } from './Ships';
@@ -21,7 +21,7 @@ export const placeName = (g: GameState, to: number | null) => (to === null ? '�
 export function missionName(g: GameState, m: Mission): string {
   const c = colonyOf(g, m.colonyId);
   if (m.kind === 'thaw') return `동면 인원 ${num(m.people)}명 깨우기${m.to === undefined ? '' : `, 깨어나면 ${placeName(g, m.to)}에 보내기`}`;
-  if (m.kind === 'transport') return m.colonyId === m.to ? '되돌아오는 화물' : m.rounds && !cargoSlots(m.base) && !cargoSlots(m.cargo) && isSimple(m.order) ? `${toward(placeName(g, m.to))} 배 이동` : `${toward(placeName(g, m.to))} ${isSimple(m.order) ? '수송' : '반복 수송'}`;
+  if (m.kind === 'transport') return m.colonyId === m.to ? '되돌아오는 화물' : m.rounds && !cargoSlots(m.base) && !cargoSlots(m.cargo) && isSimple(m.order) ? `${toward(placeName(g, m.to))} 배 이동` : `${toward(placeName(g, m.to))} ${isSimple(m.order) ? '수송' : m.order.mode === 'multi' ? '여러 자원 반복 보급' : '반복 수송'}`;
   if (m.kind === 'expedition') return m.items[0]?.repair ? `${placeName(g, m.to)} 재건` : m.fresh ? `${bodyOf(g, m.body).name} ${m.where === 'orbit' ? '우주 거점 세우기' : '새 거점 열기'}` : `${placeName(g, m.to)}에 시설 ${m.items.length}개 건설`;
   if (m.kind === 'survey') return `${bodyOf(g, m.target).name} ${m.how === 'scan' || m.how === 'orbiter' ? '궤도 탐사' : m.how === 'field' ? '현지 조사' : '지상 조사'}`;
   if (m.kind === 'swarm') return `스웜 ${m.batch}구획 발사${m.times === 1 ? '' : m.times ? ` (${m.times}번 남음)` : ' (계속)'}`;
@@ -48,12 +48,13 @@ export function worksOf(g: GameState, c: Colony | null, body = c?.bodyId ?? g.bo
     if (m.kind === 'expedition' && aims(m, c, body, at)) for (const x of m.items) if (!x.done) out.push({ tile: x.tile, type: x.type, tier: x.tier, label: wait ? '대기' : x.late ? `지반 +${Math.ceil(x.late.left)}일` : x.progress ? '' : '자재 대기', share: x.progress || undefined, wait: wait || !x.progress, ghost: !x.repair });
     if (m.colonyId !== c?.id) continue;
     if (m.kind === 'build' || m.kind === 'move') out.push({ tile: m.tile, type: m.type, tier: m.tier, ...shown(m), wait, ghost: true });
+    if (m.kind === 'upgrade') out.push({ tile: m.tile, type: m.type, ...shown(m, m.status === 'active' ? '' : `T${m.tier}`), wait, ghost: false });
     if (m.kind === 'demolish' || m.kind === 'repair') out.push({ tile: m.tile, type: m.type, ...shown(m, m.kind === 'repair' ? '복구' : '철거'), wait, ghost: false });
     if (m.kind === 'dismantle') for (const t of m.tiles) out.push({ tile: t, type: '', ...shown(m, '해체'), wait, ghost: false });
   }
   return out;
 }
-export const missionAt = (g: GameState, c: Colony | null, tile: number, body = c?.bodyId ?? g.bodyId, at: 'surface' | 'orbit' = c && inSpace(c) ? 'orbit' : 'surface') => g.missions.find((m) => ((m.kind === 'build' || m.kind === 'move' || m.kind === 'demolish' || m.kind === 'repair') && m.colonyId === c?.id && m.tile === tile)
+export const missionAt = (g: GameState, c: Colony | null, tile: number, body = c?.bodyId ?? g.bodyId, at: 'surface' | 'orbit' = c && inSpace(c) ? 'orbit' : 'surface') => g.missions.find((m) => ((m.kind === 'build' || m.kind === 'move' || m.kind === 'demolish' || m.kind === 'repair' || m.kind === 'upgrade') && m.colonyId === c?.id && m.tile === tile)
   || (m.kind === 'dismantle' && m.colonyId === c?.id && m.tiles.includes(tile)) || (m.kind === 'expedition' && aims(m, c, body, at) && m.items.some((x) => x.tile === tile && !x.done)));
 export function showMission(m: Mission) {
   if (m.kind === 'survey') { if (m.tile === null) showBody(m.target); else { goTo('surface', m.target); pickedTile.value = m.tile; tab.value = 'map'; } return; }
@@ -89,7 +90,7 @@ export function MissionInfo({ m }: { m: Mission }) {
     {m.status === 'waiting' && m.missing.length > 0 && <p class="warn">모자람: {m.missing.join(', ')}</p>}
     {late && <p class="warn">예상하지 못한 지반 ({late.why}): 공사 +{late.days}일</p>}
     {m.kind === 'survey' && m.radius > 0 && <Row name="조사 반경">{m.radius}칸</Row>}
-    {m.kind === 'transport' && <><Row name="경로">{m.colonyId === m.to ? '되돌아오는 중' : `${placeName(g, m.colonyId)} → ${placeName(g, m.to)}`}</Row><Row name="화물">{num(cargoSlots(m.cargo))}칸</Row><p class="muted">{cargoText(m.cargo)}</p>{!isSimple(m.order) && <OrderInfo m={m} />}</>}
+    {m.kind === 'transport' && <><Row name="경로">{m.colonyId === m.to ? '되돌아오는 중' : `${placeName(g, m.colonyId)} → ${placeName(g, m.to)}`}</Row><Row name="화물"><Calc title="화물" rows={cargoRows(m.cargo)} total={`${num(cargoSlots(m.cargo))}칸`}>{num(cargoSlots(m.cargo))}칸</Calc></Row><p class="muted">{cargoText(m.cargo)}</p>{!isSimple(m.order) && <OrderInfo m={m} />}</>}
     {(m.kind === 'transport' || m.kind === 'expedition') && m.via === 'ship' && m.ships.map((id) => { const x = shipOf(g, id), s = shipStatus(g, x); return <Row key={id} name={`🚀 ${x.name}`}><span class={s.kind === 'wait' ? 'warn' : ''}>{s.text}{s.left > 0 && `, ${num(s.left)}일`}</span></Row>; })}
     {(m.kind === 'transport' || m.kind === 'expedition') && m.via === 'ship' && m.fuel > 0.5 && <Row name="미리 낸 추진제">{num(m.fuel)}</Row>}
     {m.kind === 'expedition' && <><Row name="도착한 화물">{num(m.landed)} / {num(m.total)}칸</Row><Row name="공사 인원">{cargoText({ ...emptyCargo(), ...m.party })}</Row>
@@ -102,14 +103,26 @@ export function MissionInfo({ m }: { m: Mission }) {
       {m.status === 'waiting' && <button onClick={() => act((s) => moveToTop(s, m.id))}>맨 위로</button>}
       {m.status === 'waiting' && <ShortButton m={m} />}
       {m.kind === 'transport' && !isSimple(m.order) && !m.ending && <button onClick={() => act((s) => holdRounds(s, m))}>{m.hold ? '다음 회차 다시 보내기' : '다음 회차 보류'}</button>}
+      {m.kind === 'transport' && m.colonyId !== m.to && (cargoSlots(m.base) > 0 || m.order.mode !== 'fixed') && <button title="이 미션의 내용을 채운 설계 창을 엽니다" onClick={() => copyTransport(m)}>복사</button>}
       {local && m.status !== 'waiting' && <button onClick={() => act((s) => pauseMission(s, m.id))}>{m.status === 'paused' ? '다시 시작' : '일시 중지'}</button>}
       {m.kind === 'mega' && <button onClick={() => { tab.value = 'mega'; }}>거대 미션 보기</button>}
       {canCancel(m) && !(m.kind === 'transport' && m.colonyId === m.to) && <button class="danger" onClick={() => askCancel(m)}>취소</button>}
     </div></section>;
 }
+/** 화물이 차지하는 칸의 내역 */
+const cargoRows = (c: Cargo): [string, string][] => { const pods = (c.full + c.empty) / RULES.cargo.podsPerSlot; return [...entries(c.goods).map(([r, v]): [string, string] => [resource[r].name, `${num(v)}칸`]), ...(partySlots(c) ? [['사람과 기계', `${num(partySlots(c))}칸`] as [string, string]] : []), ...(pods ? [[`동면 포드 ${num(c.full + c.empty)} (한 칸에 ${RULES.cargo.podsPerSlot})`, `${num(pods)}칸`] as [string, string]] : [])]; };
+/** 이 수송과 같은 내용으로 설계 창을 연다. 고른 배는 놀고 있을 때만 그대로 둔다 */
+function copyTransport(m: Extract<Mission, { kind: 'transport' }>) {
+  const g = state(), order = structuredClone(m.order), ships = m.picked.filter((id) => g.ships.find((x) => x.id === id)?.mission === null);
+  delete order.turn; for (const x of order.lanes ?? []) delete x.sent;
+  haul.value = { from: m.colonyId, to: m.to, cargo: structuredClone(m.base), shuttles: m.shuttles, ships, round: m.round, order };
+  openDesign('transport');
+}
 /** 반복 수송의 규칙과 다음 회차 */
 function OrderInfo({ m }: { m: Extract<Mission, { kind: 'transport' }> }) {
   const o = m.order, levels = entries(o.levels).map(([r, v]) => `${resource[r].name} ${num(v)}`).join(', ');
+  if (o.mode === 'multi') return <><Row name="방식">한 {m.via === 'ship' ? '척' : '대'}에 한 자원씩 가득</Row>{o.lanes!.map((x) => <Row key={x.resource} name={`${resource[x.resource].icon} ${resource[x.resource].name}`}>출발지 {num(x.above)} 이상, 도착지 {num(x.below)} 이하 <small class="muted">{x.sent ?? 0}번 보냄</small></Row>)}<Row name="보낸 횟수">{m.rounds}회</Row>
+    {o.until && <Row name="끝내는 조건">{condText(o.until)}</Row>}{m.ending ? <p class="muted">보낸 화물이 도착하면 끝납니다.</p> : m.missing.length > 0 && <><p class="warn">다음 출발이 기다림</p>{m.missing.map((x) => <p class="muted" key={x}>{x}</p>)}</>}</>;
   return <><Row name="방식">{o.mode === 'fixed' ? `한 번에 ${num(cargoSlots(m.base))}칸` : o.site !== undefined ? '건설 사이트의 자재 채우기' : o.mode === 'fill' ? `도착지를 ${levels} 이상으로` : `출발지를 ${levels} 이하로`}{o.keep ? ', 계속 유지' : ''}</Row>
     <Row name="보낸 횟수">{m.rounds}{o.mode === 'fixed' && o.times ? ` / ${o.times}` : ''}회{o.every === 'months' ? `, ${o.months}개월마다` : ''}</Row>
     {o.when.map((c, i) => <Row key={i} name={i ? '' : '출발 조건'}>{condText(c)}</Row>)}{o.until && <Row name="끝내는 조건">{condText(o.until)}</Row>}

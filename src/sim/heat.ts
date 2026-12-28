@@ -1,5 +1,6 @@
-import { RULES } from './data';
-import { siteOf } from './site';
+import { ATM, HEAT_AREA, type TraceRow } from '../world';
+import { RULES, defOf } from './data';
+import { inSpace, isShip, nameIn, shipLeft, siteOf } from './site';
 import type { MonthReport } from './economy';
 import type { Colony, GameState } from './types';
 
@@ -28,4 +29,26 @@ export function heatPlaces(state: GameState, reports: Map<number, MonthReport>):
     x.months = x.next !== null ? (x.next * x.limit - x.stock) / net : net < 0 && x.stock > 0 ? x.stock / -net : null;
   }
   return out;
+}
+/** 고유 방열량의 산출 내역 */
+export function coolingRows(state: GameState, c: Colony): TraceRow[] {
+  const site = siteOf(state, c), b = site.body;
+  if (inSpace(c)) { const each = isShip(c) ? RULES.ship.heatPerCell : RULES.space.station.cooling; return [[`${isShip(c) ? '남은 칸' : '칸'} (개)`, '', site.cooling / each], ['칸마다', '×', each]]; }
+  const own = b.heat, rows: TraceRow[] = [[`면적 ${b.area.toLocaleString()} ÷ ${HEAT_AREA.toLocaleString()}`, '', b.area / HEAT_AREA], [`대기 (${ATM[b.atm].name})`, '×', ATM[b.atm].heat]];
+  if (site.cooling - own > 0.01) rows.push(['엘리베이터 열 배출 모듈', '+', site.cooling - own]);
+  return rows;
+}
+/** 방열소와 방열 모듈이 내보내는 열의 내역. 같은 종류와 티어, 같은 효율끼리 묶는다 */
+export function radiatorRows(state: GameState, c: Colony, r: MonthReport): TraceRow[] {
+  const site = siteOf(state, c), sums = new Map<string, { n: number; v: number }>();
+  for (const f of c.facilities) {
+    const d = defOf(f), rate = r.results.get(f.id)?.rate;
+    if (!d.radiates || rate === undefined) continue;
+    const k = d.mega ? 1 : site.radiator(f.tile), base = d.radiates * (inSpace(c) ? k : 1), air = inSpace(c) || k === 1 ? '' : `, 대기 효율 ${Math.round(k * 100)}%`;
+    const key = `${nameIn(c, f)}#${Math.round(base * 10) / 10}${air}${rate < 0.995 ? `, 가동률 ${Math.round(rate * 100)}%` : ''}`, x = sums.get(key) ?? { n: 0, v: 0 };
+    x.n++; x.v += d.radiates * k * rate; sums.set(key, x);
+  }
+  const rows: TraceRow[] = [...sums].map(([key, x]) => { const [name, rest] = key.split('#'); return [`${name} ${x.n}개 (하나에 ${rest})`, '+', x.v]; });
+  if (isShip(c)) { const n = shipLeft(state, c, 'radiator'); if (n) rows.push([`처음부터 달린 방열 칸 ${n}개 (하나에 ${RULES.ship.radiator})`, '+', n * RULES.ship.radiator]); }
+  return rows;
 }

@@ -1,10 +1,11 @@
 import { RULES } from '../sim/data';
-import { heatPlaces, type HeatPlace } from '../sim/heat';
+import { coolingRows, heatPlaces, radiatorRows, type HeatPlace } from '../sim/heat';
 import { inSpace, isShip } from '../sim/site';
 import { bodyOf } from '../sim/explore';
 import type { Colony, GameState } from '../sim/types';
 import { colonyIcon, reportOf, rev, state, tab, visitColony } from '../app/store';
 import { Bar, Calc, Row } from './bits';
+import { lines } from './traces';
 import { num, pct, signed, traceValue } from './format';
 
 const places = (g: GameState) => heatPlaces(g, new Map(g.colonies.filter((c) => !c.abandoned).map((c) => [c.id, reportOf(c)])));
@@ -38,12 +39,12 @@ export function HeatStat() {
   const come = (c: Colony, v: number) => <Calc title={`${c.name}에서 나오는 열`} rows={reportOf(c).heatRows.map((x) => [x[0], traceValue(x, '')])} total={num(v)}>{num(v)}</Calc>;
   return <div class="scroll"><table class="heat"><thead><tr><th>열이 쌓이는 곳</th><th>거점</th><th class="n">들어오는 열</th><th class="n">방열소</th><th class="n">고유 방열량</th><th class="n">매달 쌓이는 양</th><th class="n">방열 여유</th><th class="n">쌓인 열</th><th>과열</th><th>영향</th><th>앞으로</th></tr></thead>
     <tbody>{list.map((h) => h.list.map((x, i) => <tr key={x.colony.id}>{i === 0 && <td rowSpan={h.list.length}>{title(h)}</td>}
-      <td><button class="plain" onClick={() => { visitColony(x.colony); tab.value = 'map'; }}>{colonyIcon(x.colony)} {x.colony.name}</button></td><td class="n">{come(x.colony, x.in)}</td><td class="n">{minus(x.out)}</td>
-      {i === 0 && <><td class="n" rowSpan={h.list.length}>−{num(h.cooling)}</td>
+      <td><button class="plain" onClick={() => { visitColony(x.colony); tab.value = 'map'; }}>{colonyIcon(x.colony)} {x.colony.name}</button></td><td class="n">{come(x.colony, x.in)}</td><td class="n"><Calc title={`${x.colony.name}의 방열소`} rows={x.out > 0.05 ? lines(radiatorRows(g, x.colony, reportOf(x.colony))) : [['돌고 있는 방열소가 없음', '']]} total={num(x.out)}>{minus(x.out)}</Calc></td>
+      {i === 0 && <><td class="n" rowSpan={h.list.length}><Calc title="고유 방열량" rows={lines(coolingRows(g, h.list[0].colony))} total={num(h.cooling)} note="매달 저절로 식는 양입니다.">−{num(h.cooling)}</Calc></td>
         <td class="n" rowSpan={h.list.length}><Calc title="매달 쌓이는 양" rows={[['들어오는 열', `+${num(h.in)}`], ['방열소', minus(h.out)], ['고유 방열량', `−${num(h.cooling)}`], ...(h.net > h.in - h.out - h.cooling + 0.05 ? [['쌓인 열보다 더 식지는 않음', ''] as [string, string]] : [])]} total={signed(h.net)}><b class={tone(h.net)}>{signed(h.net)}</b></Calc></td>
-        <td class={`n ${spare(h) < -0.05 ? 'bad' : ''}`} rowSpan={h.list.length}>{spare(h) < 0 ? '−' : ''}{num(Math.abs(spare(h)))}</td>
-        <td class="n" rowSpan={h.list.length}>{num(h.stock)} <small class="muted">/ {num(h.limit)}</small></td>
-        <td rowSpan={h.list.length}><Bar value={h.share} /> <b class={h.loss ? 'bad' : h.share > 0.5 ? 'warn' : ''}>{pct(h.share)}</b></td>
+        <td class={`n ${spare(h) < -0.05 ? 'bad' : ''}`} rowSpan={h.list.length}><Calc title="방열 여유" rows={[['고유 방열량', num(h.cooling)], ['방열소', `+${num(h.out)}`], ['들어오는 열', `−${num(h.in)}`]]} total={signed(spare(h))} note={spare(h) < 0 ? '모자란 만큼 열이 매달 쌓입니다.' : '이만큼 열이 더 들어와도 쌓이지 않습니다.'}>{spare(h) < 0 ? '−' : ''}{num(Math.abs(spare(h)))}</Calc></td>
+        <td class="n" rowSpan={h.list.length}><Calc title="쌓인 열" rows={[['지금 쌓인 열', num(h.stock)], ['고유 방열량', num(h.cooling)], ['과열 100%가 되는 개월', `× ${RULES.heat.overheatMonths}`]]} total={`과열 100% = ${num(h.limit)}`}>{num(h.stock)} <small class="muted">/ {num(h.limit)}</small></Calc></td>
+        <td rowSpan={h.list.length}><Bar value={h.share} /> <Calc title="과열" rows={[['쌓인 열', num(h.stock)], ['과열 100%가 되는 양', `÷ ${num(h.limit)}`]]} total={pct(h.share)}><b class={h.loss ? 'bad' : h.share > 0.5 ? 'warn' : ''}>{pct(h.share)}</b></Calc></td>
         <td rowSpan={h.list.length}>{h.loss ? <span class="bad">산출·편의 −{pct(h.loss)}</span> : <span class="muted">없음</span>}</td>
         <td rowSpan={h.list.length} class={h.next !== null ? h.months! < RULES.economy.warningMonths ? 'bad' : 'warn' : 'muted'}>{ahead(h)}</td></>}</tr>))}</tbody></table>
     <p class="muted">쌓인 열이 고유 방열량의 {RULES.heat.overheatMonths}달치면 과열 100%입니다. {RULES.heat.stages.map((s) => `${pct(s.at)}부터 산출과 편의 −${pct(s.loss)}`).join(', ')}. 같은 천체의 지표 거점들은 열을 함께 쌓고, 우주 거점은 따로 쌓습니다.</p></div>;

@@ -110,8 +110,10 @@ interface HaulBase extends MissionBase {
 }
 /** 조건식: [거점][자원][이상·이하][양 또는 상한의 %] 또는 날짜 (4.2) */
 export type Cond = { kind: 'stock'; colony: number; resource: ResourceId; op: 'ge' | 'le'; value: number; pct: boolean } | { kind: 'date'; day: number };
-/** 화물의 양과 반복 (4.2). fixed = 정한 만큼, fill = 도착지 채우기, drain = 출발지 덜어 내기 */
-export interface Order { mode: 'fixed' | 'fill' | 'drain'; levels: Amounts; /** 이룬 뒤에도 계속 유지 */ keep: boolean; /** 보낼 횟수. 0이면 계속 */ times: number; every: 'back' | 'months'; months: number; when: Cond[]; until: Cond | null; /** 도착지의 건설 사이트가 찰 때까지 보냄 */ site?: number }
+/** 복수 자원 반복 보급의 자원 하나 (4.2): 출발지에 above 이상, 도착지에 가는 중인 것까지 below 이하면 한 대를 가득 채워 보낸다 */
+export interface Lane { resource: ResourceId; above: number; below: number; /** 떠난 횟수 */ sent?: number }
+/** 화물의 양과 반복 (4.2). fixed = 정한 만큼, fill = 도착지 채우기, drain = 출발지 덜어 내기, multi = 복수 자원 반복 보급 */
+export interface Order { mode: 'fixed' | 'fill' | 'drain' | 'multi'; lanes?: Lane[]; /** 다음에 먼저 살필 자원의 자리 */ turn?: number; levels: Amounts; /** 이룬 뒤에도 계속 유지 */ keep: boolean; /** 보낼 횟수. 0이면 계속 */ times: number; every: 'back' | 'months'; months: number; when: Cond[]; until: Cond | null; /** 도착지의 건설 사이트가 찰 때까지 보냄 */ site?: number }
 /** 수송. colonyId에서 to로 */
 export interface TransportMission extends HaulBase { kind: 'transport'; to: number; /** 회차마다 실을 화물 */ base: Cargo; cargo: Cargo; left: Cargo; order: Order; rounds: number; nextDay: number; /** 다음 회차 보류 */ hold: boolean; ending: boolean; told: boolean; /** 아직 떠나지 않은 빈 배 이동 */ move?: boolean }
 export interface SiteItem { type: string; tier?: number; tile: number; cost: Amounts; progress: number; done: boolean; repair?: boolean; late?: Late; /** 지반이 드러난 뒤 실제로 든 자재 */ used?: Amounts; /** 배와 함께 자재를 잃음 */ lost?: boolean }

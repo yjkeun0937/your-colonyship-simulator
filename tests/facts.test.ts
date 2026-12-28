@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FACILITIES, RULES, facilityDef, topTier } from '../src/sim/data';
 import { computeMonth, type MonthReport } from '../src/sim/economy';
-import { heatPlaces } from '../src/sim/heat';
+import { coolingRows, heatPlaces, radiatorRows } from '../src/sim/heat';
 import { twinsOf } from '../src/sim/once';
 import { newGame } from '../src/sim/state';
 import { advanceDay } from '../src/sim/tick';
@@ -57,6 +57,11 @@ describe('방열 정보', () => {
       const before = structuredClone(s), reports = new Map<number, MonthReport>();
       advanceDay(s, (c, r) => { reports.set(c.id, r); });
       for (const h of heatPlaces(before, reports)) expect(s.heat[h.key]).toBeCloseTo(h.stock + h.net, 6);
+      for (const x of before.colonies) {
+        const m = computeMonth(before, x), k = coolingRows(before, x).reduce((v, row) => (row[1] === '×' ? v * row[2] : v + row[2]), 0);
+        expect(radiatorRows(before, x, m).reduce((v, row) => v + row[2], 0)).toBeCloseTo(m.radiated, 6);
+        expect(Math.abs(k - heatPlaces(before, reports).find((h) => h.list.some((y) => y.colony === x))!.cooling)).toBeLessThan(0.06);
+      }
       const c = before.colonies[0], r = computeMonth(before, c), sum = r.heatRows.filter((x) => x[1] === '+').reduce((a, x) => a + x[2], 0), k = r.heatRows.filter((x) => x[1] === '×').reduce((a, x) => a * x[2], 1);
       expect(sum * k).toBeCloseTo(r.heatIn, 6);
       advanceDay(s);

@@ -120,6 +120,8 @@ export function generateSystem(options: SystemOptions): StarSystem {
   return finish(star, make.out, hz, snow, seed);
 }
 
+/** 고유 방열량 = 면적 ÷ 이 값 × 대기 보정 (9.4) */
+export const HEAT_AREA = 1000;
 function finish(star: Star, drafts: Draft[], hz: number, snow: number, seed: number | string): StarSystem {
   const bodies = drafts.map((d): Body => {
     const b: Body = { cols: 0, rows: 0, area: 0, heat: 0, tide: 0, ...d, phase: d.phase ?? 2 * Math.PI * rng(seed, 'phase', d.id)(), flux: star.lum / d.au ** 2, seed: hash32(seed, 'surface', d.id) };
@@ -128,7 +130,7 @@ function finish(star: Star, drafts: Draft[], hz: number, snow: number, seed: num
     if (b.kind === 'belt' || b.type === 'gas') return b;
     const g = b.kind === 'asteroid' ? { h: b.rows, w: gridForArea(1.779 * b.rows * b.rows * 100).w } : gridForArea(300000 * b.radius ** 2);
     b.rows = g.h; b.cols = g.w; b.area = g.w * g.h * 100;
-    b.heat = Math.round(b.area / 100 * ATM[b.atm].heat);
+    b.heat = Math.max(0.1, round(b.area / HEAT_AREA * ATM[b.atm].heat, 1));
     return b;
   });
   // 조석 계수: 큰 위성과 항성의 (질량 ÷ 거리³). 지구(달 1 + 태양 0.46) = 1

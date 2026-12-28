@@ -211,3 +211,8 @@ table.site-stock { margin: 8px 0; font-size: calc(13px * var(--text-size)); } ta
 .bodybox .craft { display: flex; align-items: center; gap: 8px; background: #1b2f42; border: 1px solid #40688c; border-radius: 7px; padding: 7px 10px; } .bodybox .craft .muted { flex: 1; } .name-tag.craft b { font-weight: 500; color: #ffe2b0; }
 .tabs > .lack { flex: 0 1 auto; min-width: 60px; } @media (max-width: 1500px) { .tabs { flex-wrap: wrap; row-gap: 5px; } .tabs > .places { max-width: 100%; } }
 .marks .hatch { display: block; width: 18px; height: 14px; border-radius: 3px; background: repeating-linear-gradient(135deg, #5f7480 0 3px, #22303a 3px 5px); }
+.tip.calc.bare { text-decoration: none; border-bottom: 0; }
+.missions > nav.jump { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 4px; } .missions > section { scroll-margin-top: 10px; } nav.jump small { color: var(--muted); }
+svg.ship text.tier { font: 700 7.5px "Times New Roman", Georgia, serif; text-anchor: end; fill: #fff; stroke: #000; stroke-width: 1.8; paint-order: stroke; letter-spacing: .5px; }
+.ways { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid #26364a; margin-bottom: 12px; } .ways button { border-radius: 6px 6px 0 0; border-bottom: 0; padding: 7px 14px; } .ways > span { margin-left: 8px; font-size: calc(12.5px * var(--text-size)); }
+table.lanes tr.on td { background: #16283a; } table.lanes td.why { white-space: normal; min-width: 130px; }
