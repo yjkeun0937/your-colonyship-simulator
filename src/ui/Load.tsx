@@ -6,7 +6,7 @@ import { shipCells } from '../sim/site';
 import { arrivalYear, distanceOf, newGame } from '../sim/state';
 import { getWorld } from '../sim/world';
 import type { Amounts, ResourceId } from '../sim/types';
-import { dialog, launch, notice, screen } from '../app/store';
+import { dialog, launch, notice, refuse, screen } from '../app/store';
 import { crew, departure, dropLoad, keepLoad, load, named, rush, secret, setLoad, shipName, trip, world } from '../app/trip';
 import { Calc, Step, Tip } from './bits';
 import { amounts, num, signed } from './format';
@@ -31,7 +31,7 @@ function put(tile: number) {
   if (t.kind === 'goods') { if (next[tile] && pour(next[tile], t.id)) setLoad(next); return; }
   if (next[tile]?.type === t.type) return;
   const why = putProblem(departure.value, next, tile, t.type);
-  if (why) { say(why); return; }
+  if (why) { refuse(why); return; }
   next[tile] = { type: t.type, ...(HOLDS.includes(t.type) ? { goods: {} } : {}) }; setLoad(next);
 }
 function clear(tile: number) {
@@ -39,7 +39,7 @@ function clear(tile: number) {
   if (!c) return;
   if (usedRoom(c.goods)) { c.goods = {}; setLoad(next); return; }
   const why = putProblem(departure.value, next, tile, null);
-  if (why) { say(why); return; }
+  if (why) { refuse(why); return; }
   delete next[tile]; setLoad(next);
 }
 function swap(a: number, b: number) { const next = copy(), x = next[a], y = next[b]; if (y) next[a] = y; else delete next[a]; if (x) next[b] = x; else delete next[b]; setLoad(next); }
@@ -68,7 +68,7 @@ function Brush({ t, icon, name, off, note, tip }: { t: NonNullable<Tool>; icon: 
 }
 function Palette() {
   const y = departure.value, l = load.value, kits = KITS(place.value), types = [...new Set(['mine', 'solar', 'hydroponics', 'dome', 'smelter', 'volatileWell', 'polymerPlant', 'partsFactory', 'goodsFactory', 'carbonMine', 'precisionFab', 'lab', 'shipyard', 'womb'])];
-  const add = (need: Amounts) => { const next = copy(), left = addKit(y, next, need); setLoad(next); say(entries(left).length ? `자리가 모자라 못 담음: ${amounts(left)}` : '모자란 자재를 담음'); };
+  const add = (need: Amounts) => { const next = copy(), left = addKit(y, next, need); setLoad(next); if (entries(left).length) refuse(`자리가 모자라 못 담음: ${amounts(left)}`); else say('모자란 자재를 담음'); };
   const kitTip = (name: string, list: string[]) => () => { const need = kitCost(list, place.value), lack = lackOf(y, l, need); return <div class="trace wide"><b>{name}</b>{entries(need).map(([r, v]) => <div key={r}><span>{resource[r].icon} {resource[r].name}</span><span>{num(v)}{lack[r] ? <b class="warn"> ({num(lack[r]!)} 모자람)</b> : ' ✓'}</span></div>)}<p>모자란 만큼만 화물 구획에 담습니다. 실제로는 자원이라 다른 데 써도 됩니다.</p></div>; };
   return <aside class="palette load"><h4>사람과 기계</h4><div class="brushes"><Brush t={{ kind: 'cell', type: 'sleep' }} icon="🧊" name="동면 모듈" tip={`포드 1,000개. ${START.years[y].sleep.join('~')}칸까지 실을 수 있습니다. 동력로와 연료는 실은 포드에 맞춰집니다.`} /><Brush t={{ kind: 'cell', type: 'drones' }} icon="🤖" name="드론" tip={`한 칸에 ${START.load.drones}단위. 보관 상태로 도착하고 칸은 비게 됩니다.`} /><Brush t={{ kind: 'cell', type: 'androids' }} icon="🦾" name="안드로이드" off={y === '2050' ? '2070년부터 실을 수 있음' : null} tip={`한 칸에 ${START.load.androids}단위`} /></div>
     <h4>화물 구획 <small>한 칸 1,000</small></h4><div class="brushes">{HOLDS.map((h) => <Brush key={h} t={{ kind: 'cell', type: h }} icon={iconOf(h)} name={GROUP[holdGroup(h) as 'solid']} tip="칸에 놓은 다음 아래에서 자원을 골라 담으세요. 도착한 뒤에는 새로 지을 수 없습니다." />)}</div>

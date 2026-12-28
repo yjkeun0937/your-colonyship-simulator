@@ -171,7 +171,7 @@ export function finishStage(state: GameState, x: MegaMission) {
   const m = megaOf(state, x.mega), def = megaDef(m.kind), host = colonyOf(state, m.host), stage = stageNow(m)!, name = megaName(state, m), s = m.step;
   const add = (c: Colony, type: string, tile: number) => { const f = makeFacility(state, type, tile, {}); c.facilities.push(f); return f; };
   m.step++; m.stock = {}; state.rev++;
-  addLog(state, 'good', `${name}: ${stage.name} 완료`, host.id, undefined, 'work');
+  addLog(state, 'good', `${name}: ${stage.name} 완료`, host.id, undefined, 'work').sound = 'none';
   if (stage.star || s === def.stages.length) milestone(state, `mega${m.id}.${s}`, `${name}: ${stage.star?.[0] ?? stage.name}`);
   if (stage.star) state.scene = { title: stage.star[0], text: stage.star[1], icon: def.icon };
   const body = bodyOf(state, m.body).name;
@@ -185,10 +185,10 @@ export function finishStage(state: GameState, x: MegaMission) {
     const f = add(c, 'habitatCore', 0); f.share = 0; m.facility = f.id; m.colony = c.id; state.colonies.push(c);
   }
   if (m.kind === 'habitat' && s === 7) { const f = state.colonies.find((c) => c.id === m.colony)?.facilities.find((q) => q.id === m.facility); if (f) delete f.share; remember(state, 'habitat'); }
-  if (m.kind === 'probe' && s === 4) { sendFar(state, m.star!); addLog(state, 'good', `${name}이 ${starName(state, m.star!)}을 향해 떠남`, host.id); }
+  if (m.kind === 'probe' && s === 4) { sendFar(state, m.star!); addLog(state, 'good', `${name}이 ${starName(state, m.star!)}을 향해 떠남`, host.id).sound = 'none'; }
   if (m.kind === 'ark' && s === 6) {
     state.arks.push({ day: state.day, star: m.star!, size: m.load!.size, asleep: m.load!.asleep });
-    addLog(state, 'good', `${name}이 ${(m.crowd! * 100).toLocaleString()}명을 태우고 ${starName(state, m.star!)}을 향해 출항함 (${MEGA.ark.sizes[m.load!.size].name})`, host.id, undefined, true);
+    addLog(state, 'good', `${name}이 ${(m.crowd! * 100).toLocaleString()}명을 태우고 ${starName(state, m.star!)}을 향해 출항함 (${MEGA.ark.sizes[m.load!.size].name})`, host.id, undefined, true).sound = 'none';
     remember(state, 'leavers'); if (m.load!.asleep) remember(state, 'asleep');
   }
   if (isDone(m)) m.finished = state.day; else queueStage(state, m);

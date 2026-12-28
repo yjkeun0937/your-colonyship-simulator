@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { RULES } from '../sim/data';
 import { DEFAULTS, prefs, setPrefs } from '../app/prefs';
 import { act, hasGame, rev, saveFailed, screen, state } from '../app/store';
+import { StepRow } from './bits';
 import type { Topic } from '../sim/types';
 
 /** 설정 화면 (13.11) */
@@ -24,6 +25,9 @@ export function Settings() {
       <p class="muted">창을 떠날 때는 늘 저장합니다.{saveFailed.value ? ' 이 브라우저에서는 저장할 수 없으니 메뉴에서 파일로 내보내세요.' : ''}</p>
       <h4>자동으로 정지할 때</h4>{STOPS.map(([k, n]) => <Check key={k} name={n} on={p.stop[k]} set={(v) => setPrefs({ stop: { ...p.stop, [k]: v } })} />)}
       <Check name="미션 설계 창을 열 때" on={p.design} set={(v) => setPrefs({ design: v })} />
+      <h4>소리</h4><Check name="효과음" on={p.sound} set={(v) => setPrefs({ sound: v })} />
+      {p.sound && <><StepRow name="효과음 음량" value={p.volume} max={100} note="0 ~ 100" onChange={(v) => setPrefs({ volume: v })} />
+        <Check name="단추, 창, 타일, 재생의 소리도 내기" on={p.hand} set={(v) => setPrefs({ hand: v })} /></>}
       {g && <><h4>이 게임</h4><Check name="연구 대상이 없으면 자동으로 고르기" on={g.research.auto} set={(v) => act((s) => { s.research.auto = v; })} />
         <Check name="건설 묶음이 끝나 돌아올 때 확인" on={!!g.options.confirm} set={(v) => act((s) => { s.options.confirm = v; })} /></>}
     </div><div><h4>단축키</h4>{KEYS.map(([k, n]) => <div class="row" key={k}><b>{k}</b><span>{n}</span></div>)}</div></div>

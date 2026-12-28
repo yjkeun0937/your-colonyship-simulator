@@ -141,14 +141,17 @@ function announce(state: GameState, b: Body, list: Found[], colonyId?: number) {
   if (list.length && state.colonies.length) study(state, 'space', RULES.research.explore.found * list.length);
   if (list.length) state.society.year.finds++;
   if (list.some((f) => f.kind === 'life') && !state.society.seen.includes('life')) { state.society.seen.push('life'); remember(state, 'life'); }
-  for (const f of list) addLog(state, f.kind === 'unstable' ? 'warn' : 'good', `발견! ${b.name}: ${FOUND[f.kind].name}. ${foundText(b, f)}`, colonyId, undefined, true);
+  for (const f of list) {
+    const l = addLog(state, f.kind === 'unstable' ? 'warn' : 'good', `발견! ${b.name}: ${FOUND[f.kind].name}. ${foundText(b, f)}`, colonyId, undefined, true);
+    if (f.kind === 'life') l.sound = 'none';
+  }
 }
 export const LIFE_WORDS = '놀랍게도,';
 /** 궤도 탐사를 마침 (2단계). 소행성은 특이 지형이 없어 3단계까지 끝난 것으로 본다 */
 export function finishOrbit(state: GameState, id: string, width: number, colonyId?: number) {
   const e = state.explored[id], b = bodyOf(state, id), first = e.stage < 1;
   e.stage = 2; e.width = Math.min(e.width, width);
-  if (first && hasLife(b)) addLog(state, 'good', `${LIFE_WORDS} ${b.name}에서 생명체를 직접 확인하였습니다.`, colonyId, undefined, true);
+  if (first && hasLife(b)) addLog(state, 'good', `${LIFE_WORDS} ${b.name}에서 생명체를 직접 확인하였습니다.`, colonyId, undefined, true).sound = 'none';
   if (b.kind === 'asteroid') reveal(state, id, Array.from({ length: b.cols * b.rows }, (_, i) => i), colonyId);
   else if (b.type === 'gas') announce(state, b, judgeBody(state, b), colonyId);
 }

@@ -7,7 +7,7 @@ import { bodyOf } from '../sim/explore';
 import { ENDS } from '../sim/score';
 import { fleet, freeShuttles, surfaceColony } from '../sim/transport';
 import { getWorld } from '../sim/world';
-import { act, canMap, clearPick, closeDesign, colonyIcon, design, dialog, goTo, hereColony, liveHere, loadGame, mapBody, moving, craftNow, nearest, notice, openPicked, openTransport, pickedBody, pickedFacility, pickedTile, place, playing, report, rev, screen, setGame, speed, state, tab, visitColony, type Tab } from '../app/store';
+import { act, canMap, clearPick, closeDesign, colonyIcon, design, dialog, goTo, hereColony, liveHere, loadGame, mapBody, moving, craftNow, nearest, refuse, openPicked, openTransport, pickedBody, pickedFacility, pickedTile, place, playing, report, rev, screen, setGame, speed, state, tab, visitColony, type Tab } from '../app/store';
 import type { GameState } from '../sim/types';
 import { Tip, TipLayer, hideTip } from './bits';
 import { DesignWindow } from './Design';
@@ -84,7 +84,7 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (el.matches('input:not([type=range]):not([type=checkbox]), select') || e.ctrlKey || e.metaKey || e.altKey || dialog.value || chase.value || menuOpen.value || settingsOpen.value || (screen.value === 'game' && state().end?.seen === false) || design.value || newShip.value || refit.value) return;
-  if (e.code === 'KeyF' && e.shiftKey) { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { notice.value = { id: Date.now(), text: '여기서는 전체 화면을 쓸 수 없음' }; }); return; }
+  if (e.code === 'KeyF' && e.shiftKey) { if (document.fullscreenElement) void document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => { refuse('여기서는 전체 화면을 쓸 수 없음'); }); return; }
   if (screen.value === 'voyage') { voyageKey(e); return; }
   if (screen.value !== 'game') return;
   if (glideKey(e.code)) return;
@@ -92,7 +92,7 @@ function onKey(e: KeyboardEvent) {
   else if (/^Digit[1-5]$/.test(e.code) && !state().arriving) { speed.value = Number(e.code[5]) - 1; setPlaying(true); }
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'KeyO') spinning.value = !spinning.value;
   else if (place.value === 'system' && tab.value === 'map' && e.code === 'Digit0') lookAt(null);
-  else if (place.value === 'system' && tab.value === 'map' && e.code === 'KeyF') { const id = pickedBody.value, c = craftNow(); if (id) lookAt(c ? craftId(c.id) : id); else notice.value = { id: Date.now(), text: '천체나 거점을 먼저 고르세요' }; }
+  else if (place.value === 'system' && tab.value === 'map' && e.code === 'KeyF') { const id = pickedBody.value, c = craftNow(); if (id) lookAt(c ? craftId(c.id) : id); else refuse('천체나 거점을 먼저 고르세요'); }
   else if (state().arriving) return;
   else if (e.code === 'Tab') {
     e.preventDefault();

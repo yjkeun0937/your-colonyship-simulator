@@ -563,6 +563,7 @@ function sail(state: GameState, m: Haul): boolean {
     if (--q.left > 0) continue;
     const land = () => {
       landed = true;
+      if (m.kind === 'expedition' || q.cargo && cargoSlots(q.cargo) > EPS) state.landed = (state.landed ?? 0) + 1;
       if (m.kind === 'transport') { if (q.cargo && cargoSlots(q.cargo) > EPS) { deliver(state, r.to!, arrived(m, q.cargo), '도착지 저장 상한을 넘어', r.from.morale); spread(state, r.from, r.to!, q.cargo.people > 0); } }
       else { if (!m.landed) arrive(state, m); m.landed += q.slots; }
       m.runs = m.runs.filter((x) => x !== q);
@@ -672,7 +673,7 @@ export function haulDay(state: GameState): boolean {
     if (m.status !== 'active' || !isHaul(m)) continue;
     let landed = false;
     for (const f of m.flights) if (--f.left === S.days) {
-      landed = changed = true;
+      landed = changed = true; state.landed = (state.landed ?? 0) + 1;
       if (m.kind === 'transport') { deliver(state, colonyOf(state, m.to), arrived(m, f.cargo!), '도착지 저장 상한을 넘어', colonyOf(state, m.colonyId).morale); spread(state, colonyOf(state, m.colonyId), colonyOf(state, m.to), f.cargo!.people > 0); f.cargo = null; }
       else { if (!m.landed) arrive(state, m); m.landed += f.slots; }
     }
@@ -681,7 +682,7 @@ export function haulDay(state: GameState): boolean {
     if (m.kind === 'transport') {
       const all = cargoSlots(m.cargo), here = cargoSlots(aboard(m));
       m.progress = all ? Math.max(0, Math.min(1, 1 - here / all)) : m.runs[0] ? 1 - m.runs[0].left / m.runs[0].days : m.rounds ? 1 : 0;
-      if (here <= EPS && landed && isSimple(m.order) && all) addLog(state, 'good', `${colonyOf(state, m.to).name}에 화물이 모두 도착함`, m.to, undefined, 'work');
+      if (here <= EPS && landed && isSimple(m.order) && all) addLog(state, 'good', `${colonyOf(state, m.to).name}에 화물이 모두 도착함`, m.to, undefined, 'work').sound = 'none';
       nextRound(state, m);
       if (m.via === 'ship' && moveShips(state, m)) changed = true;
       if (!moreRounds(m) && cargoSlots(m.left) <= EPS && !m.flights.length && !m.runs.length && !m.ships.length) { over.push(m); refuel(state, m); }
@@ -726,14 +727,14 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
     if (x.repair) {
       const c = colonyOf(state, m.to!); c.abandoned = null;
       for (const f of c.facilities) if (d.unique && f.type === x.type) f.broken = false;
-      addLog(state, 'good', `${c.name}을 다시 엶`, c.id, x.tile);
+      addLog(state, 'good', `${c.name}을 다시 엶`, c.id, x.tile).sound = 'none';
     } else if (d.unique) {
       const c = foundColony(state, x.tile, x.used ?? x.cost, m.body, m.where); m.to = c.id; c.morale = colonyOf(state, m.colonyId).morale; state.society.year.finds++;
-      addLog(state, 'good', `${c.name}이 세워짐`, c.id, x.tile, 'work');
+      addLog(state, 'good', `${c.name}이 세워짐`, c.id, x.tile, 'work').sound = 'none';
     } else {
       const c = colonyOf(state, m.to!);
       c.facilities.push({ id: state.nextId++, type: x.type, tier: x.tier, tile: x.tile, idle: false, demolishing: false, paid: x.used ?? x.cost, ...(d.podRoom ? { pods: { full: 0, empty: 0 } } : {}) });
-      addLog(state, 'good', `${inSpace(c) ? d.space ?? d.name : d.name} 완공`, m.to!, x.tile);
+      addLog(state, 'good', `${inSpace(c) ? d.space ?? d.name : d.name} 완공`, m.to!, x.tile).sound = 'none';
     }
   }
   m.progress = m.items.reduce((a, x) => a + x.progress, 0) / m.items.length;
@@ -742,7 +743,7 @@ function buildDay(state: GameState, m: ExpeditionMission): boolean {
   if (state.options.confirm && (m.partyBack || m.goodsBack) && !m.asked) { if (!m.ask) { m.ask = true; addLog(state, 'info', `${colonyOf(state, m.to!).name}의 공사가 끝남. 돌아갈지 확인이 필요함`, m.to!, undefined, true); } return false; }
   settleParty(state, m, sumAmounts(m.supplies, m.spare));
   releaseAll(state, m); refuel(state, m);
-  addLog(state, 'good', `${colonyOf(state, m.to!).name}의 공사 묶음이 모두 끝남`, m.to!, undefined, 'work');
+  addLog(state, 'good', `${colonyOf(state, m.to!).name}의 공사 묶음이 모두 끝남`, m.to!, undefined, 'work').sound = 'none';
   return true;
 }
 /** 복귀 확인 창의 답 (4.2). 돌아가지 않으면 모두 목표 거점에 남는다 */

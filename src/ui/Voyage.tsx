@@ -1,4 +1,5 @@
 import { signal } from '@preact/signals';
+import { news } from '../app/sound';
 import { useEffect } from 'preact/hooks';
 import { ATM, TYPES } from '../world';
 import { entries, resource } from '../sim/data';
@@ -7,7 +8,7 @@ import { bodiesOf, stageOf } from '../sim/explore';
 import { nameIn, shipCells } from '../sim/site';
 import { getWorld } from '../sim/world';
 import type { VoyageLine } from '../sim/types';
-import { act, enterSystem, notice, rev, screen, state } from '../app/store';
+import { act, enterSystem, refuse, rev, screen, state } from '../app/store';
 import { Tip } from './bits';
 import { num } from './format';
 import { colorOf } from './Setup';
@@ -16,7 +17,8 @@ import { CELL } from './ShipView';
 /** 항해 화면 (3.3, 13.21). 결과는 출발할 때 정해져 있고, 여기서는 차례로 보여 준다 */
 type VTab = 'lines' | 'probes' | 'sum';
 const TABS: [VTab, string][] = [['lines', '일어난 일'], ['probes', '탐사선 보내기'], ['sum', '요약']];
-const vtab = signal<VTab>('lines'), going = signal(true), fast = signal(1), picks = signal<string[]>([]), lit = signal(-1);
+export const voyageTab = signal<VTab>('lines'), voyageGoing = signal(true), voyageSpeed = signal(1);
+const vtab = voyageTab, going = voyageGoing, fast = voyageSpeed, picks = signal<string[]>([]), lit = signal(-1);
 let shown: object | null = null;
 const PER_SECOND = 2;
 /** 지금 멈춰야 하는 지점: 탐사선을 고르기 전에는 95% */
@@ -24,6 +26,7 @@ const limit = () => (state().voyage!.sent ? 100 : 95);
 function reach(at: number) {
   const v = state().voyage!, was = v.at;
   v.at = Math.min(limit(), at);
+  news(v.lines.filter((l) => l.at > was && l.at <= v.at && l.tone !== 'none').map((l) => (l.tone === 'bad' ? 'warn' : 'good')), 1);
   if (was < 95 && v.at >= 95 && !v.sent) { vtab.value = 'probes'; picks.value = suggest(state()); }
   if (was < 100 && v.at >= 100) vtab.value = 'sum';
   rev.value++;
@@ -58,7 +61,7 @@ function Lines() {
 function Probes() {
   rev.value;
   const g = state(), v = g.voyage!, open = v.at >= 95 && !v.sent, known = v.at >= 95, best = known ? (v.sent ? [] : suggest(g)) : [], all = bodiesOf(g).filter((b) => b.kind !== 'belt' && (known || b.kind === 'planet' && !v.veil)), order = all.filter((b) => !b.parent || b.kind === 'asteroid').sort((a, b) => a.au - b.au).flatMap((b) => [b, ...all.filter((x) => x.kind === 'moon' && x.parent === b.id)]);
-  const flip = (id: string) => { const on = picks.value.includes(id); if (on) picks.value = picks.value.filter((x) => x !== id); else if (v.probes === 1) picks.value = [id]; else if (picks.value.length >= v.probes) notice.value = { id: Date.now(), text: `탐사선은 ${v.probes}대입니다. 다른 천체를 먼저 빼세요.` }; else picks.value = [...picks.value, id]; };
+  const flip = (id: string) => { const on = picks.value.includes(id); if (on) picks.value = picks.value.filter((x) => x !== id); else if (v.probes === 1) picks.value = [id]; else if (picks.value.length >= v.probes) refuse(`탐사선은 ${v.probes}대입니다. 다른 천체를 먼저 빼세요.`); else picks.value = [...picks.value, id]; };
   return <><div class="ask"><b>{open ? '추가 탐사선을 보낼 천체를 고르세요' : v.sent ? '탐사선을 보냈습니다' : `추가 탐사선 ${v.probes}대`}</b>{open && <span>고른 천체 <b>{picks.value.length} / {v.probes}</b></span>}<span class="muted">{known ? '도착 전에 타일 지도와 자원 효율 범위를 알게 됩니다. 개척선이 머무는 천체는 도착 뒤 저절로 조사됩니다.' : '95% 지점에서 스쳐 가는 탐사선의 정보가 들어온 뒤에 고릅니다.'}</span></div>
     <table class="lines probes"><thead><tr><th /><th>이름</th><th>종류</th><th>유형</th><th>궤도 (AU)</th><th>중력</th><th>크기</th><th>대기</th><th>물</th><th>참고</th></tr></thead><tbody>{order.map((b) => {
       const stage = stageOf(g, b.id), seen = known && stage > 0, on = v.sent ? v.sent.includes(b.id) || v.extra === b.id : picks.value.includes(b.id), q = (x: string | number) => (seen ? x : <span class="warn">?</span>);
